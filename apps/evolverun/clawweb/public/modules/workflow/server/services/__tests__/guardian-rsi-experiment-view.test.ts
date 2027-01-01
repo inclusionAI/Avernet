@@ -126,6 +126,46 @@ describe("Guardian RSI Experiment View projection", () => {
     expect(view.pairedComparison).toMatchObject({ pairCount: 1, comparablePairCount: 1, candidateWins: 1, effect: 1, confidenceInterval: null });
   });
 
+  it("does not pair same-named explicit keys across workflow or experiment identity", () => {
+    const digestA = `sha256:${"a".repeat(64)}`;
+    const digestB = `sha256:${"b".repeat(64)}`;
+    const view = buildGuardianRsiExperimentView({
+      stats,
+      episodes: [
+        episode("baseline-exp-1", "failed", 10, {
+          experimentArm: "baseline", pairKey: "same-pair", experimentId: "exp-1", manifestDigest: digestA,
+        }),
+        episode("candidate-exp-2", "rescued", 11, {
+          experimentArm: "candidate", pairKey: "same-pair", experimentId: "exp-2", manifestDigest: digestA,
+        }),
+        episode("baseline-digest-a", "failed", 12, {
+          experimentArm: "baseline", pairKey: "same-pair-digest", experimentId: "exp-1", manifestDigest: digestA,
+        }),
+        episode("candidate-digest-b", "rescued", 13, {
+          experimentArm: "candidate", pairKey: "same-pair-digest", experimentId: "exp-1", manifestDigest: digestB,
+        }),
+        { ...episode("candidate-other-workflow", "rescued", 14, {
+          experimentArm: "candidate", pairKey: "same-pair-workflow", experimentId: "exp-1", manifestDigest: digestA,
+        }), workflowId: "wf-2" },
+        episode("baseline-workflow", "failed", 15, {
+          experimentArm: "baseline", pairKey: "same-pair-workflow", experimentId: "exp-1", manifestDigest: digestA,
+        }),
+      ],
+      workflowId: "wf-1",
+      generatedAt: 456,
+      detailPath: item => `/detail/${item.episodeId}`,
+    });
+
+    expect(view.pairedComparison).toMatchObject({
+      pairCount: 0,
+      comparablePairCount: 0,
+      candidateWins: 0,
+      baselineWins: 0,
+      ties: 0,
+      effect: null,
+    });
+  });
+
   it("keeps multiple explicit pairs and rejects conflicting revisions within one arm", () => {
     const episodes = [
       episode("base-1", "failed", 10, { experimentArm: "baseline", pairKey: "pair-1", experimentId: "exp-1", manifestDigest: `sha256:${"a".repeat(64)}`, mechanismRevisionId: "baseline:r1" }),

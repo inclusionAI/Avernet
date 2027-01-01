@@ -60,22 +60,64 @@ describe('GuardianRsiExperimentPaperView', () => {
     render(<GuardianRsiExperimentPaperView workflowId="wf-1" />)
     expect(await screen.findByText(/scope contains 201 episodes/)).toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText('开始日期'), { target: { value: '2026-12-01' } })
-    fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2026-12-01' } })
+    fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: '2026-12-01T12:00' } })
+    fireEvent.change(screen.getByLabelText('结束时间'), { target: { value: '2026-12-01T12:30' } })
     fireEvent.click(screen.getByRole('button', { name: '重新查询' }))
 
     await waitFor(() => expect(api.get).toHaveBeenLastCalledWith({
       workflowId: 'wf-1',
-      fromMs: new Date('2026-12-01T00:00:00.000').getTime(),
-      toMs: new Date('2026-12-01T23:59:59.999').getTime(),
+      fromMs: new Date('2026-12-01T12:00').getTime(),
+      toMs: new Date('2026-12-01T12:30').getTime(),
     }))
     expect(await screen.findByText('Paired effect (candidate − baseline)')).toBeInTheDocument()
     expect(api.exportUrl).toHaveBeenCalledWith(expect.objectContaining({
       format: 'csv',
       workflowId: 'wf-1',
-      fromMs: new Date('2026-12-01T00:00:00.000').getTime(),
-      toMs: new Date('2026-12-01T23:59:59.999').getTime(),
+      fromMs: new Date('2026-12-01T12:00').getTime(),
+      toMs: new Date('2026-12-01T12:30').getTime(),
     }))
+  })
+
+
+  it('retries the same bounded query after a conflict', async () => {
+    const experiment = {
+      contractVersion: 'guardian-rsi-experiment/v1', readOnly: true, deterministic: true,
+      scope: { workflowId: 'wf-1', fromMs: 1796083200000, toMs: 1796085000000 }, generatedAt: 123,
+      overall: { sampleSize: 1, rescued: 1, failed: 0, rescueEligibleSampleSize: 1, rescueRate: { value: 1, numerator: 1, denominator: 1, confidenceInterval: null }, successRate: { value: 1, numerator: 1, denominator: 1, confidenceInterval: null } },
+      stats: {} as never,
+      cohorts: {
+        baseline: { arm: 'baseline', source: 'unassigned', sampleSize: 0, rescued: 0, failed: 0, rescueEligibleSampleSize: 0, applied: 0, succeeded: 0, rescueRate: { value: null, numerator: 0, denominator: 0, confidenceInterval: null }, successRate: { value: null, numerator: 0, denominator: 0, confidenceInterval: null }, episodeIds: [] },
+        candidate: { arm: 'candidate', source: 'observed', sampleSize: 1, rescued: 1, failed: 0, rescueEligibleSampleSize: 1, applied: 1, succeeded: 1, rescueRate: { value: 1, numerator: 1, denominator: 1, confidenceInterval: null }, successRate: { value: 1, numerator: 1, denominator: 1, confidenceInterval: null }, episodeIds: ['candidate'] },
+        holdout: { arm: 'holdout', source: 'unassigned', sampleSize: 0, rescued: 0, failed: 0, rescueEligibleSampleSize: 0, applied: 0, succeeded: 0, rescueRate: { value: null, numerator: 0, denominator: 0, confidenceInterval: null }, successRate: { value: null, numerator: 0, denominator: 0, confidenceInterval: null }, episodeIds: [] },
+      },
+      pairedComparison: { pairKey: 'workflow-flow-run-node-failure-signature', pairCount: 0, comparablePairCount: 0, candidateWins: 0, baselineWins: 0, ties: 0, effect: null, confidenceInterval: null },
+      references: { episodeRefs: [], traceRefs: [], artifactRefs: [], truncated: false },
+      availability: { status: 'partial', reason: null, assignedEpisodes: 1, unassignedEpisodes: 0 },
+    } as never
+    api.get
+      .mockResolvedValueOnce({ experiment })
+      .mockRejectedValueOnce(new Error('snapshot changed; retry'))
+      .mockResolvedValueOnce({ experiment })
+    api.exportUrl.mockReturnValue('/export?format=json')
+
+    render(<GuardianRsiExperimentPaperView workflowId="wf-1" />)
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith({ workflowId: 'wf-1' }))
+    fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: '2026-12-01T12:00' } })
+    fireEvent.change(screen.getByLabelText('结束时间'), { target: { value: '2026-12-01T12:30' } })
+    fireEvent.click(screen.getByRole('button', { name: '重新查询' }))
+
+    const boundedQuery = {
+      workflowId: 'wf-1',
+      fromMs: new Date('2026-12-01T12:00').getTime(),
+      toMs: new Date('2026-12-01T12:30').getTime(),
+    }
+    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith(boundedQuery))
+    expect(await screen.findByText(/snapshot changed; retry/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '重新查询' }))
+    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith(boundedQuery))
+    expect(api.get).toHaveBeenCalledTimes(3)
+    expect(await screen.findByText('Paired effect (candidate − baseline)')).toBeInTheDocument()
   })
 
 })
