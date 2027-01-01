@@ -469,10 +469,7 @@ class BaasBotService(BotService):
         session_pending: bool = False,
     ) -> AsyncIterator[StreamChunk]:
         """流式发送消息，逐 chunk 产出 StreamChunk。
-
-        与 send_message 相同的连接解析逻辑，但调用
-        client.send_message_stream 并返回 AsyncIterator。
-
+        与 send_message 相同的解析逻辑，但调用 client.send_message_stream 返回 AsyncIterator；
         会话状态在流结束后标记完成/失败。
         """
         if session_pending:
@@ -502,6 +499,10 @@ class BaasBotService(BotService):
             conn_info = await self._resolve_ws_connection_for_binding(
                 binding_info, session_id, context
             )
+        except TimeoutError:
+            # 解析阶段超时（含连接管理器 command timeout）透传裸 TimeoutError，
+            # 不包成 BotServiceError，与下方迭代阶段对称，交由上游落 TIME_OUT。
+            raise
         except Exception as e:
             logger.warning("Failed to resolve WS connection: %s", e)
             self._mark_session_failed(baas_session_id, err_msg=safe_client_msg(e))

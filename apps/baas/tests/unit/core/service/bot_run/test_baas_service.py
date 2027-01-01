@@ -2778,6 +2778,47 @@ class TestSendMessageStreamErrorChunk:
             mock_failed.assert_not_called()
             mock_completed.assert_not_called()
 
+    @pytest.mark.asyncio
+    async def test_stream_ws_resolution_timeout_propagates_unwrapped(
+        self, service, wss_resolver, mock_pool
+    ):
+        """WS 解析阶段超时（连接管理器 command timeout）透传裸 ``TimeoutError``，
+        不被解析块 ``except Exception`` 包成 ``BotServiceError``。
+
+        修复前解析阶段的 ``TimeoutError`` 被包成 ``BotServiceError``，到
+        ``_do_send_stream`` 已非裸 ``TimeoutError``，仍走 FAILED；修复后解析块同样
+        放行 ``TimeoutError``，与迭代阶段 ``except (BotServiceError, TimeoutError):
+        raise`` 对称，确保上游 executor 落 ``TIME_OUT``。
+        """
+        binding = _make_binding_info(baas_session_id="SESSION-xyz")
+
+        mock_client = AsyncMock()
+        mock_pool.get.return_value = mock_client
+
+        with (
+            patch.object(
+                service,
+                "_resolve_ws_connection_for_binding",
+                new_callable=AsyncMock,
+                side_effect=TimeoutError("Command timeout for mng-xxx"),
+            ),
+            patch.object(service, "_mark_session_failed") as mock_failed,
+            patch.object(service, "_mark_session_completed") as mock_completed,
+        ):
+            with pytest.raises(TimeoutError, match="Command timeout"):
+                async for _ in service.send_message_stream(
+                    session_id=SESSION_ID,
+                    message="hello",
+                    binding_info=binding,
+                    timeout=30.0,
+                ):
+                    pass
+
+            # 解析阶段即超时，不应落会话 FAILED 标记，也不应触达连接池取连接
+            mock_failed.assert_not_called()
+            mock_completed.assert_not_called()
+            mock_pool.get.assert_not_called()
+
 
 # ==================== TestChatFailurePropagation ====================
 
