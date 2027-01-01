@@ -1115,6 +1115,65 @@ async def test_executor_stream_trailing_flush_cache_error_best_effort(caplog):
     assert warn_watermark, caplog.text
 
 
+async def test_executor_stream_cancellation_propagates_uncaught(caplog):
+    """stream 超时分类仅针对内置 ``TimeoutError``；调用方取消（``asyncio.CancelledError``，
+    属 ``BaseException``）须原样透传，既不被 ``except TimeoutError`` 误记为 TIME_OUT，
+    也不被 ``except Exception`` 吞成 ERROR 级 ``stream failed`` 的 FAILED 终态。
+
+    这是 ``except TimeoutError`` 收窄后必须保持的取消语义边界（补齐缺乏的取消用例）。
+    """
+    repo = MagicMock()
+    plugin = MagicMock()
+    selector = MagicMock()
+
+    repo.get_by_run_id.return_value = _run(
+        run_id="r-stream-cancel",
+        bot_id="bot-1:ent",
+        metadata={"request_type": "chat", "stream": "true"},
+    )
+    plugin.get_binding = AsyncMock(return_value=_binding_data())
+
+    async def _cancel_stream(*a, **kw):
+        raise asyncio.CancelledError()
+        yield  # pragma: no cover - makes this an async generator
+
+    bot_svc = MagicMock()
+    bot_svc.send_message_stream = _cancel_stream
+    selector.select.return_value = bot_svc
+
+    chunk_repo = MagicMock()
+    executor = BotRunRequestExecutor(
+        repo,
+        BotBindingResolver(plugin),
+        selector,
+        chunk_repo,
+        MagicMock(),
+        _api_key_repo(),
+        MagicMock(),
+    )
+    with caplog.at_level(logging.DEBUG):
+        with pytest.raises(asyncio.CancelledError):
+            await executor.execute(
+                _queue_rec(
+                    run_id="r-stream-cancel", bot_id="bot-1:ent", session_id="sess-cxl"
+                )
+            )
+
+    # 取消原样透传：既不落 TIME_OUT，也不落 FAILED/结果
+    repo.update_timeout.assert_not_called()
+    repo.update_error.assert_not_called()
+    repo.update_result.assert_not_called()
+    chunk_repo.insert_chunk.assert_not_called()
+
+    # 取消不被 except Exception 吞成 ERROR 级 stream failed 失败上报
+    error_lines = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno >= logging.ERROR and "stream failed" in record.getMessage()
+    ]
+    assert not error_lines, caplog.text
+
+
 # ----------------------------- stream engine_type 透传 -----------------------------
 
 
