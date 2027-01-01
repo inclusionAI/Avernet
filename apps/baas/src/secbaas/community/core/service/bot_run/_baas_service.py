@@ -476,10 +476,8 @@ class BaasBotService(BotService):
                 context=context,
                 metadata=dict(chat_metadata) if chat_metadata else {},
             )
-
         baas_session_id = binding_info.baas_session_id
         engine_type = binding_info.engine_type
-
         if chat_metadata and chat_metadata.get("eval_id"):
             logger.info(
                 "[BaasBotService.send_message_stream] sending eval message: "
@@ -506,22 +504,24 @@ class BaasBotService(BotService):
             raise BotServiceError(
                 f"Failed to resolve WS connection: {safe_client_msg(e)}"
             ) from e
-
         pool_key = conn_info.target
         headers: dict[str, str] = {"x-proxypass-token": conn_info.token}
         if chat_metadata:
             headers.update(eval_headers(chat_metadata))
-
-        client = await self._client_pool.get(
-            pool_key,
-            conn_info.ws_url,
-            headers,
-            token_minter=self._token_minter_for(binding_info, session_id, context),
-        )
+        try:
+            client = await self._client_pool.get(
+                pool_key,
+                conn_info.ws_url,
+                headers,
+                token_minter=self._token_minter_for(binding_info, session_id, context),
+            )
+        except TimeoutError as e:
+            # 建连/握手超时透传裸 TimeoutError 落 TIME_OUT，仍标记会话失败避免永久 RUNNING 阻塞 device drain。
+            self._mark_session_failed(baas_session_id, err_msg=safe_client_msg(e))
+            raise
 
         auth_token = context.build_auth_token() if context else None
         app_id = context.app_id if context else None
-
         try:
             stream_error = False
             async for chunk in client.send_message_stream(

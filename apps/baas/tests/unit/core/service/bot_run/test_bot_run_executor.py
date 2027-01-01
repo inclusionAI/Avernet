@@ -974,11 +974,11 @@ async def test_executor_stream_non_timeout_error_marks_failed_not_timeout():
     repo.update_result.assert_not_called()
 
 
-async def test_executor_stream_timeout_flush_failure_no_duplicate_chunks():
-    """stream 超时：若 timeout 分支的 ``_flush_buffers`` 因缓存写入失败，外层
-    ``except Exception`` 见已置 ``stream_command_timeout=True`` 即直接 raise，
-    不再二次 flush，避免重复 ``insert_chunk``，且该缓存错误按非 TimeoutError 经
-    ``execute()`` 落 FAILED 而非误记 TIME_OUT。
+async def test_executor_stream_timeout_flush_failure_no_duplicate_chunks(caplog):
+    """stream 超时：timeout 分支的 ``_flush_buffers`` 期内缓存写入失败属
+    best-effort（仅 WARN），不应阻断流；stream 仍以 ``TimeoutError`` 透传到
+    ``execute()`` 落 ``TIME_OUT``，且 delta 仅 ``insert_chunk`` 一次（不因外层
+    二次 flush 重复写）。
     """
     repo = MagicMock()
     plugin = MagicMock()
@@ -1012,15 +1012,16 @@ async def test_executor_stream_timeout_flush_failure_no_duplicate_chunks():
         MagicMock(),
         stream_flush_interval_seconds=10.0,
     )
-    await executor.execute(
-        _queue_rec(
-            run_id="r-stream-timeout-flush-fail",
-            bot_id="bot-1:ent",
-            session_id="sess-tof",
+    with caplog.at_level(logging.DEBUG):
+        await executor.execute(
+            _queue_rec(
+                run_id="r-stream-timeout-flush-fail",
+                bot_id="bot-1:ent",
+                session_id="sess-tof",
+            )
         )
-    )
 
-    # delta 仅 insert 一次，未因二次 flush 重复写入
+    # delta 仅 insert 一次，未因外层二次 flush 重复写入
     delta_inserts = [
         c
         for c in chunk_repo.insert_chunk.call_args_list
@@ -1028,23 +1029,37 @@ async def test_executor_stream_timeout_flush_failure_no_duplicate_chunks():
     ]
     assert len(delta_inserts) == 1, chunk_repo.insert_chunk.call_args_list
 
-    # 缓存写入失败属非超时错误 → FAILED，而非误记 TIME_OUT
-    repo.update_error.assert_called_once()
-    repo.update_timeout.assert_not_called()
+    # 缓存写入失败 best-effort：流仍按超时透传落 TIME_OUT，而非 FAILED
+    repo.update_timeout.assert_called_once()
+    repo.update_error.assert_not_called()
     repo.update_result.assert_not_called()
 
+    # 缓存写失败以 WARNING 记录（best-effort 证据），不抬到 ERROR
+    warn_watermark = [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelno == logging.WARNING and "watermark set failed" in r.getMessage()
+    ]
+    assert warn_watermark, caplog.text
+    error_lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelno >= logging.ERROR and "stream failed" in r.getMessage()
+    ]
+    assert not error_lines, caplog.text
 
-async def test_executor_stream_trailing_flush_timeout_marks_failed_not_timeout():
-    """stream 正常结束的末尾 ``_flush_buffers`` 若抛内置 ``TimeoutError``，
-    不应逸出到 ``execute()`` 的 ``except TimeoutError`` 被记为 TIME_OUT（与 :654
-    注释承诺的“缓存/DB 超时仍走 except Exception → FAILED”一致）。
+
+async def test_executor_stream_trailing_flush_cache_error_best_effort(caplog):
+    """stream 正常结束的末尾 ``_flush_buffers`` 若缓存写抛超时/错误，已降级为
+    best-effort（仅 WARN）：流仍成功落 ``update_result``，不被改写为 TIME_OUT 或
+    FAILED；delta 仅 ``insert_chunk`` 一次。
     """
     repo = MagicMock()
     plugin = MagicMock()
     selector = MagicMock()
 
     repo.get_by_run_id.return_value = _run(
-        run_id="r-stream-trailing-flush-timeout",
+        run_id="r-stream-trailing-flush-cache-err",
         bot_id="bot-1:ent",
         metadata={"request_type": "chat", "stream": "true"},
     )
@@ -1071,13 +1086,14 @@ async def test_executor_stream_trailing_flush_timeout_marks_failed_not_timeout()
         MagicMock(),
         stream_flush_interval_seconds=10.0,
     )
-    await executor.execute(
-        _queue_rec(
-            run_id="r-stream-trailing-flush-timeout",
-            bot_id="bot-1:ent",
-            session_id="sess-tft",
+    with caplog.at_level(logging.DEBUG):
+        await executor.execute(
+            _queue_rec(
+                run_id="r-stream-trailing-flush-cache-err",
+                bot_id="bot-1:ent",
+                session_id="sess-tft",
+            )
         )
-    )
 
     delta_inserts = [
         c
@@ -1086,10 +1102,17 @@ async def test_executor_stream_trailing_flush_timeout_marks_failed_not_timeout()
     ]
     assert len(delta_inserts) == 1, chunk_repo.insert_chunk.call_args_list
 
-    # 末尾 flush 的内置 TimeoutError 经降级后落 FAILED，而非 TIME_OUT
-    repo.update_error.assert_called_once()
+    # 末尾 flush 缓存超时 best-effort：流仍成功，既非 TIME_OUT 也非 FAILED
+    repo.update_result.assert_called_once()
     repo.update_timeout.assert_not_called()
-    repo.update_result.assert_not_called()
+    repo.update_error.assert_not_called()
+
+    warn_watermark = [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelno == logging.WARNING and "watermark set failed" in r.getMessage()
+    ]
+    assert warn_watermark, caplog.text
 
 
 # ----------------------------- stream engine_type 透传 -----------------------------

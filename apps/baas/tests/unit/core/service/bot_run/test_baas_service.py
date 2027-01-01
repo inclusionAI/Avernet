@@ -2821,6 +2821,39 @@ class TestSendMessageStreamErrorChunk:
             mock_completed.assert_not_called()
             mock_pool.get.assert_not_called()
 
+    @pytest.mark.asyncio
+    async def test_stream_connect_timeout_propagates_unwrapped_and_marks_session(
+        self, service, wss_resolver, mock_pool
+    ):
+        """建连阶段（``client_pool.get`` 握手/连接超时）的内置 ``TimeoutError``
+        与解析阶段对称：透传裸 ``TimeoutError`` 落 TIME_OUT，并在透传前标记会话
+        FAILED，避免永久 RUNNING 阻塞 device drain。
+        """
+        binding = _make_binding_info(baas_session_id="SESSION-xyz")
+
+        with (
+            patch.object(
+                service,
+                "_resolve_ws_connection_for_binding",
+                return_value=_make_conn_info(),
+            ),
+            patch.object(service, "_mark_session_failed") as mock_failed,
+            patch.object(service, "_mark_session_completed") as mock_completed,
+        ):
+            mock_pool.get = AsyncMock(side_effect=TimeoutError("Handshake timeout"))
+            with pytest.raises(TimeoutError, match="Handshake timeout"):
+                async for _ in service.send_message_stream(
+                    session_id=SESSION_ID,
+                    message="hello",
+                    binding_info=binding,
+                    timeout=30.0,
+                ):
+                    pass
+
+            # 建连超时同样透传裸 TimeoutError 落 TIME_OUT，且会话标记 FAILED 避免 RUNNING 泄漏
+            mock_failed.assert_called_once_with("SESSION-xyz", err_msg=_MOCK_ANY)
+            mock_completed.assert_not_called()
+
 
 # ==================== TestChatFailurePropagation ====================
 

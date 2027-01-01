@@ -451,6 +451,13 @@ class BotRunRequestExecutor:
             return
         self._repo.update_error(run_id, error, error_code=error_code)
 
+    def _set_stream_watermark(self, cache_key: str, value: str) -> None:
+        """Best-effort 写流式水位：缓存不可用仅记 WARN，不失败流（chunk 已落 DB）。"""
+        try:
+            self._cache_plugin.set(cache_key, value, ttl_seconds=120)
+        except Exception:
+            logger.warning("[BotRunExecutor] watermark set failed: %s", cache_key)
+
     async def _do_send(
         self,
         run: Any,
@@ -577,7 +584,7 @@ class BotRunRequestExecutor:
                     content=content,
                     metadata=metadata_json,
                 )
-                self._cache_plugin.set(cache_key, f"{seq}:{cur_type}", ttl_seconds=120)
+                self._set_stream_watermark(cache_key, f"{seq}:{cur_type}")
                 cur_payloads = []
                 cur_engine_type = None
 
@@ -608,9 +615,7 @@ class BotRunRequestExecutor:
                 content=stream_chunk.content,
                 metadata=metadata_json,
             )
-            self._cache_plugin.set(
-                cache_key, f"{seq}:{stream_chunk.type}", ttl_seconds=120
-            )
+            self._set_stream_watermark(cache_key, f"{seq}:{stream_chunk.type}")
 
         tracker = run_outcome.StreamRunOutcomeTracker()
         last_flush_ts = time.monotonic()
@@ -646,8 +651,7 @@ class BotRunRequestExecutor:
             session_pending=session_pending,
         )
         # 常驻 next 任务用 asyncio.wait 等 flush 间隔；超时只返回不取消 __anext__
-        # （wait_for 会关闭 async generator 丢失后续 chunk。仅流式迭代透传的底层
-        # 超时按 TIME_OUT 处理；缓存/DB 错误仍走 except Exception → FAILED）。
+        # （wait_for 会关闭 async generator；流式迭代超时→TIME_OUT，DB 错误→FAILED，缓存写已 best-effort）。
         next_task: asyncio.Task[Any] = asyncio.ensure_future(stream_iter.__anext__())
         stream_command_timeout = False
         try:
@@ -661,8 +665,7 @@ class BotRunRequestExecutor:
                     except StopAsyncIteration:
                         break
                     except TimeoutError:
-                        # 先置位再 flush：若 flush 期缓存/DB 抛错，外层 except Exception
-                        # 见标志位即直接 raise（不再二次 flush 重复 insert_chunk），且缓存错误落 FAILED。
+                        # 先置位再 flush：DB insert 若抛错，外层 except 见标志位即 raise，避免二次 flush 重复写。
                         stream_command_timeout = True
                         _flush_buffers()
                         raise
@@ -690,11 +693,8 @@ class BotRunRequestExecutor:
             if not next_task.done():
                 next_task.cancel()
 
-        # flush 残留 buffer；末尾 flush 在 try 之外，其内置 TimeoutError 不应改写成功流为 TIME_OUT
-        try:
-            _flush_buffers()
-        except TimeoutError as e:
-            raise RuntimeError(f"trailing stream flush failed: {e}") from e
+        # flush 残留 buffer：缓存写已 best-effort，DB 异常才会逸出（→ except Exception → FAILED）
+        _flush_buffers()
 
         tracker.finalize(
             self._repo,
