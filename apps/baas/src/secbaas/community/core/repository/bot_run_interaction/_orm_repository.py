@@ -8,9 +8,6 @@ from dataclasses import replace
 from sqlalchemy.exc import IntegrityError
 
 from secbaas.community.core.repository import OrmConnectionMixin, with_orm_session
-from secbaas.community.core.repository.connector_write_guard import (
-    neutralize_mysql_script_delimiter_trigger,
-)
 
 from ._orm_model import BotRunInteractionModel
 from ._record import (
@@ -23,11 +20,7 @@ from ._record import (
 
 
 def _dump(payload: BotRunInteractionPayload) -> str:
-    dumped = json.dumps(payload.to_dict(), ensure_ascii=False, separators=(",", ":"))
-    # 交互 payload 携带引擎/用户自由文本；mysql-connector 预处理器对含
-    # ``delimiter``+空白的语句文本有崩溃/静默改写缺陷（见 connector_write_guard
-    # 模块说明），入库前统一阻断，正常内容逐字节不变。
-    return neutralize_mysql_script_delimiter_trigger(dumped)
+    return json.dumps(payload.to_dict(), ensure_ascii=False, separators=(",", ":"))
 
 
 class OrmBotRunInteractionRepository(OrmConnectionMixin):
