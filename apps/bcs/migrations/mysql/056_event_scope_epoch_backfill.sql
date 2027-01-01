@@ -1,15 +1,25 @@
 -- 056 event scope epoch backfill (CR fix for the 1205 lock wait timeout bug).
 --
 -- Declared record checksum for `bcs-admin db migrate --check-db`/`--apply`
--- (parsed by history.rs::mysql_declared_record_checksum, the same shim the
--- `init_schema` baseline uses). Pinning 056's recorded checksum here decouples
--- it from this file's prose, so later comment-only edits to this header do
--- NOT change the recorded checksum and a database that already applied 056
--- keeps passing `--check-db`. The declared value is the sha256 of this file
--- before the shim was added, so the recorded checksum is unchanged from the
--- prior apply and stays valid across future header rewording. Do not edit the
--- marker line: change prose only above or below it, and re-run the cut-over
--- gate below, never this declared checksum.
+-- (parsed by history.rs::mysql_declared_record_checksum). Unlike the 001
+-- `init_schema` baseline, whose marker is an executable `INSERT IGNORE INTO
+-- bcs_schema_migrations ... VALUES (1, ...)` that self-writes its own
+-- migration record, 056's marker below is a `--` comment and is NOT executed:
+-- the applier writes the `bcs_schema_migrations` row and takes this declared
+-- value for its `checksum` column. Pinning 056's recorded checksum here
+-- decouples it from this file's prose, so later comment-only edits to this
+-- header do NOT change the recorded checksum and a database that already
+-- applied 056 keeps passing `--check-db`. The declared value is the sha256 of
+-- this file before the comment marker was added, so the recorded checksum is
+-- unchanged from the prior apply and stays valid across future header
+-- rewording. External auditors: compare the recorded `checksum` against this
+-- declared marker value, NOT the whole-file sha256 -- adding this comment
+-- marker changed the whole-file sha256, but the declared marker (and the
+-- applier-written record) did not change. Do not edit the marker line: change
+-- prose only above or below it, and re-run the cut-over gate below, never
+-- this declared checksum. The parser anchors the marker on the
+-- bcs_schema_migrations reference on the line above it, so a prose comment
+-- that restates the `VALUES (56, ...)` pattern elsewhere cannot shadow it.
 -- INSERT IGNORE INTO `bcs_schema_migrations` (`version`, `name`, `dialect`, `checksum`)
 -- VALUES (56, 'event_scope_epoch_backfill', 'mysql', '3757379528a2286ca69e9797a6e0e97a41b7cc8be337107226887302f9674aee');
 --

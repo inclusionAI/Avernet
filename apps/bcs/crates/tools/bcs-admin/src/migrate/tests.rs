@@ -267,6 +267,126 @@ fn mysql_migration_plan_uses_declared_record_checksum() -> Result<(), Box<dyn st
 }
 
 #[test]
+fn mysql_migration_plan_picks_up_comment_only_declared_record_checksum_056()
+-> Result<(), Box<dyn std::error::Error>> {
+    // 056's marker is a `--` comment (the applier writes the record), not an
+    // executable INSERT. The parser must still recognize it, and must NOT be
+    // tricked by a prose comment that restates the `VALUES (56, ...)` pattern
+    // before the real marker: the prose line below references `VALUES (56, ...,
+    // 'mysql', ...)` but no `bcs_schema_migrations`, so the parser (anchored on
+    // bcs_schema_migrations) must skip it and pick the real marker, which is
+    // preceded by the `bcs_schema_migrations` reference on the line above it.
+    let temp_dir = tempfile::tempdir()?;
+    write_migration(
+        temp_dir.path(),
+        "056_event_scope_epoch_backfill.sql",
+        "-- 056 event scope epoch backfill header prose; do not treat as marker.\n\
+         -- For reference only, restating the tuple shape: see VALUES (56, 'not_this', 'mysql', 'not_the_marker') above.\n\
+         -- INSERT IGNORE INTO `bcs_schema_migrations` (`version`, `name`, `dialect`, `checksum`)\n\
+         -- VALUES (56, 'event_scope_epoch_backfill', 'mysql', 'a64-charhexplaceholder-recorded-by-applier');\n\
+         INSERT IGNORE INTO bcs_event_scope_epochs (env, scope_type, scope_id, epoch)\n\
+         SELECT env, 'group', group_id, 0 FROM bcs_groups g\n\
+         WHERE NOT EXISTS (\n\
+           SELECT 1 FROM bcs_event_scope_epochs e\n\
+           WHERE e.env = g.env AND e.scope_type = 'group' AND e.scope_id = g.group_id\n\
+         );",
+    )?;
+
+    let args = migrate_args(temp_dir.path());
+    let migrations = load_selected_migrations(&args)?;
+    let plan = mysql_migration_plan(&migrations[0]);
+
+    assert_eq!(plan.version, 56);
+    assert_eq!(plan.name, "event_scope_epoch_backfill");
+    assert_eq!(plan.checksum, "a64-charhexplaceholder-recorded-by-applier");
+    // Sanity check the fallback: without any marker, the checksum would be the
+    // whole-file sha256, which is distinct from the declared placeholder.
+    assert_ne!(
+        plan.checksum,
+        sha256_hex(migrations[0].sql.as_bytes()),
+        "declared marker must win over the whole-file sha256 fallback"
+    );
+    Ok(())
+}
+
+#[test]
+fn mysql_declared_checksum_pins_pre_shim_file_sha256_for_056()
+-> Result<(), Box<dyn std::error::Error>> {
+    // Simulate the 056 cut-over invariant the header documents: the comment
+    // marker records the sha256 of the migration file *before* the marker was
+    // added. A database that applied the pre-shim file (whole-file sha256
+    // recorded by the applier fallback) and a database that applies the
+    // post-shim file (declared marker recorded) must end up with the same
+    // recorded checksum, so `--check-db` stays continuous across the shim.
+    let temp_dir = tempfile::tempdir()?;
+    let body = "-- event scope epoch backfill, executable prose only.\n\
+         INSERT IGNORE INTO bcs_event_scope_epochs (env, scope_type, scope_id, epoch)\n\
+         SELECT env, 'group', group_id, 0 FROM bcs_groups g\n\
+         WHERE NOT EXISTS (\n\
+           SELECT 1 FROM bcs_event_scope_epochs e\n\
+           WHERE e.env = g.env AND e.scope_type = 'group' AND e.scope_id = g.group_id\n\
+         );";
+    let pre_shim_checksum = sha256_hex(body.as_bytes());
+    let marker = format!(
+        "-- INSERT IGNORE INTO `bcs_schema_migrations` (`version`, `name`, `dialect`, `checksum`)\n\
+         -- VALUES (56, 'event_scope_epoch_backfill', 'mysql', '{pre_shim_checksum}');\n"
+    );
+    let sql = format!("{marker}{body}");
+
+    write_migration(temp_dir.path(), "056_event_scope_epoch_backfill.sql", &sql)?;
+
+    let args = migrate_args(temp_dir.path());
+    let migrations = load_selected_migrations(&args)?;
+    let plan = mysql_migration_plan(&migrations[0]);
+
+    // The post-shim plan records the declared marker; the pre-shim fallback
+    // recorded the whole-file sha256 of `body`; both must agree so a database
+    // that applied the pre-shim file keeps passing `--check-db` after the shim.
+    assert_eq!(plan.checksum, pre_shim_checksum);
+    Ok(())
+}
+
+#[test]
+fn mysql_declared_record_checksum_parses_real_056_marker() {
+    // Guard the real 056 migration file's recorded-checksum continuity: the
+    // header prose (and this PR's whole purpose) requires that the parser
+    // recognize 056's comment marker and yield a 64-hex sha256 that is NOT the
+    // whole-file sha256 (i.e. the marker is recognized, not the fallback), and
+    // that it stays pinned to the exact value a database that already applied
+    // 056 recorded. If a future header reword accidentally shadows the marker
+    // or regenerates the value, this test fails before `--check-db` breakage
+    // reaches production. The marker is anchored on the `bcs_schema_migrations`
+    // reference on the line above it, so prose restating `VALUES (56, ...)`
+    // cannot shadow it.
+    let real_sql =
+        include_str!("../../../../../migrations/mysql/056_event_scope_epoch_backfill.sql");
+    let migration = Migration {
+        number: 56,
+        name: "event_scope_epoch_backfill".to_string(),
+        path: PathBuf::from("056_event_scope_epoch_backfill.sql"),
+        sql: real_sql.to_string(),
+    };
+    let plan = mysql_migration_plan(&migration);
+
+    // The marker must be recognized, not the whole-file sha256 fallback.
+    assert_ne!(
+        plan.checksum,
+        sha256_hex(real_sql.as_bytes()),
+        "056 must declare its recorded checksum via the comment marker, \
+         not fall back to the whole-file sha256"
+    );
+    // The recognized marker must be a real 64-char lowercase sha256 hex.
+    assert_eq!(plan.checksum.len(), 64);
+    assert!(plan.checksum.chars().all(|c| c.is_ascii_hexdigit()));
+    // And it must stay pinned to the exact value the header declares, so a
+    // database that already applied 056 keeps `--check-db` continuous.
+    assert_eq!(
+        plan.checksum,
+        "3757379528a2286ca69e9797a6e0e97a41b7cc8be337107226887302f9674aee"
+    );
+}
+
+#[test]
 fn mysql_check_report_lists_pending_when_no_rows() -> Result<(), Box<dyn std::error::Error>> {
     let plans = vec![MysqlMigrationPlan {
         version: 1,

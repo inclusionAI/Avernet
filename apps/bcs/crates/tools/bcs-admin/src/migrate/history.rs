@@ -38,12 +38,28 @@ pub(super) fn mysql_declared_record_checksum(migration: &Migration) -> Option<St
     let compact = migration.sql.split_whitespace().collect::<Vec<_>>().join(" ");
     let lower = compact.to_ascii_lowercase();
     let marker = format!("values ({},", migration.number);
-    let start = lower.find(&marker)?;
-    let values = parse_single_quoted_values(&compact[start + marker.len()..]);
-    if values.len() < 3 || values[1] != "mysql" {
-        return None;
+    // Anchor the declared-checksum tuple on the `bcs_schema_migrations`
+    // table name so a prose comment that merely restates the `VALUES (N, ...)`
+    // pattern cannot shadow the real marker. Both the executable INSERT form
+    // (001 `init_schema`, which self-writes its record) and the comment-only
+    // form (056 `event_scope_epoch_backfill`, whose record the applier writes)
+    // reference `bcs_schema_migrations` immediately before the VALUES tuple.
+    // Scan every occurrence and accept the first one that both follows a
+    // `bcs_schema_migrations` reference and parses to a `(name, 'mysql', <ck>)`
+    // triple; fall back to whole-file sha256 elsewhere, as before.
+    let mut search_from = 0;
+    while let Some(start) = lower[search_from..].find(&marker) {
+        let abs_start = search_from + start;
+        let preceding = &lower[..abs_start];
+        if preceding.rfind("bcs_schema_migrations").is_some() {
+            let values = parse_single_quoted_values(&compact[abs_start + marker.len()..]);
+            if values.len() >= 3 && values[1] == "mysql" {
+                return Some(values[2].clone());
+            }
+        }
+        search_from = abs_start + marker.len();
     }
-    Some(values[2].clone())
+    None
 }
 
 pub(super) fn parse_single_quoted_values(input: &str) -> Vec<String> {
