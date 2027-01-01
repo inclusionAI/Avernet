@@ -40,6 +40,41 @@ export type GuardianRepairEpisode = {
 
 export type CreateGuardianRepairEpisodeInput = GuardianRepairEpisode;
 
+export type GuardianMechanismStatus = "baseline" | "candidate" | "verified" | "trusted" | "retired";
+
+/** A versioned Guardian policy/operator catalog visible to authorized readers. */
+export type GuardianMechanismRevision = {
+  mechanismId: string;
+  revision: string;
+  workflowId: string | null;
+  status: GuardianMechanismStatus;
+  policyDigest: string;
+  operatorCatalogDigest: string | null;
+  provenance: Record<string, unknown> | null;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type GuardianMechanismQuery = {
+  workflowId?: string | null;
+  includeRetired?: boolean;
+};
+
+export type GuardianMechanismUpsertInput = Omit<GuardianMechanismRevision, "createdAt" | "updatedAt"> & {
+  createdAt?: number;
+  updatedAt?: number;
+};
+
+/** Persistence contract shared by the database and deterministic in-memory store. */
+export interface GuardianMechanismRegistryStore {
+  listMechanisms(options?: GuardianMechanismQuery): Promise<GuardianMechanismRevision[]>;
+  upsertMechanism(input: GuardianMechanismUpsertInput): Promise<GuardianMechanismRevision>;
+}
+
+export const GUARDIAN_MECHANISM_STATUSES: ReadonlySet<GuardianMechanismStatus> = new Set([
+  "baseline", "candidate", "verified", "trusted", "retired",
+]);
+
 export type GuardianRepairEpisodeQuery = {
   workflowId?: string | null;
   workflowIds?: string[];

@@ -270,6 +270,30 @@ describe("Workflow Guardian RSI routes", () => {
     expect((await request("/api/workflows/guardian-rsi/episodes?scope=all", "GET", undefined, { "X-Test-Admin": "true" })).status).toBe(200);
   });
 
+  it("serves mechanism versions through the same workflow ACL and admin global gate", async () => {
+    const repo = new GuardianRsiRepository(db);
+    await repo.upsertMechanism({
+      mechanismId: "guardian-policy", revision: "candidate-7", workflowId: "workflow-1",
+      status: "candidate", policyDigest: "sha256:candidate-7", operatorCatalogDigest: "ops-7",
+      provenance: { experimentId: "exp-7" }, createdAt: 1_700_000_000_000, updatedAt: 1_700_000_001_000,
+    });
+    const scoped = await request("/api/workflows/workflow-1/guardian-rsi/mechanisms", "GET", undefined, { "X-User-Id": "viewer" });
+    expect(scoped.status).toBe(200);
+    expect(await scoped.json()).toMatchObject({
+      mechanisms: expect.arrayContaining([
+        expect.objectContaining({ revision: "candidate-7", workflowId: "workflow-1", status: "candidate" }),
+        expect.objectContaining({ revision: "1", workflowId: null, status: "baseline" }),
+      ]),
+      semantics: { promotion: expect.stringContaining("read-only") },
+    });
+    expect((await request("/api/workflows/guardian-rsi/mechanisms?scope=all")).status).toBe(403);
+    const global = await request("/api/workflows/guardian-rsi/mechanisms?scope=all", "GET", undefined, { "X-Test-Admin": "true" });
+    expect(global.status).toBe(200);
+    expect((await global.json()).mechanisms).toEqual(expect.arrayContaining([
+      expect.objectContaining({ mechanismId: "guardian-policy", revision: "1", workflowId: null }),
+    ]));
+  });
+
   it("returns an error response when the workflow permission lookup fails", async () => {
     const response = await request("/api/broken-workflows/wf-a/guardian-rsi/stats", "GET", undefined, { "X-User-Id": "viewer" });
     expect(response.status).toBe(500);

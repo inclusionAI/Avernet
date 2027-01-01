@@ -304,6 +304,29 @@ async function stats(
   }
 }
 
+async function mechanisms(
+  repo: GuardianRsiRepository | null,
+  req: Request,
+  res: Response,
+  workflowId: string | null,
+  botPermRepo: BotWorkflowPermissionRepository | null,
+): Promise<void> {
+  if (!repo) {
+    res.status(503).json({ error: "Service Unavailable", message: "Guardian RSI repository not configured" });
+    return;
+  }
+  if (!await requireReadAccess(req, res, botPermRepo, workflowId)) return;
+  try {
+    const rows = await repo.listMechanisms({ workflowId });
+    res.json({ mechanisms: rows, semantics: {
+      workflowScope: "global mechanisms plus mechanisms explicitly registered for this workflow",
+      promotion: "read-only view; promotion remains manual and is not performed by ClawWeb",
+    } });
+  } catch (error) {
+    res.status(500).json({ error: "Internal Server Error", message: error instanceof Error ? error.message : String(error) });
+  }
+}
+
 async function detail(
   repo: GuardianRsiRepository | null,
   req: Request,
@@ -340,6 +363,9 @@ export function createGuardianRsiRouter(
   botPermRepo: BotWorkflowPermissionRepository | null = null,
 ): Router {
   const router = Router();
+  router.get("/guardian-rsi/mechanisms", asyncHandler(async (req, res) => {
+    await mechanisms(repo, req, res, null, botPermRepo);
+  }));
   router.get("/guardian-rsi/stats", asyncHandler(async (req, res) => {
     await stats(repo, req, res, null, botPermRepo);
   }));
@@ -348,6 +374,9 @@ export function createGuardianRsiRouter(
   }));
   router.get("/guardian-rsi/episodes", asyncHandler(async (req, res) => {
     await listEpisodes(repo, req, res, null, botPermRepo);
+  }));
+  router.get("/:workflowId/guardian-rsi/mechanisms", asyncHandler(async (req, res) => {
+    await mechanisms(repo, req, res, String(req.params.workflowId), botPermRepo);
   }));
   router.get("/:workflowId/guardian-rsi/stats", asyncHandler(async (req, res) => {
     await stats(repo, req, res, String(req.params.workflowId), botPermRepo);
