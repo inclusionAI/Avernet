@@ -91,4 +91,29 @@ impl FuseClientError {
             _ => false,
         }
     }
+
+    /// Whether the verdict is a content-class rejection (HTTP 400): the
+    /// server rejected the Card payload itself, not its identity, route or
+    /// authorization. Such a write self-heals on the next change once the
+    /// payload is corrected, and the Fuse observation layer already records
+    /// the failed write at warn, so the worker surfaces it at warn rather
+    /// than reopening online-error patrols for a non-service fault.
+    ///
+    /// Auth-class (401/403) and routing (404) verdicts stay distinguishable:
+    /// they are not content rejections and keep error-level visibility.
+    ///
+    /// This is a conservative approximation: the client does not read the
+    /// 400 response body, so the verdict is classified without parsing it.
+    /// The write is not retried in place, and an identical snapshot
+    /// reproduces the verdict; a later change that rebuilds a corrected
+    /// payload retries on the next publish.
+    pub fn is_content_rejection(&self) -> bool {
+        match self {
+            Self::HttpRequest(error) => matches!(
+                error.status().map(|status| status.as_u16()),
+                Some(400)
+            ),
+            _ => false,
+        }
+    }
 }

@@ -16,6 +16,70 @@ use super::{CardChangeQueue, FuseCardSyncLifecycle};
 use bcs_fuse_client::FuseClient;
 use bcs_service_api::lifecycle::ServiceLifecycle;
 use bcs_service_api::port::CatalogChangePort;
+use tracing_subscriber::{layer::SubscriberExt, Layer};
+
+/// In-memory sink for `tracing` events emitted by the spawned card-sync worker.
+#[derive(Clone, Default)]
+struct CapturedLogs(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for CapturedLogs {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+}
+
+impl CapturedLogs {
+    /// Parsed JSON event records, one per emitted event line.
+    fn events(&self) -> Vec<serde_json::Value> {
+        let text = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
+        text.lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .collect()
+    }
+}
+
+/// Install a thread-local subscriber that captures `card_sync` worker logs
+/// and return its buffer plus a guard to hold for the whole test.
+///
+/// The publish loop runs on a `tokio::spawn`'d task, so a per-task
+/// `with_subscriber` wrapper cannot observe it. The `#[tokio::test]`
+/// current-thread runtime polls that task on the calling thread, and holding
+/// the `set_default` guard for the test duration routes the worker's events
+/// into `logs` instead of the global sink — which is what lets a test pin the
+/// log *level* of the rejection, not just the request count.
+fn capture_card_sync_events() -> (CapturedLogs, tracing::subscriber::DefaultGuard) {
+    let logs = CapturedLogs::default();
+    let sink = logs.clone();
+    let subscriber = tracing_subscriber::registry().with(
+        tracing_subscriber::fmt::layer()
+            .json()
+            .with_writer(move || sink.clone())
+            .with_filter(
+                tracing_subscriber::filter::Targets::new()
+                    .with_target("bcs_fusion::core::card_sync", tracing::Level::TRACE),
+            ),
+    );
+    let guard = tracing::subscriber::set_default(subscriber);
+    (logs, guard)
+}
+
+/// Levels at which the worker reported a Card sync rejection, in order.
+fn rejection_levels(logs: &CapturedLogs) -> Vec<String> {
+    logs.events()
+        .into_iter()
+        .filter_map(|event| {
+            let message = event.get("fields")?.get("message")?.as_str()?;
+            if message.starts_with("Card sync rejected") {
+                event.get("level").and_then(|level| level.as_str()).map(str::to_owned)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
 
 struct ControlPlane;
 fn record(id: &str, kind: ActorKind) -> BotControlPlaneRecord {
@@ -85,6 +149,22 @@ impl A2aCatalogRepoPort for PublishingCardRows {
     }
 }
 
+/// A committed Card that is not a JSON object cannot be projected, so the
+/// publish fails locally before it reaches Fuse transport — the case the
+/// `Permanent` arm must keep at error since there is no transport-layer warn
+/// to fall back on.
+struct MalformedCardRows;
+#[async_trait]
+impl A2aCatalogRepoPort for MalformedCardRows {
+    async fn catalog_snapshot(&self, id: &str) -> ServiceResult<Option<CatalogCardSnapshot>> {
+        assert_eq!(id, "no-card-rejected", "only the rejected Bot publishes");
+        Ok(Some(CatalogCardSnapshot {
+            agent_card: Some(serde_json::json!("not-an-object")),
+            catalog_labels: Default::default(),
+        }))
+    }
+}
+
 /// Serve `status` for every request and report the collected request lines.
 ///
 /// The accept loop spawns eagerly: a bound-but-unpolled listener would park
@@ -129,9 +209,12 @@ fn rejecting_server(
 }
 
 /// A permanent Fuse rejection (HTTP 400) must not burn the retry budget: the
-/// Card is published once, then the worker waits for the next change.
+/// Card is published once, then the worker waits for the next change. The
+/// rejection is also pinned to the warn level, so swapping the warn and error
+/// arms still fails the assertion — not just the request count.
 #[tokio::test]
 async fn permanent_rejection_publishes_once_and_waits_for_next_change() {
+    let (logs, _guard) = capture_card_sync_events();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let server = rejecting_server(listener, "400 Bad Request");
@@ -146,11 +229,24 @@ async fn permanent_rejection_publishes_once_and_waits_for_next_change() {
     let requests = server.await.expect("collected requests");
     assert_eq!(requests, ["PUT /api/v2/agent-cards/no-card-rejected HTTP/1.1"]);
     worker.shutdown().await.unwrap();
+    // A content-rejected Card write (PUT 400) is surfaced once at warn and
+    // never at error: it is treated as a non-service fault that does not
+    // reopen the online-error patrol, and the Fuse transport already
+    // records the failed write at warn. Swapping the warn and error arms
+    // must fail this assertion, not just the request count above.
+    assert_eq!(
+        rejection_levels(&logs),
+        vec!["WARN".to_owned()],
+        "a PUT 400 content rejection must surface at warn, never error"
+    );
 }
 
-/// Transient failures keep the full bounded retry window before giving up.
+/// Transient failures keep the full bounded retry window before giving up,
+/// and the level split survives the exhaustion path: the queued retries stay
+/// at warn while the final abandoned attempt surfaces at error.
 #[tokio::test]
 async fn transient_failures_still_retry_to_exhaustion() {
+    let (logs, _guard) = capture_card_sync_events();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let server = rejecting_server(listener, "503 Service Unavailable");
@@ -164,6 +260,19 @@ async fn transient_failures_still_retry_to_exhaustion() {
     assert_eq!(requests.len(), 10, "transient failures must keep the retry budget");
     assert!(requests.iter().all(|line| line == "PUT /api/v2/agent-cards/no-card-rejected HTTP/1.1"));
     worker.shutdown().await.unwrap();
+    let events = logs.events();
+    let queued = events.iter().filter(|event| {
+        let message = event.get("fields").and_then(|f| f.get("message")).and_then(|m| m.as_str());
+        message.map(|m| m.starts_with("Card sync failed; queued for retry")).unwrap_or(false)
+            && event.get("level").and_then(|level| level.as_str()) == Some("WARN")
+    }).count();
+    let exhausted = events.iter().filter(|event| {
+        let message = event.get("fields").and_then(|f| f.get("message")).and_then(|m| m.as_str());
+        message.map(|m| m.starts_with("Card sync exhausted retries")).unwrap_or(false)
+            && event.get("level").and_then(|level| level.as_str()) == Some("ERROR")
+    }).count();
+    assert_eq!(queued, 9, "the nine queued retries stay at warn before the final attempt");
+    assert_eq!(exhausted, 1, "retry exhaustion must still surface at error, not warn");
 }
 
 #[tokio::test]
@@ -206,9 +315,12 @@ async fn worker_deletes_missing_human_and_soft_deleted_even_with_stale_control_p
 /// An unauthorized verdict is the auth-deny case for Card publishes (PUT):
 /// permanent, never retried, and surfaced once like every other deterministic
 /// rejection. A rejected publish self-heals on the next change, so it needs
-/// no retry budget. Deletes are covered separately below.
+/// no retry budget. Deletes are covered separately below. The auth verdict is
+/// pinned to the error level so it does not lose patrol visibility to the
+/// content-rejection downgrade.
 #[tokio::test]
 async fn unauthorized_rejection_is_permanent_and_not_retried() {
+    let (logs, _guard) = capture_card_sync_events();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let server = rejecting_server(listener, "401 Unauthorized");
@@ -221,6 +333,11 @@ async fn unauthorized_rejection_is_permanent_and_not_retried() {
     let requests = server.await.expect("collected requests");
     assert_eq!(requests, ["PUT /api/v2/agent-cards/no-card-rejected HTTP/1.1"]);
     worker.shutdown().await.unwrap();
+    assert_eq!(
+        rejection_levels(&logs),
+        vec!["ERROR".to_owned()],
+        "an auth-class PUT rejection (401) must stay at error, not be downgraded to warn"
+    );
 }
 
 /// A transient auth-class verdict during a Fuse auth configuration switch
@@ -274,9 +391,12 @@ async fn delete_auth_rejection_recovers_within_retry_window() {
 }
 
 /// The auth-class carve-out is narrow: a content-class rejection on a DELETE
-/// stays deterministic-permanent, so it publishes once and waits like a PUT.
+/// stays deterministic-permanent, so it publishes once and waits like a PUT,
+/// and it keeps error-level visibility — a delete has no next-change self-heal
+/// path, so it is not downgraded with the PUT content-rejection warn.
 #[tokio::test]
 async fn delete_content_rejection_stays_permanent() {
+    let (logs, _guard) = capture_card_sync_events();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let server = rejecting_server(listener, "400 Bad Request");
@@ -289,6 +409,70 @@ async fn delete_content_rejection_stays_permanent() {
     let requests = server.await.expect("collected requests");
     assert_eq!(requests, ["DELETE /api/v2/agent-cards/soft-deleted HTTP/1.1"]);
     worker.shutdown().await.unwrap();
+    assert_eq!(
+        rejection_levels(&logs),
+        vec!["ERROR".to_owned()],
+        "a DELETE 400 has no next-change self-heal and must stay at error, not warn"
+    );
+}
+
+/// A routing verdict (HTTP 404) reaches Fuse but the resource is unreachable,
+/// so it is not a content rejection: the write is published once and stays at
+/// error, pinning that a routing misconfiguration does not lose patrol
+/// visibility to the content-rejection downgrade and `is_content_rejection`
+/// does not silently grow beyond HTTP 400.
+#[tokio::test]
+async fn routing_404_rejection_stays_at_error() {
+    let (logs, _guard) = capture_card_sync_events();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = rejecting_server(listener, "404 Not Found");
+    let queue = Arc::new(CardChangeQueue::default());
+    let client = Arc::new(FuseClient::new(&BcsFuseConfig { url, ..Default::default() }).unwrap());
+    let worker = FuseCardSyncLifecycle::new(queue.clone(), client, Arc::new(PublishingControlPlane),
+        Some(Arc::new(PublishingCardRows)), Arc::new(NoopGroupCoreService), "test".into(), 1);
+    worker.initialize().await.unwrap();
+    queue.agent_changed("no-card-rejected");
+    let requests = server.await.expect("collected requests");
+    assert_eq!(requests, ["PUT /api/v2/agent-cards/no-card-rejected HTTP/1.1"]);
+    worker.shutdown().await.unwrap();
+    assert_eq!(
+        rejection_levels(&logs),
+        vec!["ERROR".to_owned()],
+        "a PUT 404 routing rejection must stay at error, not be downgraded to warn like a 400 content rejection"
+    );
+}
+
+/// A malformed local projection (a stored Card that is not a JSON object)
+/// fails before any Card write reaches Fuse, so there is no transport-layer
+/// warn to fall back on. It must surface at error and must not be silently
+/// downgraded: this pins that the over-broad permanent-branch downgrade the
+/// PR narrowed away cannot creep back over genuine local failures.
+#[tokio::test]
+async fn malformed_local_projection_stays_at_error_without_transport() {
+    let (logs, _guard) = capture_card_sync_events();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    // The server returns success if contacted; the invariant is that it is
+    // never contacted, because the projection fails before transport.
+    let server = rejecting_server(listener, "202 Accepted");
+    let queue = Arc::new(CardChangeQueue::default());
+    let client = Arc::new(FuseClient::new(&BcsFuseConfig { url, ..Default::default() }).unwrap());
+    let worker = FuseCardSyncLifecycle::new(queue.clone(), client, Arc::new(PublishingControlPlane),
+        Some(Arc::new(MalformedCardRows)), Arc::new(NoopGroupCoreService), "test".into(), 1);
+    worker.initialize().await.unwrap();
+    queue.agent_changed("no-card-rejected");
+    let requests = server.await.expect("collected requests");
+    assert!(
+        requests.is_empty(),
+        "a malformed local projection fails before transport, so no Card write is attempted"
+    );
+    worker.shutdown().await.unwrap();
+    assert_eq!(
+        rejection_levels(&logs),
+        vec!["ERROR".to_owned()],
+        "a malformed local projection has no transport warn fallback and must stay at error, not be downgraded to warn"
+    );
 }
 
 /// Card rows whose snapshot can be switched between saves, simulating a user
