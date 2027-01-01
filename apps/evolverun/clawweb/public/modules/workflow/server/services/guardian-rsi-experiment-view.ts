@@ -79,8 +79,16 @@ export function asGuardianExperimentEvidence(episode: GuardianRepairEpisode): Ex
   };
 }
 
-function pairingKey(episode: GuardianRepairEpisode, explicit: string | undefined): string {
-  return explicit ?? [episode.workflowId, episode.flowId, episode.runId ?? "", episode.nodeId, episode.failureSignature].join("\u001f");
+function pairingKey(episode: GuardianRepairEpisode, evidence: ExperimentEvidence): string {
+  const pairKey = evidence.pairKey
+    ?? [episode.flowId, episode.runId ?? "", episode.nodeId, episode.failureSignature].join("\u001f");
+  // Explicit pair keys are only meaningful inside the workflow and experiment
+  // identity that produced them. Keep legacy records in their own bucket so
+  // they remain pairable without allowing them to mix with assigned records.
+  const assignmentScope = evidence.assignmentMetadataPresent
+    ? ["assigned", evidence.experimentId ?? "", evidence.manifestDigest ?? ""]
+    : ["legacy"];
+  return [episode.workflowId, ...assignmentScope, pairKey].join("\u001f");
 }
 
 function binomialInterval(successes: number, total: number): GuardianExperimentConfidenceInterval | null {
@@ -191,7 +199,7 @@ export function buildGuardianRsiExperimentView(input: GuardianRsiExperimentBuild
     return {
       episode,
       arm: evidence.experimentArm ?? null,
-      pairKey: pairingKey(episode, evidence.pairKey),
+      pairKey: pairingKey(episode, evidence),
       artifactRefs: evidence.artifactRefs ?? [],
       traceRefs: evidence.traceRefs ?? [],
       evidence,
