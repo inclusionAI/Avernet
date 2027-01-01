@@ -1,5 +1,6 @@
 //! Cut-over gate for the 056 (MySQL/OceanBase) / 052 (SQLite) event-scope
-//! epoch backfill, exposed as `bcs-admin db migrate --verify-epoch-backfill`.
+//! epoch backfill, exposed as its own `db` subcommand:
+//! `bcs-admin db verify-epoch-backfill`.
 //!
 //! The group message append path fail-closes (`DbError::QueryRowsMissing`)
 //! on a `bcs_groups` row that has no matching `bcs_event_scope_epochs`
