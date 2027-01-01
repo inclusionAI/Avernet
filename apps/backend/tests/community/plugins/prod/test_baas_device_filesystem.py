@@ -1524,7 +1524,17 @@ async def test_delete_tree_retry_device_404_names_mounted_target_means_goal_met(
     goal met: fail-closed here would turn a real already-absent into ``False`` and
     let a borderline acceptance-coverage line slip (the earlier whole-token tightening
     that rejected a leading ``/`` regressed the bot-lifecycle coverage gate for exactly
-    this reason). Relative-suffix matching keeps the legitimate ``True``."""
+    this reason). Relative-suffix matching keeps the legitimate ``True``.
+
+    Scope: this pins the *passthrough / desktop* transport form, where the
+    backend sends the logical ``/workspace/<rel>`` namespace and the engine
+    mounts it under ``/home/admin/.openclaw/...`` (so the sent ``target_path``
+    survives as a path-suffix of the 404 detail). It is NOT representative of
+    production baas/OSS-view callers — see
+    ``test_delete_*_retry_device_404_oss_host_target_stays_fail_closed`` for
+    those (the engine rewrites their host ``target_path`` so the positive
+    verdict correctly stays fail-closed there).
+    """
     _no_remove_backoff(monkeypatch)
     from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
     transport = _make_transport(
@@ -1545,7 +1555,14 @@ async def test_delete_tree_retry_device_404_names_mounted_target_means_goal_met(
 
 @pytest.mark.asyncio
 async def test_delete_file_retry_device_404_names_mounted_target_means_goal_met(monkeypatch):
-    """``delete_file`` honours the same mounted-path relative-suffix match."""
+    """``delete_file`` honours the same mounted-path relative-suffix match.
+
+    Same passthrough / desktop transport form as the ``delete_tree`` variant
+    above: the logical ``/workspace/<rel>`` the backend sent survives the
+    engine's mount rewrite and is named in the 404 detail, so the verdict
+    reads it as goal met. The production baas/OSS-view form is pinned by the
+    fail-closed companion test below.
+    """
     _no_remove_backoff(monkeypatch)
     from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
     transport = _make_transport(
@@ -1561,6 +1578,85 @@ async def test_delete_file_retry_device_404_names_mounted_target_means_goal_met(
     )
     fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
     assert await fs.delete_file("/workspace/skills/bot1/manifest.json") is True
+    assert transport.post.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_retry_device_404_oss_host_target_stays_fail_closed(monkeypatch):
+    """Production baas/OSS-view form of the retry-404 verdict.
+
+    ``build_workspace_mapper`` turns the logical ``workspace/<rel>`` into the
+    per-bot OSS host path the backend sends the device
+    (``/aidesktop/aidesktop_<env>/bolt_data/.../openclaw/workspace/<rel>``); the
+    engine then folds that address through ``_convert_path`` onto its mounted
+    view (``/home/admin/.openclaw/workspace/<rel>``) before running ``rmtree``,
+    so a missing-target 404 names the *mounted* path. That mounted text does NOT
+    contain the sent OSS-prefix ``target_path`` as a path-suffix, so
+    ``_detail_names_target_path`` returns ``False`` and the retry-404 stays
+    fail-closed — the contract forbids reading a rewritten/ambiguous 404 as
+    "already deleted". The upstream may then see a false "delete failed" (DB
+    record residue, no 502), but no data is lost and the bounded retry already
+    absorbed the transient root cause. This pins the honest production
+    behaviour the passthrough-form ``names_mounted_target`` tests must NOT be
+    taken to prove (folding OSS host paths to the mounted view would be a
+    separate, deliberately-scoped change).
+    """
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    # The backend sends the OSS host path the workspace mapper produced
+    # (identity mapper here feeds that host path directly into ``delete_tree``).
+    oss_host = (
+        "/aidesktop/aidesktop_prod/bolt_data/staff_0001/default/openclaw/"
+        "workspace/skills/bot1"
+    )
+    transport = _make_transport(
+        side_effect=[
+            _status_response(500),
+            _status_response(
+                404,
+                content=b'{"detail": "[Errno 2] No such file or directory: '
+                b"'/home/admin/.openclaw/workspace/skills/bot1'"
+                b'"}',
+            ),
+        ]
+    )
+    fs = BaasDeviceFileSystem(
+        transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p,
+    )
+    assert await fs.delete_tree(oss_host) is False
+    assert transport.post.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_file_retry_device_404_oss_host_target_stays_fail_closed(monkeypatch):
+    """``delete_file`` honours the same production-form fail-closed verdict.
+
+    Same shape as the ``delete_tree`` companion: the backend sends the OSS host
+    path, the engine names the mounted rewrite in the 404 detail, the sent host
+    path is not a suffix of the mounted detail, and the verdict correctly stays
+    fail-closed.
+    """
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    oss_host = (
+        "/aidesktop/aidesktop_prod/bolt_data/staff_0001/default/openclaw/"
+        "workspace/skills/bot1/manifest.json"
+    )
+    transport = _make_transport(
+        side_effect=[
+            _status_response(500),
+            _status_response(
+                404,
+                content=b'{"detail": "[Errno 2] No such file or directory: '
+                b"'/home/admin/.openclaw/workspace/skills/bot1/manifest.json'"
+                b'"}',
+            ),
+        ]
+    )
+    fs = BaasDeviceFileSystem(
+        transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p,
+    )
+    assert await fs.delete_file(oss_host) is False
     assert transport.post.call_count == 2
 
 

@@ -294,8 +294,8 @@ def _engine_names_the_missing_path(
     default ``{"detail": "Not Found"}`` and a transparent-proxy routing failure
     answers a structured dict (``{"error": "BOT_NOT_FOUND" | "NO_DEVICES_FOUND" |
     "NO_ACTIVE_DEVICES" | "MACHINE_NOT_FOUND", ...}``). Only a detail that names
-    the very path this delete asked the device to remove — as a path-suffix of
-    the engine's mounted path, with a strict trailing boundary
+    the very address this delete sent the device — as it appears in the
+    engine's mounted 404 text, with a strict trailing boundary
     (:func:`_detail_names_target_path`) — is proof the target is absent; a 404
     naming a child (``target_path + "/descendant"`` — a recursive ``rmtree`` that
     hit a vanishing child) or a longer name (``target_path + ".bak"``) is
@@ -306,6 +306,31 @@ def _engine_names_the_missing_path(
     the leading leniency differs from teclaw's whole-token match because the
     ``_convert_path`` mount rewrite means ``target_path`` legitimately follows a
     mount-prefix component, not a path separator (see :func:`_detail_names_target_path`).
+
+    Scope — where this verdict actually fires. The match is *literal*: it
+    looks for the bytes of ``target_path`` (the address this delete sent the
+    device, i.e. ``self._path_mapper(...)` in ``delete_tree``/``delete_file``)
+    inside the 404 ``detail`` string. It therefore fires only when that sent
+    address is what the engine names in the 404 — true for the passthrough /
+    desktop / locally-translated transports, where ``target_path`` is the
+    logical ``/workspace/<rel>`` namespace (or a host path the engine mounts
+    and names by a simple prefix rewrite, so ``target_path`` survives as a
+    path-suffix of the mounted text). It does *not* fire for production
+    baas/OSS-view callers, whose ``build_workspace_mapper`` produced
+    ``_path_mapper`` host address (``/aidesktop/.../openclaw/workspace/<rel>``)
+    the engine then folds through ``_convert_path`` onto
+    ``/home/admin/.openclaw/workspace/<rel>``: that mounted text does NOT
+    contain the sent OSS-prefix ``target_path`` as a suffix, so
+    :func:`_detail_names_target_path` returns ``False`` and the retry-404
+    stays fail closed. That is the intended, fail-safe posture: the contract
+    forbids reading an ambiguous/rewritten 404 as "already deleted", so a
+    retry that finds the target gone reports the bounded-retry final
+    ``False`` rather than a speculative ``True``; the upstream may then see a
+    "delete failed" (DB record residue) instead of a 502 — no data loss, and
+    the bounded retry still absorbs the original transient root cause. Do
+    NOT treat the passthrough-form ``True`` tests as evidence that production
+    host-path callers get the positive verdict; folding OSS host paths to the
+    engine's mounted view would be a separate, deliberately-scoped change.
     """
     try:
         detail = response.json().get("detail")
@@ -704,15 +729,24 @@ class BaasDeviceFileSystem(DeviceFileSystem):
 
         Status answers are final on the attempt that produced them, with one
         nuance: the retry's 404 is the goal met ONLY when the body is the
-        device file router's own not-found verdict for *this* ``target_path``
-        — a JSON ``detail`` string that names the very path this delete asked
-        the device to remove, as a path-suffix of the engine's mounted path
-        (``_engine_names_the_missing_path`` / :func:`_detail_names_target_path`,
-        the teclaw precedent with the leading leniency the engine's
-        ``_convert_path`` mount rewrite requires). A 404 that names a
-        descendant (``target_path + "/child"`` — a recursive ``rmtree`` that
-        hit a vanishing child) or a longer name (``target_path + ".bak"``) is
-        NOT proof the requested tree is gone and fails closed, so stale files
+        device file router's own not-found verdict for the address *this*
+        ``target_path`` sent the device — a JSON ``detail`` string that names
+        that sent ``target_path`` (as a path-suffix of the engine's mounted
+        text — ``_engine_names_the_missing_path`` /
+        :func:`_detail_names_target_path`, the teclaw precedent with the
+        leading leniency the engine's ``_convert_path`` mount rewrite
+        requires). Because the match is literal, the positive verdict fires
+        only for the passthrough / desktop / locally-translated transports
+        whose ``target_path`` survives the engine's mount rewrite as a suffix
+        of the 404 text; for production baas/OSS-view callers the engine
+        rewrites ``target_path`` through ``_convert_path`` onto a mounted path
+        that no longer contains the sent OSS-prefix ``target_path``, so the
+        retry-404 correctly stays fail-closed there (see
+        :func:`_engine_names_the_missing_path` for the scope and the
+        fail-safe rationale). A 404 that names a descendant
+        (``target_path + "/child"`` — a recursive ``rmtree`` that hit a
+        vanishing child) or a longer name (``target_path + ".bak"``) is NOT
+        proof the requested tree is gone and fails closed, so stale files
         cannot be left on disk with their DB records cleared. Every other
         retry-404 fails closed too: transparent-proxy routing failures
         (``BOT_NOT_FOUND`` / ``NO_DEVICES_FOUND`` / ``NO_ACTIVE_DEVICES`` /
