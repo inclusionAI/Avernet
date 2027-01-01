@@ -1,5 +1,18 @@
 -- 056 event scope epoch backfill (CR fix for the 1205 lock wait timeout bug).
 --
+-- Declared record checksum for `bcs-admin db migrate --check-db`/`--apply`
+-- (parsed by history.rs::mysql_declared_record_checksum, the same shim the
+-- `init_schema` baseline uses). Pinning 056's recorded checksum here decouples
+-- it from this file's prose, so later comment-only edits to this header do
+-- NOT change the recorded checksum and a database that already applied 056
+-- keeps passing `--check-db`. The declared value is the sha256 of this file
+-- before the shim was added, so the recorded checksum is unchanged from the
+-- prior apply and stays valid across future header rewording. Do not edit the
+-- marker line: change prose only above or below it, and re-run the cut-over
+-- gate below, never this declared checksum.
+-- INSERT IGNORE INTO `bcs_schema_migrations` (`version`, `name`, `dialect`, `checksum`)
+-- VALUES (56, 'event_scope_epoch_backfill', 'mysql', '3757379528a2286ca69e9797a6e0e97a41b7cc8be337107226887302f9674aee');
+--
 -- The group message append shared lock (`SELECT ... LOCK IN SHARE MODE` on
 -- bcs_event_scope_epochs) is fail-closed as of this change: a group without
 -- an epoch row aborts the append instead of silently skipping the §19.2
