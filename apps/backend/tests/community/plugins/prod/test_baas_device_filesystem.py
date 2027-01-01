@@ -1364,12 +1364,10 @@ async def test_delete_file_retries_once_on_transient_500_and_succeeds(monkeypatc
 async def test_delete_tree_does_not_replay_4xx_verdicts(monkeypatch, status):
     """AC2 negative: a 4xx is the device's verdict, never replayed — single call, False.
 
-    The 404 case here uses an empty (ambiguous) body, which is NOT the device
-    file router's own not-found verdict and so still fails closed to ``False``.
-    A first-attempt 404 whose body names the requested path IS goal-met
-    (``True``) — see ``test_delete_tree_first_attempt_device_404_means_already_absent``;
-    an ambiguous or descendant/other-path 404 stays ``False`` — see
-    ``test_delete_tree_first_attempt_ambiguous_404_fails_closed``.
+    404→False here is dev-HEAD-contingent: the in-flight
+    baas-delete-404-idempotency branch maps a first-attempt device-404 to
+    True; when it lands, fold its no-replay 404 branch into the same helper
+    and update this case rather than treating it as a permanent contract.
     """
     _no_remove_backoff(monkeypatch)
     from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
@@ -1382,14 +1380,7 @@ async def test_delete_tree_does_not_replay_4xx_verdicts(monkeypatch, status):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", [400, 401, 403, 404])
 async def test_delete_file_does_not_replay_4xx_verdicts(monkeypatch, status):
-    """AC2 sibling: authorization/validation/absence verdicts stay single-shot.
-
-    The 404 case uses an empty (ambiguous) body and so fails closed to ``False``;
-    a first-attempt 404 whose body names the requested path is goal-met
-    (``True``) — see ``test_delete_file_first_attempt_device_404_means_already_absent``,
-    and ``test_delete_file_first_attempt_ambiguous_404_fails_closed`` for the
-    ambiguous / descendant-path fail-closed counterpart.
-    """
+    """AC2 sibling: authorization/validation/absence verdicts stay single-shot."""
     _no_remove_backoff(monkeypatch)
     from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
     transport = _make_transport(response=_status_response(status))
@@ -1529,139 +1520,6 @@ async def test_delete_tree_retry_transport_failure_then_device_404_means_goal_me
     fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
     assert await fs.delete_tree("/dir") is True
     assert transport.post.call_count == 2
-
-
-@pytest.mark.asyncio
-async def test_delete_tree_first_attempt_device_404_means_already_absent(monkeypatch):
-    """AC1 idempotent: a FIRST-attempt 404 whose body names the requested path
-    means another actor already removed the target — ``True`` (the contract
-    counts already-absent as success), single call, mirroring teclaw's
-    ``_engine_names_the_missing_path``-on-any-attempt precedent (the
-    baas-delete-404-idempotency gap the prior rounds deferred)."""
-    _no_remove_backoff(monkeypatch)
-    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
-    transport = _make_transport(
-        response=_status_response(
-            404,
-            content=b'{"detail": "[Errno 2] No such file or directory: \'/dir\'"}',
-        )
-    )
-    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
-    assert await fs.delete_tree("/dir") is True
-    assert transport.post.call_count == 1
-
-
-@pytest.mark.asyncio
-async def test_delete_file_first_attempt_device_404_means_already_absent(monkeypatch):
-    """AC1 idempotent sibling for ``delete_file``: first-attempt named-path 404 → True, single call."""
-    _no_remove_backoff(monkeypatch)
-    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
-    transport = _make_transport(
-        response=_status_response(
-            404,
-            content=b'{"detail": "[Errno 2] No such file or directory: \'/f\'"}',
-        )
-    )
-    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
-    assert await fs.delete_file("/f") is True
-    assert transport.post.call_count == 1
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "body",
-    [
-        # transparent-proxy routing failures answer 404 before the device: the
-        # bot/device is gone, not the file — secbaas raises these before the
-        # request reaches the device
-        pytest.param(
-            b'{"detail": {"error": "NO_ACTIVE_DEVICES", "message": "no active instance", "bot_uuid": "b1"}}',
-            id="proxy-no-active-devices",
-        ),
-        pytest.param(
-            b'{"detail": {"error": "MACHINE_NOT_FOUND", "message": "machine gone", "bot_uuid": "b1"}}',
-            id="proxy-machine-not-found",
-        ),
-        pytest.param(
-            b'{"detail": {"error": "BOT_NOT_FOUND", "message": "gone", "bot_uuid": "b1"}}',
-            id="proxy-bot-not-found",
-        ),
-        # FastAPI's default route-miss body: route-level ambiguity, not a verdict
-        pytest.param(b'{"detail": "Not Found"}', id="route-miss"),
-        # ambiguous/empty/non-JSON bodies prove nothing and must fail closed
-        pytest.param(b"not found", id="plain-text"),
-        pytest.param(b"", id="empty-body"),
-        # a 404 naming a DESCENDANT of target_path is NOT proof the requested
-        # tree is gone — the recursive rmtree may have hit a vanishing child,
-        # so this must fail closed (no false True that clears DB records with
-        # stale files left on disk); same for a longer name or another path
-        pytest.param(
-            b'{"detail": "[Errno 2] No such file or directory: \'/dir/child\'"}',
-            id="names-descendant-path",
-        ),
-        pytest.param(
-            b'{"detail": "[Errno 2] No such file or directory: \'/dir.bak\'"}',
-            id="names-longer-name",
-        ),
-        pytest.param(
-            b'{"detail": "[Errno 2] No such file or directory: \'/other\'"}',
-            id="names-other-path",
-        ),
-        # a string verdict that does not name the path at all is ambiguity
-        pytest.param(b'{"detail": "permission denied"}', id="unrelated-string"),
-    ],
-)
-async def test_delete_tree_first_attempt_ambiguous_404_fails_closed(monkeypatch, body):
-    """A FIRST-attempt 404 that is not the device file router's named-path verdict
-    for the requested path (proxy routing error / route-miss / descendant /
-    longer-name / other / unrelated string / ambiguous body) is unavailability or
-    ambiguity, never proven absence — ``False`` per the fail-closed contract,
-    single call (no retry: a 404 is a verdict, not transient). Locks that
-    removing the ``attempt > 0`` guard did not open a fail-open path on the
-    first attempt, and that the named-path check now requires the body to name
-    the very path this delete asked the device to remove."""
-    _no_remove_backoff(monkeypatch)
-    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
-    transport = _make_transport(response=_status_response(404, content=body))
-    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
-    assert await fs.delete_tree("/dir") is False
-    assert transport.post.call_count == 1
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "body",
-    [
-        pytest.param(
-            b'{"detail": {"error": "NO_ACTIVE_DEVICES", "message": "no active instance", "bot_uuid": "b1"}}',
-            id="proxy-no-active-devices",
-        ),
-        pytest.param(
-            b'{"detail": {"error": "BOT_NOT_FOUND", "message": "gone", "bot_uuid": "b1"}}',
-            id="proxy-bot-not-found",
-        ),
-        pytest.param(b'{"detail": "Not Found"}', id="route-miss"),
-        pytest.param(b"not found", id="plain-text"),
-        pytest.param(b"", id="empty-body"),
-        pytest.param(
-            b'{"detail": "[Errno 2] No such file or directory: \'/f/child\'"}',
-            id="names-descendant-path",
-        ),
-        pytest.param(
-            b'{"detail": "[Errno 2] No such file or directory: \'/other\'"}',
-            id="names-other-path",
-        ),
-    ],
-)
-async def test_delete_file_first_attempt_ambiguous_404_fails_closed(monkeypatch, body):
-    """``delete_file`` honours the same first-attempt positive fail-closed split:
-    a first-attempt 404 that does not name ``/f`` returns ``False``, single call."""
-    _no_remove_backoff(monkeypatch)
-    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
-    transport = _make_transport(response=_status_response(404, content=body))
-    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
-    assert await fs.delete_file("/f") is False
-    assert transport.post.call_count == 1
 
 
 @pytest.mark.asyncio
