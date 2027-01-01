@@ -458,8 +458,11 @@ class TestConnect:
             "secbaas.community.core.service.bot_run._bot_websocket_client.websockets.connect",
             side_effect=_conn_refused,
         ):
-            with pytest.raises(OSError, match="websocket open failed"):
+            with pytest.raises(OSError, match="websocket open failed") as exc_info:
                 await client.connect(timeout=2.0)
+            # 名副其实：异常文案保留原 OSError 子类型名，原异常链 __cause__ 保留
+            assert "ConnectionRefusedError" in str(exc_info.value)
+            assert isinstance(exc_info.value.__cause__, ConnectionRefusedError)
 
     # [单测用例]测试场景：open 阶段诊断消息不泄露 URI
     async def test_connect_open_timeout_message_excludes_uri(self, client):

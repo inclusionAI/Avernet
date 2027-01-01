@@ -101,7 +101,7 @@ class TestConnect:
     ):
         """传输层抛裸 TimeoutError（空文案）时不应被吞掉或转译为成功；诊断日志
         带异常类型名且用 ``<no message>`` 兜底空尾，避免线上 "Connect failed: "
-        无法分诊（DIMA 371）。
+        空尾无法分诊。
         """
         import logging
 

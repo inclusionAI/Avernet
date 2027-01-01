@@ -35,6 +35,7 @@ from ._interaction_protocol import (
     build_interaction_resolve_request,
 )
 from ._ws_failure import WsFrame
+from ._ws_open import await_open_connection
 
 logger = get_logger("core-bot-run")
 
@@ -160,26 +161,9 @@ class BotWebSocketClient:
             # Adapter endpoints are loopback-only and must connect directly.
             connect_kwargs["proxy"] = None
             logger.debug("WebSocket connection uses direct loopback transport")
-        # 建立连接（TCP 连接 + HTTP 升级）阶段。
-        # websockets 的 open_timeout 与外层 wait_for 都可能抛裸 TimeoutError()
-        # （str 为空），线上表现为 "Connect failed: " 空尾无法分诊连接阶段。
-        # 这里把空文案超时归一为带阶段标识的诊断消息；不附 URI/headers，避免
-        # 透传可能含凭据的原始异常文案，满足"识别类型/阶段且不泄密"。
-        try:
-            self._ws = await asyncio.wait_for(
-                websockets.connect(self.uri, **connect_kwargs),
-                timeout=timeout,
-            )
-        except TimeoutError as exc:
-            raise TimeoutError(
-                "websocket open timeout (tcp/http-upgrade stage)"
-            ) from exc
-        except OSError as exc:
-            # TCP/DNS/SSL 连接层失败：保留异常类型名与 errno 文案便于分诊，
-            # 不外泄完整 URI/headers；原异常链保留供上层排查。
-            raise OSError(
-                f"websocket open failed: {type(exc).__name__}: {exc}"
-            ) from exc
+        self._ws = await await_open_connection(
+            websockets.connect(self.uri, **connect_kwargs), timeout=timeout
+        )
         self._connection_epoch = object()
         self._connected = True
         logger.info("WebSocket connection established successfully")
