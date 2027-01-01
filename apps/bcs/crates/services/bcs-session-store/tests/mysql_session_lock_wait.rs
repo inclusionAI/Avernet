@@ -446,10 +446,17 @@ async fn session_create_lock_wait_contract_on_real_mysql() {
             "a concurrent shared scope lock is compatible with a held shared lock on MySQL: \
              {shared:?}"
         );
+        // Discriminating margin, not a near-threshold bound: a genuine shared
+        // lock is *granted* in a few milliseconds, whereas an engine that
+        // silently downgrades `LOCK IN SHARE MODE` to an exclusive lock would
+        // make B block the full `innodb_lock_wait_timeout = 2` before a 1205.
+        // Capping at 500 ms keeps the contract far from the 2 s timeout on
+        // both sides, so CI-runner load variance cannot flip the result.
         assert!(
-            shared_elapsed < Duration::from_secs(2),
-            "the concurrent shared lock must NOT wait behind another shared lock: \
-             {shared_elapsed:?}"
+            shared_elapsed < Duration::from_millis(500),
+            "the concurrent shared lock must be granted well under the 2 s lock-wait \
+             timeout (a genuine shared lock is compatible, not serialized behind the \
+             held one): {shared_elapsed:?}"
         );
         seeker_b
             .query_drop("COMMIT")
@@ -499,6 +506,12 @@ async fn session_create_lock_wait_contract_on_real_mysql() {
                 || exclusive_error.contains("lock wait"),
             "the exclusive lock must surface a genuine lock-wait timeout: {exclusive_error}"
         );
+        // Release connection C's still-open transaction explicitly. The
+        // default `innodb_rollback_on_timeout = OFF` only aborts the failing
+        // `FOR UPDATE` statement, leaving the transaction active until the
+        // connection is dropped; roll it back here deterministically instead
+        // of relying on the drop handler for cleanup.
+        let _ = mutation_c.query_drop("ROLLBACK").await;
 
         holder_a
             .query_drop("ROLLBACK")
