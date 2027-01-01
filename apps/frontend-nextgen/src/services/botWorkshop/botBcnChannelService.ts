@@ -2,6 +2,7 @@ import type { BotChannelInput } from '@/domain/botAdvancedConfig';
 import { botBcnChannelController } from '@/services/backendApi/bots/botBcnChannelController';
 
 export type { BcnBotBindingDto, BcnBotBindingsDto } from '@/services/backendApi/bots/botBcnChannelController';
+
 export const botBcnChannelService = {
   async list(botId: string, ownerId: string) {
     const response = await botBcnChannelController.list(botId, ownerId);

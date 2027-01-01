@@ -93,6 +93,11 @@ class BcsChangeDetectionTest(unittest.TestCase):
     def test_ci_only_changes_run_the_bcs_gate(self) -> None:
         for path in ['rust-toolchain.toml',
                      '.github/workflows/unit-tests.yml',
+                     'singlebox/singlebox.sh',
+                     'singlebox/env/utils.sh',
+                     'singlebox/modules/bcs.sh',
+                     'singlebox/verity/test_singlebox_cleanup.py',
+                     'singlebox/verity/test_hybrid.sh',
                      'singlebox/ci/tests/test_bcs_build_metadata.py',
                      'singlebox/ci/tests/test_unit_test_workflow_diff.py']:
             with self.subTest(path=path):

@@ -1234,35 +1234,6 @@ wait_for_group_termination() {
     return 1
 }
 
-# Update group status (coordinator-only operation)
-# Uses token from the coordinator's session file
-# Usage: update_group_status "coordinator_bot_id" "group_id" "completed" "reason"
-# Returns: 0 on success, 1 on failure
-update_group_status() {
-    local coordinator_bot_id="$1"
-    local group_id="$2"
-    local status="$3"
-    local reason="${4:-Test completed}"
-
-    ensure_bcs_cli
-
-    print_info "Updating group $group_id status to $status (coordinator: $coordinator_bot_id)"
-
-    local result
-    result=$(run_bcs_cli_as "$coordinator_bot_id" --json group-status \
-        --group "$group_id" \
-        --status "$status" \
-        --reason "$reason" 2>&1)
-
-    if echo "$result" | grep -q '"status"\|"success"\|true'; then
-        print_success "Group $group_id status updated to $status"
-        return 0
-    else
-        print_warning "Failed to update group status: $result"
-        return 1
-    fi
-}
-
 # Assert that a group has terminated (for test assertions)
 # Uses token from the specified bot's session file
 # Usage: assert_group_terminated "bot_id" "group_id" "expected_status" "message"

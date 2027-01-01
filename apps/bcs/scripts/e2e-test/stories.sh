@@ -397,7 +397,7 @@ story_user_builds_trusted_team() {
 # Flow:
 #   Create a group -> manage members and visibility -> configure participant mode,
 #   workspace, routing, and service settings -> exchange persistent and live messages
-#   -> process an agent callback -> close the group.
+#   -> process an agent callback -> mark the group inactive -> terminate and delete it.
 #
 # Critical assertions:
 #   - Membership, labels, visibility, and participant identity changes are exact.
@@ -420,20 +420,28 @@ story_user_operates_group_workspace() {
     test_group_add_member_via_cli
     test_group_get_via_cli
     test_group_fuse_via_cli
-    test_group_status_via_cli
-    test_group_terminate_via_cli
     _story_group_metadata_without_workspace || return
 }
 
 _story_group_metadata_without_workspace() {
     local body
     body="{\"driver_bot\":\"${BOT_CEO_UUID}\",\"label\":\"Incident response room\",\"participants\":[{\"bot_uuid\":\"${BOT_CEO_UUID}\",\"role\":\"driver\"},{\"bot_uuid\":\"${BOT_PM_UUID}\",\"role\":\"consultant\"},{\"bot_uuid\":\"${BOT_ENG_UUID}\",\"role\":\"consultant\"}]}"
+    local group_id="" _create_rc=0
+    _bot_mutating=true
     bot_post "/groups" CEO "$body"
-    require_status "driver creates the incident response group" "200" || return
-    local group_id
-    group_id=$(json_path "$RESPONSE" "id")
-    assert_not_empty "incident response group has an id" "$group_id"
-    [[ -n "$group_id" ]] || return
+    if require_status "driver creates the incident response group" "200"; then
+        group_id=$(json_path "$RESPONSE" "id")
+        assert_not_empty "incident response group has an id" "$group_id"
+        if [[ -n "$group_id" ]]; then
+            group_fixture_track "$group_id" "$BOT_CEO_UUID" || _create_rc=1
+        else
+            _create_rc=1
+        fi
+    else
+        _create_rc=1
+    fi
+    _bot_finish_mutation
+    [[ $_create_rc -eq 0 ]] || return
 
     api_get "/groups/${group_id}"
     require_status "user reads the incident response group" "200" || return
@@ -478,6 +486,18 @@ _story_group_metadata_without_workspace() {
     require_status "agent callback is delivered into the group" "200" || return
     assert_json_eq "callback response identifies the group" "$RESPONSE" "group_id" "$group_id"
     assert_json_not_empty "callback reports delivery results" "$RESPONSE" "delivery_results"
+
+    bot_put "/groups/${group_id}/status" CEO '{"status":"inactive"}'
+    require_status "driver marks the incident group inactive" "200" || return
+    assert_json_eq "status change identifies the driver" "$RESPONSE" "changed_by" "$BOT_CEO_UUID"
+    api_get "/groups/${group_id}"
+    require_status "user reads the inactive group" "200" || return
+    assert_json_eq "group status persists as inactive" "$RESPONSE" "status" "inactive"
+
+    bot_post "/groups/${group_id}/terminate" CEO
+    require_status "driver terminates the incident group" "200" || return
+    assert_json_eq "termination identifies the group" "$RESPONSE" "group_id" "$group_id"
+    assert_json_eq "termination confirms completion" "$RESPONSE" "session.status" "completed"
 
     api_delete "/groups/${group_id}?bot_id=${BOT_CEO_UUID}"
     require_status "driver closes the temporary incident group" "200" || return
@@ -560,14 +580,24 @@ _story_connect_with_group_session_jwt() {
     assert_json_eq "public bot read identifies product manager" \
         "$RESPONSE" "data.bot_id" "$BOT_PM_UUID"
 
-    local group_body group_id
+    local group_body group_id="" _create_rc=0
     group_body="{\"group_kind\":\"normal\",\"name\":\"JWT connection E2E\",\"context\":\"Validate the public collaboration connection\",\"driver_bot_uuid\":\"${BOT_PM_UUID}\",\"participants\":[{\"actor_id\":\"${BOT_PM_UUID}\",\"role\":\"driver\"},{\"actor_id\":\"${BOT_ENG_UUID}\",\"role\":\"consultant\"}],\"collaboration\":{\"strategy\":\"chat\",\"delivery_policy\":{\"bot_final_delivery\":\"send_to_driver\"}}}"
+    _bot_mutating=true
     api_request_headers POST "${public_prefix}/groups" "$group_body" \
         "X-Avernet-Principal: ${principal}"
-    require_status "human creates a collaboration group through the public API" "201" || return
-    group_id=$(json_path "$RESPONSE" "data.group_id")
-    assert_not_empty "public collaboration group has an id" "$group_id"
-    [[ -n "$group_id" ]] || return
+    if require_status "human creates a collaboration group through the public API" "201"; then
+        group_id=$(json_path "$RESPONSE" "data.group_id")
+        assert_not_empty "public collaboration group has an id" "$group_id"
+        if [[ -n "$group_id" ]]; then
+            group_fixture_track "$group_id" "$BOT_PM_UUID" || _create_rc=1
+        else
+            _create_rc=1
+        fi
+    else
+        _create_rc=1
+    fi
+    _bot_finish_mutation
+    [[ $_create_rc -eq 0 ]] || return
 
     api_request_headers GET "${public_prefix}/groups?view_bot_id=${BOT_PM_UUID}&kind=all&membership=direct&limit=20" "" \
         "X-Avernet-Principal: ${principal}"
@@ -688,14 +718,23 @@ _story_connect_with_group_session_jwt() {
 }
 
 _story_complete_and_invoke_sessions() {
-    local group_body
+    local group_body group_id="" _create_rc=0
     group_body="{\"driver_bot\":\"${BOT_PM_UUID}\",\"label\":\"Release service\",\"participants\":[{\"bot_uuid\":\"${BOT_PM_UUID}\",\"role\":\"driver\"},{\"bot_uuid\":\"${BOT_ENG_UUID}\",\"role\":\"worker\"}]}"
+    _bot_mutating=true
     bot_post "/groups" PM "$group_body"
-    require_status "product manager creates a release service group" "200" || return
-    local group_id
-    group_id=$(json_path "$RESPONSE" "id")
-    assert_not_empty "release service group has an id" "$group_id"
-    [[ -n "$group_id" ]] || return
+    if require_status "product manager creates a release service group" "200"; then
+        group_id=$(json_path "$RESPONSE" "id")
+        assert_not_empty "release service group has an id" "$group_id"
+        if [[ -n "$group_id" ]]; then
+            group_fixture_track "$group_id" "$BOT_PM_UUID" || _create_rc=1
+        else
+            _create_rc=1
+        fi
+    else
+        _create_rc=1
+    fi
+    _bot_finish_mutation
+    [[ $_create_rc -eq 0 ]] || return
 
     local session_id
     session_id=$(_api_create_session "$group_id" "Release sign-off")

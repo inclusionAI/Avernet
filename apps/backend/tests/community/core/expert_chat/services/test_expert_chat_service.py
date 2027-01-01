@@ -19,6 +19,7 @@ from agentclaw.community.plugin_api.device_adapter_transport import (
     DeviceAdapterEndpointNotFoundError,
     DeviceAdapterHTTPStatusError,
 )
+from agentclaw.community.core.devices.services.device_context import DeviceOfflineError
 
 
 # ---------------------------------------------------------------------------
@@ -508,6 +509,37 @@ class TestGetChatSession:
         assert result["session_key"] == "session:brand-new"
         assert result["is_new"] is True
         mock_repository.save_session.assert_called_once_with("user1", "bot1", "owner1", "session:brand-new")
+
+    @pytest.mark.asyncio
+    async def test_device_offline_session_create_is_retryable_50201(
+        self, mock_repository, mock_bot_repo, mock_device_provider
+    ):
+        """A DeviceOfflineError from the transport boundary is a deterministic
+        "device no longer exists" state (a RuntimeError, not a
+        DeviceAdapterHTTPStatusError). It must surface as the retryable
+        ``50201`` SessionCreateError, not degrade to ``5003`` + the raw
+        exception message that ``_raise_session_create_error`` would produce
+        for an unmatched error."""
+        transport = MagicMock()
+        transport.invoke = AsyncMock(
+            side_effect=DeviceOfflineError("device no longer available")
+        )
+        svc = _make_service(
+            mock_repository,
+            mock_bot_repo,
+            mock_device_provider,
+            mock_transport=transport,
+        )
+
+        with pytest.raises(SessionCreateError) as caught:
+            await svc._create_openclaw_session(
+                {"engine_type": "openclaw"}, dict(ACTIVE_BOT), "user1"
+            )
+
+        assert caught.value.error_code == "50201"
+        # The user-facing message is the friendly retryable wording, not the
+        # raw exception text that the 5003 path would surface via str(e).
+        assert str(caught.value) == "Bot服务暂不可用，请稍后重试"
 
     @pytest.mark.asyncio
     async def test_service_bot_fetches_online_binding_by_exact_source_pk(self, mock_repository, mock_bot_repo, mock_device_provider):

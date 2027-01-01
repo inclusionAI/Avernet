@@ -12,6 +12,7 @@ from agentclaw.community.adapters.http.openapi_v1.contracts import (
     BotIdPath,
     Deleted,
     Envelope,
+    EXAMPLE_TRACE_ID,
 )
 from agentclaw.community.adapters.http.openapi_v1.engine_runtime.params import (
     OwnerIdDep,
@@ -28,7 +29,12 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
 )
 from agentclaw.community.di import Injected
 from .router import _authorize
-from .bcn_schemas import BcnBindingCreate, BcnBindingResponse, BcnBindingsResponse
+from .bcn_schemas import (
+    BcnBindingConflictData,
+    BcnBindingCreate,
+    BcnBindingResponse,
+    BcnBindingsResponse,
+)
 
 router = APIRouter(
     prefix="/openapi/v1/bots/{bot_id}/channels/bcn-bindings",
@@ -61,6 +67,30 @@ async def list_bcn_bindings(
     "",
     status_code=201,
     response_model=Envelope[BcnBindingResponse],
+    responses={
+        409: {
+            "model": Envelope[BcnBindingConflictData],
+            "description": "Binding conflict. Includes the existing Bot or Group ID "
+            "and name when visible to the caller, otherwise data is null.",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "code": 409000,
+                        "message": "Channel binding conflict",
+                        "data": {
+                            "error_code": "channel_binding_conflict",
+                            "conflicting_target": {
+                                "type": "bot",
+                                "id": "assistant:entity",
+                                "name": "Project assistant",
+                            },
+                        },
+                        "request_id": EXAMPLE_TRACE_ID,
+                    }
+                }
+            },
+        },
+    },
     dependencies=_USER_AUTH,
 )
 @envelope_errors

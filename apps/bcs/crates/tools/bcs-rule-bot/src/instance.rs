@@ -1684,6 +1684,7 @@ mod tests {
                 domains: "testing".to_string(),
                 skills: "supervision".to_string(),
                 scopes: None,
+                lifecycle: None,
                 runtime: RuntimeConfig::Rule {
                     response_delay_ms: 0,
                     behavior,

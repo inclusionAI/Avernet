@@ -169,5 +169,6 @@ export const guardianRsiMigrations = [{
   description: 'Add Guardian RSI event key, evidence payload, and idempotency index',
   sql: [] as string[],
   selfHealing: true,
+  recordLedgerOnce: true,
   migrate: migrateGuardianRsiSchema,
 }];

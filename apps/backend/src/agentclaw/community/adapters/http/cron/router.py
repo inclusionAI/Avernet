@@ -40,6 +40,7 @@ from agentclaw.community.core.bot_collaborator.interceptor import (
 from agentclaw.community.core.bot_collaborator.interceptor.extractors import PermissionParams
 from agentclaw.community.core.bot_management.services.bot_service import BotNotFoundError
 from agentclaw.community.core.cron.errors import CronRelayError
+from agentclaw.community.core.devices.services.device_context import DeviceOfflineError
 from agentclaw.community.di import Injected
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.device_adapter_transport import (
@@ -48,6 +49,30 @@ from agentclaw.community.plugin_api.device_adapter_transport import (
 
 
 logger = get_logger()
+
+
+def _device_unavailable_response(bot_id: str, error: Exception) -> ApiResponse:
+    """Degrade a deterministic ``DeviceOfflineError`` from the transport boundary.
+
+    ``DeviceOfflineError`` is a ``RuntimeError`` (not a ``DeviceAdapterHTTPStatusError``),
+    so without an explicit handler the single-target write paths would fall through
+    to the generic ``except Exception`` -> ERROR + ``error_code=500``. The owning
+    transport translates a deterministic "device no longer exists" adapter response
+    into this provider-neutral state, so a write against that target is a retryable
+    unavailable condition, not a server fault: degrade to WARNING + the existing
+    ``device_unavailable`` ``failed_target`` reason (same code as the multi-instance
+    write fan-out in ``cron_runtime_targets``), keeping the read/write paths and log
+    level consistent. ``503`` is the retryable-unavailable envelope.
+    """
+    logger.warning("[cron] device unavailable bot_id=%s: %s", bot_id, error)
+    return ApiResponse(
+        success=False,
+        message="device unavailable",
+        error_code=503,
+        failed_targets=[
+            {"bot_id": bot_id, "reason": "device_unavailable", "message": str(error)}
+        ],
+    )
 
 router = APIRouter(prefix="/api/cron", tags=["cron"])
 
@@ -450,6 +475,10 @@ async def create_cron(
     except CronRelayError as e:
         logger.warning("cron.create.failure bot_id=%s authenticated_user_id=%s error_code=%s", data.get("bot_id") if isinstance(data, dict) else None, user.staffId, e.error_code)
         return ApiResponse(success=False, message=str(e), error_code=e.error_code)
+    except DeviceOfflineError as e:
+        return _device_unavailable_response(
+            data.get("bot_id") if isinstance(data, dict) else None, e
+        )
     except Exception as e:
         logger.error(f"[create_cron] Error: {e}")
         return ApiResponse(success=False, message=str(e), error_code=500)
@@ -501,6 +530,8 @@ async def update_cron(
     except CronRelayError as e:
         logger.warning(f"[update_cron] Business error: {e}")
         return ApiResponse(success=False, message=str(e), error_code=e.error_code)
+    except DeviceOfflineError as e:
+        return _device_unavailable_response(bot_id, e)
     except DeviceAdapterHTTPStatusError as e:
         # Adapter 4xx（如仅含未识别/拼错键的更新）是客户端可见的确定性拒绝：
         # 保留其 HTTP 状态码返回，不落 ERROR 日志，避免回归线上误报。
@@ -558,6 +589,8 @@ async def delete_cron(
     except CronRelayError as e:
         logger.warning(f"[delete_cron] Business error: {e}")
         return ApiResponse(success=False, message=str(e), error_code=e.error_code)
+    except DeviceOfflineError as e:
+        return _device_unavailable_response(bot_id, e)
     except Exception as e:
         logger.error(f"[delete_cron] Error: {e}")
         return ApiResponse(success=False, message=str(e), error_code=500)

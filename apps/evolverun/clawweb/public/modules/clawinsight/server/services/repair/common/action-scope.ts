@@ -34,17 +34,23 @@ export function engineActionScope(request: EngineOperation): RecoveryActionScope
   if (path === "/api/engine/restart") return { operation: "engine.restart" };
   return reject("无法识别该接口的业务动作");
 }
-export function assertActionScope(action: RecoveryPlanAction, request: EngineOperation): void {
+// Restart has no instance in its HTTP path. Only the host-resolved device can satisfy an explicit target.
+function assertScopeMatch(approved: RecoveryActionScope, actual: RecoveryActionScope, deviceUuid?: string): void {
+  const target = actual.operation === "engine.restart" && approved.target !== undefined ? deviceUuid : actual.target;
+  if (approved.operation !== actual.operation || approved.target !== target) reject("实际操作超出已批准的主要动作或操作对象");
+}
+
+export function assertActionScope(action: RecoveryPlanAction, request: EngineOperation, deviceUuid?: string): void {
   const approved = action.operationScope ?? (action.engineOperation ? engineActionScope(action.engineOperation) : undefined);
   if (!approved) reject("方案未声明该 Engine 业务动作的范围");
   validateActionScope(approved);
   const actual = engineActionScope(request);
   validateActionScope(actual);
-  if (approved.operation !== actual.operation || approved.target !== actual.target) reject("实际操作超出已批准的主要动作或操作对象");
+  assertScopeMatch(approved, actual, deviceUuid);
 }
 
 /** Bind recovery actions to their approved business scope; tool policy is shared with Repair. */
-export function validateRecoveryAction(action: RecoveryPlanAction): void {
+export function validateRecoveryAction(action: RecoveryPlanAction, deviceUuid?: string): void {
   const scope = action.operationScope ?? (action.engineOperation ? engineActionScope(action.engineOperation) : undefined);
   if (!scope) invalid("Agent 执行动作必须在结构化 operationScope 中声明主要动作和对象；Owner 操作写入 owner_cooperation");
   validateActionScope(scope);
@@ -52,7 +58,8 @@ export function validateRecoveryAction(action: RecoveryPlanAction): void {
     action.operation !== undefined || (action.type !== undefined && action.type !== "engine_operation"))) {
     reject("输出上限按方案参数执行，不接受命令或自定义请求");
   }
-  if (action.engineOperation) assertActionScope(action, action.engineOperation);
+  if (action.engineOperation) assertActionScope(action, action.engineOperation, deviceUuid);
+  else if (scope.operation === "engine.restart") assertScopeMatch(scope, { operation: "engine.restart" }, deviceUuid);
   if (action.command) {
     if (scope.operation.startsWith("cron.") || scope.operation === "engine.restart") reject("Cron 和引擎操作必须通过已声明的接口工具执行，不能改用 Shell");
     assertAgentContainerCommand(action.command);

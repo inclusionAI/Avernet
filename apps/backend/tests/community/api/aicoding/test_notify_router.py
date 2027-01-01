@@ -19,6 +19,7 @@ from agentclaw.community.core.notify.protocol import NotifyBotLister, NotifyTarg
 from agentclaw.community.core.devices.services.device_context import (
     ConnInfoBuildError,
     DeviceNotBoundError,
+    DeviceOfflineError,
     UnknownProviderError,
 )
 from agentclaw.community.plugin_api.device_adapter_transport import (
@@ -286,6 +287,41 @@ class TestProbeBotNotify:
         assert result.notifications == []
         assert result.status == "error"
         assert result.error_code == "ENGINE_HTTP_500"
+
+    @pytest.mark.asyncio
+    async def test_probe_device_offline_degrades_to_warning(self):
+        """DeviceOfflineError is a RuntimeError (not a DeviceAdapterHTTPStatusError):
+        without the explicit handler it would fall through to the generic
+        ``except Exception`` -> ERROR + ``NOTIFY_PROBE_ERROR``. The transport
+        boundary's deterministic "device no longer exists" state must degrade to
+        ``ENGINE_DEVICE_UNAVAILABLE`` at WARNING instead."""
+        import importlib
+
+        # The ``aicoding`` package re-binds ``notify_router`` to its APIRouter, so
+        # a plain dotted ``import`` resolves to that router. Fetch the real module
+        # from sys.modules to patch its module-level ``logger``.
+        mod = importlib.import_module(
+            "agentclaw.community.adapters.http.aicoding.notify_router"
+        )
+
+        log = MagicMock()
+        with patch.object(mod, "logger", log):
+            result = await _probe_bot_notify(
+                _target("bot_off", "Bot Offline"),
+                _make_resolver(),
+                _make_transport(
+                    exc=DeviceOfflineError("device no longer available")
+                ),
+            )
+
+        assert result is not None
+        assert result.bot_id == "bot_off"
+        assert result.notifications == []
+        assert result.status == "error"
+        assert result.error_code == "ENGINE_DEVICE_UNAVAILABLE"
+        # Degraded at WARNING; must not escalate to the ERROR-level probe failure.
+        log.warning.assert_called_once()
+        log.error.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_probe_http_404(self):

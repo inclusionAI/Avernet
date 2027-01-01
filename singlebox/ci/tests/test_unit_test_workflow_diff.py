@@ -250,6 +250,20 @@ class UnitTestWorkflowDiffTest(unittest.TestCase):
             self.assertEqual(changed_by_module["baas"], "")
             self.assertEqual(changed_by_module["gateway"], "")
 
+    def test_detect_changes_includes_standalone_sh(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "bcs_detect_changes",
+            REPO_ROOT / "apps/bcs/scripts/ci/detect_changes.py",
+        )
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertTrue(module.relevant("singlebox/standalone.sh"))
+        self.assertTrue(module.relevant("singlebox/singlebox.sh"))
+        self.assertFalse(module.relevant("README.md"))
+
 
 if __name__ == "__main__":
     unittest.main()

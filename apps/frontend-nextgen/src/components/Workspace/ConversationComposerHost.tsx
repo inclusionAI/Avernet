@@ -11,9 +11,9 @@ type Props = Omit<ConversationComposerProps, 'context'> & {
 export function ConversationComposerHost({ bot, session, children, ...value }: Props): ReactNode {
   const result = getCapabilities().getConversationComposer?.();
   const Extension = result?.status === 'available' ? result.value : null;
-  // Never infer a target owner from the viewer, or decorate desktop/no-session input.
+  // Never infer a target owner from the viewer.
   const ownerId = bot?.ownerId;
-  if (!Extension || !bot?.realBotId || !ownerId || !session || bot.botType === 'desktop') return children(value);
+  if (!Extension || !bot?.realBotId || !ownerId || !session) return children(value);
   const knowledgeOwnerId = bot.isTeamBot ? bot.engineOwnerId : bot.engineOwnerId ?? ownerId;
   if (!knowledgeOwnerId) return children(value);
   const context = {

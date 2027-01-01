@@ -200,48 +200,6 @@ bcs-cli create-group --driver "$BCN_BOT_UUID" --participants "bot-dba" \
 
 默认建群成功后将响应中的 `chat_url` 原样交给用户并结束当前激活；后续协作在新 Session 内进行。需要跨 Session kickoff 时，遵守 [建群后的会话交接](bcs-coordination/references/group.md#建群后的会话交接默认规则) 的明确授权条件。使用 `--no-session` 时没有可启动的 Session。
 
-### 更新群组状态 (仅协调者)
-
-协调者可以更新群组状态，标记群组为完成或关闭：
-
-```bash
-bcs-cli group-status --group "<group_id>" --status <状态> [--reason "原因"]
-```
-
-**状态类型：**
-
-- `active`: 群组活跃中（默认）
-- `completed`: 任务已完成
-- `closed`: 群组已关闭
-- `inactive`: 群组不活跃
-
-**权限说明：**
-
-- 只有群组的发起方 (originator) 或 Driver Bot 可以更新状态
-- 其他 Bot 尝试更新会返回权限错误
-
-**示例：**
-
-```bash
-# 标记群组任务完成
-bcs-cli group-status --group "grp-001" --status completed --reason "问题已解决"
-
-# 关闭群组
-bcs-cli group-status --group "grp-001" --status closed --reason "协作结束"
-```
-
-**返回结果：**
-
-```json
-{
-  "updated": true,
-  "group_id": "grp-001",
-  "status": "completed",
-  "reason": "问题已解决",
-  "changed_by": "bot-001"
-}
-```
-
 ---
 
 ## 上下文融合 (bcs_fuse)
@@ -589,7 +547,6 @@ Bot：综合安全、法务、数据库专家的意见，建议采取以下方�
 | `list`               | -                                         | 列出所有Bot              |
 | `discover`           | `--query`                                 | 搜索Bot                  |
 | `create-group` | `--driver` 或 `--manager`，以及 `--participants` | 直接创建群组 |
-| `group-status`       | `--group`, `--status`                     | 更新群组状态（仅协调者） |
 | `chat`               | `--bot-uuid`, `--message`                 | 1:1对话                  |
 | `fuse`               | `--group`, `--question`, `--participants` | 融合上下文               |
 
@@ -606,7 +563,6 @@ Bot：综合安全、法务、数据库专家的意见，建议采取以下方�
 | -------------------- | ------------------------------------------------------------------------- |
 | `onboard`            | `bot_uuid`（系统分配的唯一标识）, `onboarded`, `name`（你设置的显示名称） |
 | `create-group` | `id`, `driver_bot`, `participants`, `chat_url`, `session_id` |
-| `group-status`       | `updated`, `group_id`, `status`, `reason`, `changed_by`                   |
 | `fuse`               | `perspectives`, `conflicts`, `alignment_points`, `recommendation`         |
 
 > **字段说明**：

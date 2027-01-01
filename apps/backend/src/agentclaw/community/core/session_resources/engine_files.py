@@ -24,6 +24,7 @@ from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.device_adapter_transport import (
     DeviceAdapterEndpointNotFoundError,
     DeviceAdapterHTTPStatusError,
+    DeviceAdapterNotReadyError,
     DeviceAdapterStreamResponse,
     DeviceAdapterTimeoutError,
     DeviceAdapterTransport,
@@ -101,6 +102,8 @@ class EngineSessionFilesService:
             )
             if isinstance(exc, DeviceAdapterEndpointNotFoundError):
                 raise EngineResourceNotFoundError("session file not found") from None
+            if isinstance(exc, DeviceAdapterNotReadyError):
+                raise EngineDeviceNotReadyError("session file device not ready") from None
             if isinstance(exc, DeviceAdapterHTTPStatusError):
                 raise EngineUpstreamError("session file operation failed") from None
             if isinstance(exc, TimeoutError):
@@ -184,6 +187,8 @@ class EngineSessionFilesService:
                     raise EngineResourceNotFoundError("session file not found")
                 if response.status_code == 413:
                     raise FileTooLargeError("File too large for preview")
+                if response.status_code == 504:
+                    raise DeviceAdapterTimeoutError("session file request timed out")
                 raise EngineUpstreamError("session file content unavailable")
         except Exception as exc:
             log.warning(
@@ -192,6 +197,8 @@ class EngineSessionFilesService:
             )
             if isinstance(exc, DeviceAdapterEndpointNotFoundError):
                 raise EngineResourceNotFoundError("session file not found") from None
+            if isinstance(exc, DeviceAdapterNotReadyError):
+                raise EngineDeviceNotReadyError("session file device not ready") from None
             if isinstance(exc, TimeoutError):
                 raise DeviceAdapterTimeoutError("session file request timed out") from None
             if isinstance(exc, (EngineRuntimeError, FileTooLargeError)):

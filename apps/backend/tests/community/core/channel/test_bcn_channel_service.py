@@ -9,6 +9,7 @@ from agentclaw.community.core.channel.services.bcn_channel_service import (
     BcnChannelService,
 )
 from agentclaw.community.core.channel.errors import (
+    ChannelBindingConflictError,
     ChannelNotFoundError,
     ChannelSyncError,
 )
@@ -137,6 +138,24 @@ def test_bare_target_requires_a_scoped_backend_binding_link():
     http.calls.clear()
     service.list_bindings("bot", "owner", {})
     assert [call[2]["params"]["target_id"] for call in http.calls] == ["bot:entity"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"not json",
+        b'{"code":"conflict","params":{"conflicting_target":{"type":"user","id":"x"}}}',
+        b'{"code":"conflict","params":{"conflicting_target":{"type":"bot","id":" "}}}',
+        b'{"code":"conflict","params":{"conflicting_target":{"type":"bot","id":"x","name":{}}}}',
+    ],
+)
+def test_malformed_conflict_remains_a_conflict_without_details(body):
+    service, http, _ = setup()
+    http.post = lambda *args, **kwargs: httpx.Response(409, content=body)
+    with pytest.raises(ChannelBindingConflictError) as error:
+        service.create_binding("bot", "owner", {"robot_code": "robot"}, {})
+    assert error.value.target is None
+    assert not http.calls  # No fallback enumeration of other Bots or Groups.
 
 
 def test_query_failure_is_not_an_empty_success():

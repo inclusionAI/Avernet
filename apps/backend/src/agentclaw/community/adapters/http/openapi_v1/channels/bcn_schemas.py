@@ -5,6 +5,27 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
+class BcnBindingTarget(BaseModel):
+    """Existing binding destination as visible to the authenticated Human."""
+
+    type: Literal["bot", "group"] = Field(description="Kind of the bound BCN target.")
+    id: str = Field(description="Full BCN target ID, including any Bot entity suffix.")
+    name: str | None = Field(
+        description="Current display name, null for unnamed targets."
+    )
+
+
+class BcnBindingConflictData(BaseModel):
+    """Only present when the caller can read the existing target."""
+
+    error_code: Literal["channel_binding_conflict"] = Field(
+        description="The DingTalk Robot Code already has an active binding."
+    )
+    conflicting_target: BcnBindingTarget = Field(
+        description="The original binding destination, without credentials or settings."
+    )
+
+
 class BcnBindingCreate(BaseModel):
     """Legacy Bot form fields; environment and target are server-resolved."""
 

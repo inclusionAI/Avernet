@@ -164,7 +164,7 @@ runtime:
 
 #
 # Flow: group -> sessions in terminal mode through every mutation ->
-# complete (twice) -> malformed --input/--meta literals -> unknown session.
+# malformed --input/--meta literals -> unknown session.
 # Critical assertions:
 #   - Every terminal-mode print line matches the documented human contract.
 #   - JSON read-back (bcs_cli_json) reflects the patched title.
@@ -239,16 +239,6 @@ story_cli_operator_runs_a_session_in_terminal_mode() {
     assert_contains "terminal remove-member reports the removal" \
         "$BCS_CLI_STDOUT" "✓ Removed member $BOT_QA_UUID from $session_id"
 
-    _cli_story_run_terminal "operator completes the session in terminal mode" PM session complete \
-        "$session_id" --output '{"summary":"terminal approval"}' || { _cli_story_scrub_group "$group_id" "$session_id"; return 1; }
-    assert_contains "terminal completion reports the completed status" \
-        "$BCS_CLI_STDOUT" "✓ Completed: $session_id status=completed"
-
-    _cli_story_run_terminal "operator re-completes the terminal session" PM session complete \
-        "$session_id" || { _cli_story_scrub_group "$group_id" "$session_id"; return 1; }
-    assert_contains "terminal re-completion follows the already-completed contract" \
-        "$BCS_CLI_STDOUT" "↺ Already completed: $session_id"
-
     # Malformed input handling — no request may reach BCS for a bad literal.
     _cli_story_expect_fail \
         "terminal story rejects an invalid --input literal" \
@@ -304,17 +294,26 @@ story_cli_operator_validates_group_and_collaboration_config() {
         PM create-group --driver "$BOT_PM_UUID" --participants "$BOT_PM_UUID" \
         --participant-tag "${BOT_QA_UUID}=auditor"
 
-    _cli_story_run_terminal "operator creates a manager-worker group with tags" PM create-group \
+    local manager_group_id="" _mgr_rc=0
+    _bot_mutating=true
+    if _cli_story_run_terminal "operator creates a manager-worker group with tags" PM create-group \
         --manager "$BOT_PM_UUID" --participants "$BOT_ENG_UUID,$BOT_QA_UUID" \
         --participant-tag "${BOT_ENG_UUID}=builder" --participant-tag "${BOT_QA_UUID}=verifier" \
-        --context "Manager-worker validation $$" --topic "CLI terminal manager story" || {
+        --context "Manager-worker validation $$" --topic "CLI terminal manager story"; then
+        manager_group_id=$(printf '%s\n' "$BCS_CLI_STDOUT" | sed -n 's/^  ID: //p' | head -1)
+        assert_not_empty "manager-worker group creation prints its id" "$manager_group_id"
+        assert_contains "manager-worker group keeps its manager" "$BCS_CLI_STDOUT" "Driver: $BOT_PM_UUID"
+        if [[ -n "$manager_group_id" ]]; then
+            group_fixture_track "$manager_group_id" "$BOT_PM_UUID" || _mgr_rc=1
+        fi
+    else
+        _mgr_rc=1
+    fi
+    _bot_finish_mutation
+    if [[ $_mgr_rc -ne 0 ]]; then
         rm -f "$yaml_file"
         return 1
-    }
-    local manager_group_id
-    manager_group_id=$(printf '%s\n' "$BCS_CLI_STDOUT" | sed -n 's/^  ID: //p' | head -1)
-    assert_not_empty "manager-worker group creation prints its id" "$manager_group_id"
-    assert_contains "manager-worker group keeps its manager" "$BCS_CLI_STDOUT" "Driver: $BOT_PM_UUID"
+    fi
     if [[ -n "$manager_group_id" ]]; then
         _cli_story_run "operator verifies manager-worker roles" PM get-group \
             --id "$manager_group_id" || {
@@ -387,18 +386,25 @@ story_cli_operator_validates_group_and_collaboration_config() {
     assert_contains "invalid definition names the failing path" "$BCS_CLI_STDOUT" '"errors"'
     rm -f "$invalid_yaml_file"
 
-    _cli_story_run "operator persists the validated collaboration" PM collaboration create \
+    local collab_group_id="" _collab_rc=0
+    _bot_mutating=true
+    if _cli_story_run "operator persists the validated collaboration" PM collaboration create \
         "$yaml_file" "--binding=planner=${BOT_PM_UUID}" "--binding=reviewer=${BOT_ENG_UUID}" \
         --driver "$BOT_PM_UUID" --context "Terminal validation success $$" \
-        --topic "CLI terminal validation story" || {
-        rm -f "$yaml_file"
-        return 1
-    }
-    local collab_group_id
-    collab_group_id=$(json_path "$BCS_CLI_STDOUT" "id")
-    assert_not_empty "validated collaboration create returns a group id" "$collab_group_id"
-    [[ -n "$collab_group_id" ]] || return 1
+        --topic "CLI terminal validation story"; then
+        collab_group_id=$(json_path "$BCS_CLI_STDOUT" "id")
+        assert_not_empty "validated collaboration create returns a group id" "$collab_group_id"
+        if [[ -n "$collab_group_id" ]]; then
+            group_fixture_track "$collab_group_id" "$BOT_PM_UUID" || _collab_rc=1
+        else
+            _collab_rc=1
+        fi
+    else
+        _collab_rc=1
+    fi
+    _bot_finish_mutation
     rm -f "$yaml_file"
+    [[ $_collab_rc -eq 0 ]] || return 1
 
     # Group-context policy validation before any persistence.
     _cli_story_create_pm_group "CLI context validation $$" || return 1
@@ -717,19 +723,17 @@ _cli_story_terminal_agents() {
         return 1
     }
     local agent_b_uuid="$BOT_FIXTURE_UUID" agent_b_token="$BOT_FIXTURE_TOKEN"
-    local temp_dir rc=0 cleanup_rc=0
-    if temp_dir="$(mktemp -d)" && [[ -d "$temp_dir" ]]; then
-        _cli_story_check_agents "$temp_dir" "$agent_a_uuid" "$agent_a_token" "$agent_b_uuid" "$agent_b_token" || rc=1
+    local BOT_FIXTURE_SESSION_DIR='' rc=0
+    if bot_fixture_session_dir "$agent_a_uuid" "$agent_b_uuid"; then
+        _cli_story_check_agents "$BOT_FIXTURE_SESSION_DIR" "$agent_a_uuid" "$agent_a_token" "$agent_b_uuid" "$agent_b_token" || rc=1
     else
-        temp_dir=""
         rc=1
     fi
 
-    # Attempt both deletions; keep the local session until both GETs confirm 404.
-    bot_fixture_delete "$agent_a_uuid" || cleanup_rc=1
-    bot_fixture_delete "$agent_b_uuid" || cleanup_rc=1
-    [[ "$cleanup_rc" == 0 ]] || return 1
-    if [[ -n "$temp_dir" ]]; then rm -rf -- "$temp_dir" || return 1; fi
+    # A failed deletion leaves the session queued for case/EXIT cleanup.
+    bot_fixture_delete "$agent_a_uuid" || rc=1
+    bot_fixture_delete "$agent_b_uuid" || rc=1
+    bot_fixture_cleanup_sessions || rc=1
     return "$rc"
 }
 

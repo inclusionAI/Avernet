@@ -77,6 +77,8 @@ impl From<ChannelBinding> for ChannelBindingDto {
 #[derive(Debug, Serialize)]
 pub struct ChannelBindingPage {
     pub items: Vec<ChannelBindingDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub callback_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

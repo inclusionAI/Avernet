@@ -17,8 +17,6 @@ async fn session_commands_preserve_requests_and_both_output_modes() {
          json!([{"ts":10,"sender":"peer","content":"你好"},{"timestamp":11,"from":"other","message":"short"}]), "[10] peer: 你好"),
         (vec!["session", "patch", "s", "--title", "Approved"], "PATCH", "/sessions/s", Some(json!({"session_title":"Approved"})),
          json!({"session_id":"s","session_title":"Approved"}), "Patched: s title=\"Approved\""),
-        (vec!["session", "complete", "s", "--output", "{\"done\":true}", "--error", "reported error"], "POST", "/sessions/s/complete", Some(json!({"output":{"done":true},"error":"reported error"})),
-         json!({"session_id":"s","status":"completed"}), "Completed: s status=completed"),
         (vec!["session", "add-member", "s", "--bot-uuid", "bot-peer", "--role", "consultant"], "POST", "/sessions/s/members", Some(json!({"bot_uuid":"bot-peer","role":"consultant"})),
          json!({"participants":[{"bot_uuid":"bot-peer","role":"consultant"}]}), "Added member bot-peer to s (role=consultant)"),
         (vec!["session", "remove-member", "s", "bot-peer"], "DELETE", "/sessions/s/members/bot-peer", None,
@@ -56,7 +54,7 @@ async fn session_errors_and_utf8_history_are_not_hidden() {
     for (args, needle) in [
         (vec!["session","create","--group","g","--input","bad"], "Invalid --input JSON"),
         (vec!["session","create","--group","g","--meta","bad"], "Invalid --meta JSON"),
-        (vec!["session","complete","s","--output","@"], "'@' must be followed"),
+        (vec!["session","complete","s"], "unrecognized subcommand"),
     ] { cli.fail(&[], &args, needle); }
     assert!(cli.server.received_requests().await.unwrap().is_empty());
     Mock::given(method("GET")).and(path("/sessions/missing"))
@@ -67,10 +65,6 @@ async fn session_errors_and_utf8_history_are_not_hidden() {
         .expect(1).mount(&cli.server).await;
     let out = stdout(&cli.ok(&[], &["session","messages","s"]));
     assert!(out.contains(&"中".repeat(80))); assert!(!out.contains(&"中".repeat(81)));
-    Mock::given(method("POST")).and(path("/sessions/s/complete"))
-        .and(body_json(json!({}))).respond_with(ResponseTemplate::new(200).set_body_json(json!({"already_completed":true})))
-        .expect(1).mount(&cli.server).await;
-    assert!(stdout(&cli.ok(&[], &["session","complete","s"])).contains("Already completed: s"));
     Mock::given(method("POST")).and(path("/sessions/s/invite-link"))
         .and(body_json(json!({}))).respond_with(ResponseTemplate::new(200).set_body_json(json!({"invite_token":"test-invite"})))
         .expect(1).mount(&cli.server).await;
