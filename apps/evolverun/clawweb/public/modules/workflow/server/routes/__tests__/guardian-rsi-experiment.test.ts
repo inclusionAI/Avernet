@@ -96,7 +96,7 @@ describe("Guardian RSI Experiment View route", () => {
     const csv = await request("/api/workflows/wf-1/guardian-rsi/experiments/export?format=csv", { "X-User-Id": "viewer" });
     expect(csv.status).toBe(200);
     expect(csv.headers.get("content-type")).toContain("text/csv");
-    expect((await csv.text()).split("\n")[0]).toContain("rowType,arm,episodeId,workflowId,flowId");
+    expect((await csv.text()).split("\n")[0]).toContain("rowType,arm,experimentId,manifestDigest,mechanismRevisionId,episodeId,workflowId,flowId");
 
     const manifest = await request("/api/workflows/wf-1/guardian-rsi/experiments/export?format=manifest", { "X-User-Id": "viewer" });
     expect((await manifest.json()).artifacts).toEqual([{ ref: "sha256:candidate", kind: "artifact-ref" }]);

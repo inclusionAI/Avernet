@@ -35,6 +35,28 @@ it('renders the mechanism version and status from the protected registry read', 
   expect(screen.getByText('candidate')).toBeTruthy()
 })
 
+it('keeps core telemetry visible when mechanism registry fails independently', async () => {
+  guardianRsiApi.getStats.mockResolvedValue({ stats: {
+    total: 1, received: 1, applied: 1, succeeded: 1, failed: 0, rescued: 1,
+    notApplied: 0, analysisDegraded: 0, proposed: 0, settled: 1, unverified: 0,
+    appliedRate: 1, successRate: 1, rescueRate: 1, failureSignatureRecurrenceNumerator: 0,
+    failureSignatureRecurrenceDenominator: 0, failureSignatureRecurrenceRate: 0,
+    lessonPrecisionNumerator: 0, lessonPrecisionDenominator: 0, lessonPrecision: 0,
+    timeToRecoveryMsNumerator: 0, timeToRecoveryMsDenominator: 0, timeToRecoveryMs: 0,
+    fallbackNumerator: 0, fallbackDenominator: 0, fallbackRate: 0,
+    costPerRescueMsNumerator: 0, costPerRescueMsDenominator: 0, costPerRescueMs: 0,
+    byAction: [], byResolution: [],
+  } })
+  guardianRsiApi.listEpisodes.mockResolvedValue({ total: 1, limit: 30, offset: 0, episodes: [] })
+  guardianRsiApi.getMechanisms.mockRejectedValue(new Error('mechanism registry unavailable'))
+
+  render(<MemoryRouter initialEntries={['/workflows/workspace?workflowId=wf-1&tab=guardian-rsi']}><__TEST_ONLY__ /></MemoryRouter>)
+
+  expect(await screen.findByText('Runtime Rescue Rate')).toBeTruthy()
+  expect(screen.getByText(/机制登记读取失败，已保留统计和救援记录：mechanism registry unavailable/)).toBeTruthy()
+  expect(screen.queryByText(/加载 Guardian RSI 数据失败/)).toBeNull()
+})
+
 it('renders rescue statistics and the latest redacted episode', async () => {
   guardianRsiApi.getStats.mockResolvedValue({ stats: {
     total: 2, received: 2, applied: 1, succeeded: 1, failed: 0, rescued: 1,

@@ -16,7 +16,13 @@ import type {
   GuardianRepairEpisodeScope,
   GuardianRepairEpisodeExperimentArm,
 } from "../contracts/guardian-rsi.js";
-import { GUARDIAN_RSI_IDENTIFIER_MAX_LENGTH } from "../contracts/guardian-rsi.js";
+import {
+  GUARDIAN_RSI_DIGEST_LENGTH,
+  GUARDIAN_RSI_EVIDENCE_IDENTIFIER_MAX_LENGTH,
+  GUARDIAN_RSI_IDENTIFIER_MAX_LENGTH,
+  GUARDIAN_RSI_EVIDENCE_IDENTIFIER_PATTERN,
+  GUARDIAN_RSI_DIGEST_PATTERN,
+} from "../contracts/guardian-rsi.js";
 
 const phases = new Set<GuardianRepairEpisodePhase>(["proposed", "settled"]);
 const resolutions = new Set<GuardianRepairEpisodeResolution>(["rescued", "failed", "not-applied", "analysis-degraded"]);
@@ -148,6 +154,30 @@ export function parseGuardianRepairEpisodePayload(value: unknown): { episode?: G
     if (raw.experimentArm !== undefined && (typeof raw.experimentArm !== "string" || !experimentArms.has(raw.experimentArm as GuardianRepairEpisodeExperimentArm))) {
       return { error: "invalid evidence.experimentArm" };
     }
+    const parseEvidenceIdentifier = (field: "experimentId" | "mechanismRevisionId"): string | undefined | null => {
+      const value = raw[field];
+      if (value === undefined) return undefined;
+      return typeof value === "string"
+        && value.length <= GUARDIAN_RSI_EVIDENCE_IDENTIFIER_MAX_LENGTH
+        && GUARDIAN_RSI_EVIDENCE_IDENTIFIER_PATTERN.test(value)
+        ? value
+        : null;
+    };
+    const parseEvidenceDigest = (field: "manifestDigest"): string | undefined | null => {
+      const value = raw[field];
+      if (value === undefined) return undefined;
+      return typeof value === "string"
+        && value.length === GUARDIAN_RSI_DIGEST_LENGTH
+        && GUARDIAN_RSI_DIGEST_PATTERN.test(value)
+        ? value
+        : null;
+    };
+    const experimentId = parseEvidenceIdentifier("experimentId");
+    const manifestDigest = parseEvidenceDigest("manifestDigest");
+    const mechanismRevisionId = parseEvidenceIdentifier("mechanismRevisionId");
+    if (experimentId === null) return { error: "invalid evidence.experimentId" };
+    if (manifestDigest === null) return { error: "invalid evidence.manifestDigest" };
+    if (mechanismRevisionId === null) return { error: "invalid evidence.mechanismRevisionId" };
     const parseRefs = (field: "artifactRefs" | "traceRefs"): string[] | null => {
       const value = raw[field];
       if (value === undefined) return [];
@@ -175,6 +205,9 @@ export function parseGuardianRepairEpisodePayload(value: unknown): { episode?: G
       ...(typeof raw.failureReason === "string" ? { failureReason: raw.failureReason.slice(0, 2000) } : {}),
       ...(typeof raw.rescueAttempt === "boolean" ? { rescueAttempt: raw.rescueAttempt } : {}),
       ...(experimentArms.has(raw.experimentArm as GuardianRepairEpisodeExperimentArm) ? { experimentArm: raw.experimentArm as GuardianRepairEpisodeExperimentArm } : {}),
+      ...(experimentId !== undefined ? { experimentId } : {}),
+      ...(manifestDigest !== undefined ? { manifestDigest } : {}),
+      ...(mechanismRevisionId !== undefined ? { mechanismRevisionId } : {}),
       ...(pairKey ? { pairKey } : {}),
       ...(artifactRefs.length > 0 ? { artifactRefs } : {}),
       ...(traceRefs.length > 0 ? { traceRefs } : {}),

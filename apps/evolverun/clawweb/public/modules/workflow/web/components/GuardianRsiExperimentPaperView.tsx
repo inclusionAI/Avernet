@@ -1,9 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { guardianRsiExperimentApi, type GuardianRsiExperimentView } from '../api/guardian-rsi-experiment'
 
 const panel = 'rounded-2xl border border-input bg-card p-5 shadow-sm'
 
 type Props = { workflowId?: string; globalMode?: boolean }
+type TimeRange = { fromMs?: number; toMs?: number }
+
+function dateBoundary(value: string, endOfDay: boolean): number | undefined {
+  if (!value) return undefined
+  const parsed = new Date(`${value}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}`).getTime()
+  return Number.isFinite(parsed) ? parsed : undefined
+}
 
 function percent(value: number | null): string {
   return value == null ? '—' : `${(value * 100).toFixed(1)}%`
@@ -16,7 +23,12 @@ function interval(value: GuardianRsiExperimentView['overall']['rescueRate']['con
 export default function GuardianRsiExperimentPaperView({ workflowId, globalMode = false }: Props) {
   const [experiment, setExperiment] = useState<GuardianRsiExperimentView | null>(null)
   const [error, setError] = useState('')
-  const scope = globalMode ? { scope: 'all' as const } : workflowId ? { workflowId } : null
+  const [fromDate, setFromDate] = useState('')
+  const [toDate, setToDate] = useState('')
+  const [range, setRange] = useState<TimeRange>({})
+  const [rangeError, setRangeError] = useState('')
+  const baseScope = globalMode ? { scope: 'all' as const } : workflowId ? { workflowId } : null
+  const scope = baseScope ? { ...baseScope, ...range } : null
 
   useEffect(() => {
     let active = true
@@ -27,14 +39,52 @@ export default function GuardianRsiExperimentPaperView({ workflowId, globalMode 
       .then(result => { if (active) setExperiment(result.experiment) })
       .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : String(cause)) })
     return () => { active = false }
-  }, [globalMode, workflowId])
+  }, [globalMode, workflowId, range.fromMs, range.toMs])
 
-  if (!scope) return null
-  if (error) return <section className={`${panel} mt-6`} aria-label="Guardian RSI Experiment Paper View"><p className="text-sm text-destructive">证据包加载失败：{error}</p></section>
-  if (!experiment) return <section className={`${panel} mt-6`} aria-label="Guardian RSI Experiment Paper View"><p role="status" className="text-sm text-muted-foreground">正在加载实验 Paper View…</p></section>
+  if (!baseScope) return null
+  const applyRange = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const fromMs = dateBoundary(fromDate, false)
+    const toMs = dateBoundary(toDate, true)
+    if ((fromDate && fromMs === undefined) || (toDate && toMs === undefined)) {
+      setRangeError('请输入有效的日期范围')
+      return
+    }
+    if (fromMs !== undefined && toMs !== undefined && fromMs > toMs) {
+      setRangeError('开始日期不能晚于结束日期')
+      return
+    }
+    setRangeError('')
+    setRange({ ...(fromMs === undefined ? {} : { fromMs }), ...(toMs === undefined ? {} : { toMs }) })
+  }
+  const clearRange = () => {
+    setFromDate('')
+    setToDate('')
+    setRangeError('')
+    setRange({})
+  }
+  const rangeControls = <form onSubmit={applyRange} className="mt-4 flex flex-wrap items-end gap-3 rounded-xl border border-input bg-muted/40 px-3 py-3" aria-label="Guardian RSI experiment time range">
+    <label className="text-xs text-muted-foreground">开始日期<input type="date" value={fromDate} onChange={event => setFromDate(event.target.value)} className="mt-1 block rounded-md border border-input bg-background px-2 py-1.5 text-sm text-foreground" /></label>
+    <label className="text-xs text-muted-foreground">结束日期<input type="date" value={toDate} onChange={event => setToDate(event.target.value)} className="mt-1 block rounded-md border border-input bg-background px-2 py-1.5 text-sm text-foreground" /></label>
+    <button type="submit" className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground">重新查询</button>
+    <button type="button" onClick={clearRange} className="rounded-md border border-input bg-background px-3 py-1.5 text-xs font-medium text-foreground">清除范围</button>
+    <span className="text-[11px] text-muted-foreground">查询与证据导出使用同一时间范围</span>
+    {rangeError && <span role="alert" className="basis-full text-xs text-destructive">{rangeError}</span>}
+  </form>
+
+  if (error) return <section className={`${panel} mt-6`} aria-label="Guardian RSI Experiment Paper View"><h2 className="font-semibold text-foreground">Experiment / Paper View</h2>{rangeControls}<p className="mt-3 text-sm text-destructive">证据包加载失败：{error}</p></section>
+  if (!experiment) return <section className={`${panel} mt-6`} aria-label="Guardian RSI Experiment Paper View"><h2 className="font-semibold text-foreground">Experiment / Paper View</h2>{rangeControls}<p role="status" className="mt-3 text-sm text-muted-foreground">正在加载实验 Paper View…</p></section>
 
   const exportParams = { ...scope }
   const paired = experiment.pairedComparison
+  const assignment = experiment.assignment ?? {
+    source: 'derived-contract' as const,
+    recorded: false,
+    experimentId: null,
+    manifestDigest: null,
+    mechanismRevisionIds: [],
+    consistent: false,
+  }
   return <section className={`${panel} mt-6`} aria-label="Guardian RSI Experiment Paper View">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
@@ -50,6 +100,7 @@ export default function GuardianRsiExperimentPaperView({ workflowId, globalMode 
         ] as const).map(([format, label]) => <a key={format} href={guardianRsiExperimentApi.exportUrl({ ...exportParams, format })} download className="rounded-md border border-input px-2.5 py-1.5 text-xs font-medium text-primary hover:bg-muted">{label}</a>)}
       </div>
     </div>
+    {rangeControls}
     <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <div className="rounded-xl bg-muted px-3 py-3"><p className="text-xs text-muted-foreground">Overall rescue rate</p><p className="mt-1 font-semibold">{percent(experiment.overall.rescueRate.value)}</p><p className="text-[11px] text-muted-foreground">95% CI {interval(experiment.overall.rescueRate.confidenceInterval)}</p></div>
       {(['baseline', 'candidate'] as const).map(arm => <div key={arm} className="rounded-xl bg-muted px-3 py-3"><p className="text-xs text-muted-foreground">{arm} rescue rate</p><p className="mt-1 font-semibold">{percent(experiment.cohorts[arm].rescueRate.value)}</p><p className="text-[11px] text-muted-foreground">95% CI {interval(experiment.cohorts[arm].rescueRate.confidenceInterval)}</p></div>)}
@@ -61,6 +112,15 @@ export default function GuardianRsiExperimentPaperView({ workflowId, globalMode 
       <span>unassigned: {experiment.availability.unassignedEpisodes}</span>
       <span>pairs: {paired.comparablePairCount}/{paired.pairCount}</span>
       <span>artifact refs: {experiment.references.artifactRefs.length}</span>
+    </div>
+    <div className="mt-3 rounded-xl border border-input bg-muted/50 px-3 py-2.5 text-xs text-muted-foreground" aria-label="Guardian RSI immutable experiment binding">
+      <div className="flex flex-wrap gap-x-5 gap-y-1">
+        <span>binding evidence: {assignment.recorded ? '已记录' : '未确认'}</span>
+        <span>experimentId: <code>{assignment.experimentId ?? '—'}</code></span>
+        <span>manifestDigest: <code>{assignment.manifestDigest ?? '—'}</code></span>
+        <span>mechanism revisions: {assignment.mechanismRevisionIds.length || '—'}</span>
+      </div>
+      {assignment.source === 'inconsistent' && <p className="mt-1 text-destructive">检测到 episode 的不可变实验绑定不一致；统计仍只读展示，不视为可复现实验配置。</p>}
     </div>
   </section>
 }

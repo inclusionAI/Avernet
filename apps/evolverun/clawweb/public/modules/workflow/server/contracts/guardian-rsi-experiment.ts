@@ -62,11 +62,20 @@ export type GuardianExperimentReferences = {
   truncated: boolean;
 };
 
+export type GuardianExperimentAssignment = {
+  source: "episode-evidence" | "derived-contract" | "inconsistent";
+  recorded: boolean;
+  experimentId: string | null;
+  manifestDigest: string | null;
+  mechanismRevisionIds: string[];
+  consistent: boolean;
+};
+
 export type GuardianExperimentExportFormat = "json" | "csv" | "manifest" | "config";
 
 export type GuardianExperimentConfig = {
-  source: "derived-contract";
-  recorded: false;
+  source: GuardianExperimentAssignment["source"];
+  recorded: boolean;
   contractVersion: "guardian-rsi-experiment/v1";
   scope: GuardianRsiExperimentView["scope"];
   arms: readonly GuardianExperimentArm[];
@@ -76,6 +85,9 @@ export type GuardianExperimentConfig = {
   outcome: "settled resolution rescued vs failed";
   confidenceLevel: 0.95;
   note: string;
+  experimentId: string | null;
+  manifestDigest: string | null;
+  mechanismRevisionIds: string[];
 };
 
 export type GuardianExperimentArtifactManifestEntry = {
@@ -100,6 +112,9 @@ export type GuardianExperimentExportEpisode = {
   phase: GuardianRepairEpisode["phase"];
   resolution: GuardianRepairEpisode["resolution"];
   arm: GuardianExperimentArm | null;
+  experimentId: string | null;
+  manifestDigest: string | null;
+  mechanismRevisionId: string | null;
   applied: boolean;
   succeeded: boolean;
   artifactRefs: string[];
@@ -140,6 +155,7 @@ export type GuardianRsiExperimentView = {
   stats: GuardianRepairEpisodeStats;
   cohorts: Record<GuardianExperimentArm, GuardianExperimentCohort>;
   pairedComparison: GuardianExperimentPairedComparison;
+  assignment: GuardianExperimentAssignment;
   references: GuardianExperimentReferences;
   availability: {
     status: "ready" | "partial" | "unassigned";

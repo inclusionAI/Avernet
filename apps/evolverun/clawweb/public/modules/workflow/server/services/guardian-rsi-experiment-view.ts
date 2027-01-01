@@ -8,10 +8,19 @@ import {
   type GuardianRsiExperimentBuildInput,
   type GuardianRsiExperimentView,
 } from "../contracts/guardian-rsi-experiment.js";
-import type { GuardianRepairEpisode } from "../contracts/guardian-rsi.js";
+import {
+  isGuardianRsiDigest,
+  isGuardianRsiEvidenceIdentifier,
+  type GuardianRepairEpisode,
+} from "../contracts/guardian-rsi.js";
 
 type ExperimentEvidence = {
   experimentArm?: GuardianExperimentArm;
+  experimentId?: string;
+  manifestDigest?: string;
+  mechanismRevisionId?: string;
+  /** Whether the raw episode carried any immutable experiment-assignment field. */
+  assignmentMetadataPresent: boolean;
   pairKey?: string;
   artifactRefs?: string[];
   traceRefs?: string[];
@@ -23,18 +32,32 @@ type EpisodeWithMetadata = {
   pairKey: string;
   artifactRefs: string[];
   traceRefs: string[];
+  evidence: ExperimentEvidence;
 };
 
 const Z95 = 1.96;
 
 export function asGuardianExperimentEvidence(episode: GuardianRepairEpisode): ExperimentEvidence {
   const raw = episode.evidence as unknown;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { assignmentMetadataPresent: false };
   const value = raw as Record<string, unknown>;
   const arm = value.experimentArm ?? value.arm;
   const experimentArm = typeof arm === "string" && GUARDIAN_EXPERIMENT_ARMS.includes(arm as GuardianExperimentArm)
     ? arm as GuardianExperimentArm
     : undefined;
+  const boundedIdentifier = (key: "experimentId" | "mechanismRevisionId") => {
+    const candidate = value[key];
+    return isGuardianRsiEvidenceIdentifier(candidate)
+      ? candidate
+      : undefined;
+  };
+  const digest = isGuardianRsiDigest(value.manifestDigest)
+    ? value.manifestDigest
+    : undefined;
+  // Legacy records that only carry experimentArm remain derived-contract data;
+  // immutable assignment consistency starts once one of the new binding fields is present.
+  const assignmentMetadataPresent = (["experimentId", "manifestDigest", "mechanismRevisionId"] as const)
+    .some(key => Object.prototype.hasOwnProperty.call(value, key));
   const refs = (key: "artifactRefs" | "traceRefs"): string[] => {
     const candidate = value[key];
     if (!Array.isArray(candidate)) return [];
@@ -44,7 +67,16 @@ export function asGuardianExperimentEvidence(episode: GuardianRepairEpisode): Ex
   const pairKey = typeof value.pairKey === "string" && value.pairKey.trim().length > 0
     ? value.pairKey.trim().slice(0, 512)
     : undefined;
-  return { experimentArm, pairKey, artifactRefs: refs("artifactRefs"), traceRefs: refs("traceRefs") };
+  return {
+    experimentArm,
+    experimentId: boundedIdentifier("experimentId"),
+    manifestDigest: digest,
+    mechanismRevisionId: boundedIdentifier("mechanismRevisionId"),
+    assignmentMetadataPresent,
+    pairKey,
+    artifactRefs: refs("artifactRefs"),
+    traceRefs: refs("traceRefs"),
+  };
 }
 
 function pairingKey(episode: GuardianRepairEpisode, explicit: string | undefined): string {
@@ -98,6 +130,8 @@ function cohort(arm: GuardianExperimentArm, entries: EpisodeWithMetadata[]): Gua
 function pairedComparison(entries: EpisodeWithMetadata[]): GuardianExperimentPairedComparison {
   const byKey = new Map<string, { baseline?: GuardianRepairEpisode; candidate?: GuardianRepairEpisode }>();
   for (const entry of entries) {
+    if (entry.episode.phase !== "settled"
+      || (entry.episode.resolution !== "rescued" && entry.episode.resolution !== "failed")) continue;
     if (entry.arm !== "baseline" && entry.arm !== "candidate") continue;
     const pair = byKey.get(entry.pairKey) ?? {};
     if (!pair[entry.arm] || entry.episode.createdAt < pair[entry.arm]!.createdAt
@@ -119,16 +153,18 @@ function pairedComparison(entries: EpisodeWithMetadata[]): GuardianExperimentPai
     else ties += 1;
     return difference;
   });
-  const pairCount = byKey.size;
+  // Pair counts only describe complete, eligible baseline/candidate pairs.
+  // Unsettled or non-rescue resolutions are excluded before a key becomes a pair.
+  const pairCount = pairs.length;
   const comparablePairCount = pairs.length;
   const effect = comparablePairCount > 0
     ? differences.reduce((sum, difference) => sum + difference, 0) / comparablePairCount
     : null;
   let confidenceInterval: GuardianExperimentConfidenceInterval | null = null;
-  if (comparablePairCount > 0) {
-    const variance = comparablePairCount > 1
-      ? differences.reduce((sum, difference) => sum + (difference - effect!) ** 2, 0) / (comparablePairCount - 1)
-      : 0;
+  // A single paired observation cannot estimate variance. Keep the point
+  // effect, but do not expose a misleading degenerate 95% interval.
+  if (comparablePairCount >= 2) {
+    const variance = differences.reduce((sum, difference) => sum + (difference - effect!) ** 2, 0) / (comparablePairCount - 1);
     const halfWidth = Z95 * Math.sqrt(variance / comparablePairCount);
     confidenceInterval = {
       level: 0.95,
@@ -158,6 +194,7 @@ export function buildGuardianRsiExperimentView(input: GuardianRsiExperimentBuild
       pairKey: pairingKey(episode, evidence.pairKey),
       artifactRefs: evidence.artifactRefs ?? [],
       traceRefs: evidence.traceRefs ?? [],
+      evidence,
     };
   });
   const byArm = Object.fromEntries(GUARDIAN_EXPERIMENT_ARMS.map(arm => [arm, cohort(arm, entries.filter(entry => entry.arm === arm))])) as Record<GuardianExperimentArm, GuardianExperimentCohort>;
@@ -174,6 +211,36 @@ export function buildGuardianRsiExperimentView(input: GuardianRsiExperimentBuild
   const assignedEpisodes = entries.filter(entry => entry.arm !== null).length;
   const unassignedEpisodes = entries.length - assignedEpisodes;
   const status = assignedEpisodes === 0 ? "unassigned" : unassignedEpisodes > 0 ? "partial" : "ready";
+  // Include every episode carrying immutable assignment metadata, even when its arm is
+  // missing or invalid. Otherwise a mixed set can look like a complete experiment
+  // because only the explicitly assigned subset participates in consistency checks.
+  const assignmentEntries = entries.filter(entry => entry.arm !== null || entry.evidence.assignmentMetadataPresent);
+  const assignmentEvidence = assignmentEntries.map(entry => entry.evidence);
+  const experimentIds = [...new Set(assignmentEvidence.map(item => item.experimentId).filter((item): item is string => !!item))].sort();
+  const manifestDigests = [...new Set(assignmentEvidence.map(item => item.manifestDigest).filter((item): item is string => !!item))].sort();
+  const mechanismRevisionIds = [...new Set(assignmentEvidence.map(item => item.mechanismRevisionId).filter((item): item is string => !!item))].sort();
+  const metadataObserved = assignmentEvidence.some(item => item.assignmentMetadataPresent);
+  const completeBinding = entries.length > 0
+    && entries.every(entry => entry.arm !== null
+      && entry.evidence.experimentId
+      && entry.evidence.manifestDigest
+      && entry.evidence.mechanismRevisionId);
+  const revisionsByArm = new Map<GuardianExperimentArm, Set<string>>();
+  assignmentEntries.filter(entry => entry.arm !== null).forEach(entry => {
+    const revisions = revisionsByArm.get(entry.arm!) ?? new Set<string>();
+    if (entry.evidence.mechanismRevisionId) revisions.add(entry.evidence.mechanismRevisionId);
+    revisionsByArm.set(entry.arm!, revisions);
+  });
+  const armRevisionConsistency = [...revisionsByArm.values()].every(revisions => revisions.size <= 1);
+  const consistent = completeBinding && experimentIds.length === 1 && manifestDigests.length === 1 && armRevisionConsistency;
+  const assignment = {
+    source: !metadataObserved ? "derived-contract" : consistent ? "episode-evidence" : "inconsistent",
+    recorded: consistent,
+    experimentId: experimentIds.length === 1 ? experimentIds[0] : null,
+    manifestDigest: manifestDigests.length === 1 ? manifestDigests[0] : null,
+    mechanismRevisionIds,
+    consistent,
+  } as const;
   return {
     contractVersion: "guardian-rsi-experiment/v1",
     readOnly: true,
@@ -188,6 +255,7 @@ export function buildGuardianRsiExperimentView(input: GuardianRsiExperimentBuild
     stats: input.stats,
     cohorts: byArm,
     pairedComparison: pairedComparison(entries),
+    assignment,
     references: {
       episodeRefs: input.episodes.map(episode => ({
         episodeId: episode.episodeId,

@@ -57,6 +57,7 @@ export default function GuardianRsiDashboard(props: GuardianRsiDashboardProps = 
   const [dataScopeKey, setDataScopeKey] = useState<string | null>(null)
   const [episodes, setEpisodes] = useState<RepairEpisode[]>([])
   const [error, setError] = useState('')
+  const [mechanismError, setMechanismError] = useState('')
   const [loading, setLoading] = useState(true)
   const [selectedEpisodeId, setSelectedEpisodeId] = useState<string | null>(null)
   const [selectedEpisode, setSelectedEpisode] = useState<GuardianRepairEpisodeDetail | null>(null)
@@ -72,6 +73,7 @@ export default function GuardianRsiDashboard(props: GuardianRsiDashboardProps = 
     setDataScopeKey(null)
     setEpisodes([])
     setError('')
+    setMechanismError('')
     setSelectedEpisodeId(null)
     setSelectedEpisode(null)
     setDetailError('')
@@ -85,20 +87,33 @@ export default function GuardianRsiDashboard(props: GuardianRsiDashboardProps = 
       setLoading(true)
       try {
         const query = globalMode ? { scope: 'all' as const } : { workflowId }
-        const [statsResult, episodeResult, mechanismResult] = await Promise.all([
+        const [statsResult, episodeResult] = await Promise.all([
           guardianRsiApi.getStats(query),
           guardianRsiApi.listEpisodes({ ...query, limit: 30 }),
-          typeof guardianRsiApi.getMechanisms === 'function'
-            ? guardianRsiApi.getMechanisms(query)
-            : Promise.resolve({ mechanisms: [] as GuardianMechanismRevision[] }),
         ])
         if (!active) return
         setLoadedStats(statsResult.stats)
-        setLoadedMechanisms(mechanismResult.mechanisms)
         setEpisodes(episodeResult.episodes)
         setDetailRevision((revision) => revision + 1)
         setError('')
         setDataScopeKey(scopeKey)
+        if (typeof guardianRsiApi.getMechanisms === 'function') {
+          try {
+            const mechanismResult = await guardianRsiApi.getMechanisms(query)
+            if (active) {
+              setLoadedMechanisms(mechanismResult.mechanisms)
+              setMechanismError('')
+            }
+          } catch (cause) {
+            if (active) {
+              setLoadedMechanisms([])
+              setMechanismError(cause instanceof Error ? cause.message : String(cause))
+            }
+          }
+        } else {
+          setLoadedMechanisms([])
+          setMechanismError('')
+        }
       } catch (cause) {
         if (active) {
           setLoadedStats(null)
@@ -152,11 +167,12 @@ export default function GuardianRsiDashboard(props: GuardianRsiDashboardProps = 
     {error && <div role="alert" className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">加载 Guardian RSI 数据失败：{error}</div>}
     {loading && !stats && <div role="status" className="mt-8 text-sm text-gray-500">正在加载运行时救援数据…</div>}
 
-    {(stats || mechanisms.length > 0) && <section aria-label="Guardian mechanism registry" className="mt-6 rounded-2xl border border-indigo-200 bg-indigo-50/50 p-5 shadow-sm">
+    {(stats || mechanisms.length > 0 || mechanismError) && <section aria-label="Guardian mechanism registry" className="mt-6 rounded-2xl border border-indigo-200 bg-indigo-50/50 p-5 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h2 className="font-semibold text-gray-900">Guardian Mechanism Registry</h2><p className="mt-1 text-xs text-gray-600">当前可观测的 Guardian 策略版本；ClawWeb 只读展示，不执行自动晋升。</p></div>
         <span className="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-indigo-700">{mechanisms.length} 个版本</span>
       </div>
+      {mechanismError && <p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">机制登记读取失败，已保留统计和救援记录：{mechanismError}</p>}
       <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {mechanisms.map((mechanism) => <div key={`${mechanism.mechanismId}:${mechanism.revision}:${mechanism.workflowId ?? 'global'}`} className="rounded-xl border border-white bg-white px-4 py-3">
           <div className="flex items-center justify-between gap-3"><span className="font-mono text-sm text-gray-900">{mechanism.mechanismId}@{mechanism.revision}</span><span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-medium text-indigo-800">{mechanism.status}</span></div>

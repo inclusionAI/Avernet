@@ -14,10 +14,20 @@ export type GuardianRsiEvidenceExportInput = {
   detailPath: (episode: GuardianRepairEpisode) => string;
 };
 
-function readEvidence(episode: GuardianRepairEpisode): { arm: GuardianExperimentExportEpisode["arm"]; artifactRefs: string[]; traceRefs: string[] } {
+function readEvidence(episode: GuardianRepairEpisode): {
+  arm: GuardianExperimentExportEpisode["arm"];
+  experimentId: string | null;
+  manifestDigest: string | null;
+  mechanismRevisionId: string | null;
+  artifactRefs: string[];
+  traceRefs: string[];
+} {
   const evidence = asGuardianExperimentEvidence(episode);
   return {
     arm: evidence.experimentArm ?? null,
+    experimentId: evidence.experimentId ?? null,
+    manifestDigest: evidence.manifestDigest ?? null,
+    mechanismRevisionId: evidence.mechanismRevisionId ?? null,
     artifactRefs: evidence.artifactRefs ?? [],
     traceRefs: evidence.traceRefs ?? [],
   };
@@ -25,8 +35,8 @@ function readEvidence(episode: GuardianRepairEpisode): { arm: GuardianExperiment
 
 function config(view: GuardianRsiExperimentView): GuardianExperimentConfig {
   return {
-    source: "derived-contract",
-    recorded: false,
+    source: view.assignment.source,
+    recorded: view.assignment.recorded,
     contractVersion: view.contractVersion,
     scope: view.scope,
     arms: ["baseline", "candidate", "holdout"],
@@ -35,7 +45,14 @@ function config(view: GuardianRsiExperimentView): GuardianExperimentConfig {
     defaultPairKey: view.pairedComparison.pairKey,
     outcome: "settled resolution rescued vs failed",
     confidenceLevel: 0.95,
-    note: "ClawWeb did not receive a separate experiment-config artifact; this records only the fields and statistics used by the read-only projection.",
+    experimentId: view.assignment.experimentId,
+    manifestDigest: view.assignment.manifestDigest,
+    mechanismRevisionIds: view.assignment.mechanismRevisionIds,
+    note: view.assignment.recorded
+      ? "Immutable experiment assignment was reconstructed from consistently matching episode evidence; no promotion or rollback is performed by ClawWeb."
+      : view.assignment.source === "inconsistent"
+        ? "Episode evidence contains conflicting or incomplete immutable assignment fields; cohort statistics remain read-only and are not treated as a valid experiment manifest."
+        : "ClawWeb did not receive a complete immutable experiment assignment; this records only the fields and statistics used by the read-only projection.",
   };
 }
 
@@ -62,6 +79,9 @@ export function buildGuardianRsiEvidencePackage(input: GuardianRsiEvidenceExport
       phase: episode.phase,
       resolution: episode.resolution,
       arm: evidence.arm,
+      experimentId: evidence.experimentId,
+      manifestDigest: evidence.manifestDigest,
+      mechanismRevisionId: evidence.mechanismRevisionId,
       applied: episode.applied,
       succeeded: episode.succeeded,
       artifactRefs: evidence.artifactRefs,
@@ -89,18 +109,18 @@ function csvCell(value: unknown): string {
 
 export function renderGuardianRsiEvidenceCsv(pkg: GuardianRsiEvidencePackage): string {
   const header = [
-    "rowType", "arm", "episodeId", "workflowId", "flowId", "runId", "nodeId", "createdAt", "phase", "resolution",
+    "rowType", "arm", "experimentId", "manifestDigest", "mechanismRevisionId", "episodeId", "workflowId", "flowId", "runId", "nodeId", "createdAt", "phase", "resolution",
     "applied", "succeeded", "metricValue", "metricNumerator", "metricDenominator", "ciLower", "ciUpper", "ciMethod",
     "pairKey", "pairCount", "comparablePairCount", "candidateWins", "baselineWins", "ties", "effect", "artifactRefs", "traceRefs", "detailPath",
   ];
   const rows: string[] = [];
   const addMetric = (rowType: string, arm: string, metric: GuardianRsiEvidencePackage["experiment"]["overall"]["rescueRate"]) => rows.push([
-    rowType, arm, null, null, null, null, null, null, null, null, null, null,
+    rowType, arm, null, null, null, null, null, null, null, null, null, null, null, null, null,
     metric.value, metric.numerator, metric.denominator, metric.confidenceInterval?.lower, metric.confidenceInterval?.upper,
     metric.confidenceInterval?.method,
   ].map(csvCell).concat(Array(10).fill("")).join(","));
   for (const episode of pkg.episodes) rows.push([
-    "episode", episode.arm, episode.episodeId, episode.workflowId, episode.flowId, episode.runId, episode.nodeId,
+    "episode", episode.arm, episode.experimentId, episode.manifestDigest, episode.mechanismRevisionId, episode.episodeId, episode.workflowId, episode.flowId, episode.runId, episode.nodeId,
     episode.createdAt, episode.phase, episode.resolution, episode.applied, episode.succeeded,
     null, null, null, null, null, null, null, null, null, null, null, null, null,
     episode.artifactRefs, episode.traceRefs, episode.detailPath,
@@ -109,9 +129,10 @@ export function renderGuardianRsiEvidenceCsv(pkg: GuardianRsiEvidencePackage): s
   for (const arm of ["baseline", "candidate", "holdout"] as const) addMetric(`cohort:${arm}`, arm, pkg.experiment.cohorts[arm].rescueRate);
   const paired = pkg.experiment.pairedComparison;
   rows.push([
-    "paired-comparison", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+    "paired-comparison", null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+    null, null, null, paired.confidenceInterval?.lower, paired.confidenceInterval?.upper, paired.confidenceInterval?.method,
     paired.pairKey, paired.pairCount, paired.comparablePairCount, paired.candidateWins, paired.baselineWins, paired.ties, paired.effect,
-    paired.confidenceInterval?.lower, paired.confidenceInterval?.upper, paired.confidenceInterval?.method,
+    null, null, null,
   ].map(csvCell).join(","));
   return `${header.join(",")}\n${rows.join("\n")}\n`;
 }

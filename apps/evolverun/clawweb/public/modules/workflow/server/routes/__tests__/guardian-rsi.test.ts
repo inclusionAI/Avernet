@@ -154,32 +154,84 @@ describe("Workflow Guardian RSI routes", () => {
     expect((await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", { ...baseEpisode(), source: "other" })).status).toBe(400);
   });
 
-  it("accepts bounded experiment evidence and rejects unsafe references", async () => {
+  it("accepts manifest and mechanism evidence while preserving the legacy payload", async () => {
+    const manifestDigest = `sha256:${"a".repeat(64)}`;
     const accepted = await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", baseEpisode({
       episodeId: "experiment-evidence",
       evidence: {
         experimentArm: "candidate",
+        experimentId: "exp-2026-12-31:candidate",
+        manifestDigest,
+        mechanismRevisionId: "candidate:r7",
         pairKey: "wf-1|flow-1|node-1|timeout",
         artifactRefs: ["artifact://episode/1", "artifact://episode/1"],
         traceRefs: ["trace-1"],
       },
     }));
     expect(accepted.status).toBe(201);
+    expect(await accepted.json()).toMatchObject({
+      episode: { evidence: {
+        experimentArm: "candidate",
+        experimentId: "exp-2026-12-31:candidate",
+        manifestDigest,
+        mechanismRevisionId: "candidate:r7",
+      } },
+    });
     const row = await db.query<{ evidence_json: string }>("SELECT evidence_json FROM workflow_healing_outcomes WHERE event_key = ?", ["experiment-evidence"]);
     expect(JSON.parse(row[0]!.evidence_json)).toMatchObject({
       evidence: {
         experimentArm: "candidate",
+        experimentId: "exp-2026-12-31:candidate",
+        manifestDigest,
+        mechanismRevisionId: "candidate:r7",
         pairKey: "wf-1|flow-1|node-1|timeout",
         artifactRefs: ["artifact://episode/1"],
         traceRefs: ["trace-1"],
       },
     });
 
+    const legacy = await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", baseEpisode({
+      episodeId: "legacy-experiment-evidence",
+      evidence: { experimentArm: "baseline", pairKey: "legacy-pair" },
+    }));
+    expect(legacy.status).toBe(201);
+    const legacyRow = await db.query<{ evidence_json: string }>("SELECT evidence_json FROM workflow_healing_outcomes WHERE event_key = ?", ["legacy-experiment-evidence"]);
+    expect(JSON.parse(legacyRow[0]!.evidence_json)).not.toHaveProperty("evidence.experimentId");
+    expect(JSON.parse(legacyRow[0]!.evidence_json)).not.toHaveProperty("evidence.manifestDigest");
+
     const rejected = await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", baseEpisode({
-      episodeId: "experiment-evidence-invalid",
+      episodeId: "experiment-evidence-invalid-arm",
       evidence: { experimentArm: "unknown", artifactRefs: ["\u0000bad"] } as never,
     }));
     expect(rejected.status).toBe(400);
+  });
+
+  it("rejects malformed manifest and mechanism evidence identifiers and digests", async () => {
+    const invalidCases: Array<[string, unknown]> = [
+      ["experimentId", "-exp-1"],
+      ["experimentId", "exp with spaces"],
+      ["experimentId", `e${"x".repeat(256)}`],
+      ["experimentId", "exp\n1"],
+      ["manifestDigest", "sha256:" + "A".repeat(64)],
+      ["manifestDigest", "sha256:" + "a".repeat(63)],
+      ["manifestDigest", "a".repeat(64)],
+      ["mechanismRevisionId", ".candidate"],
+      ["mechanismRevisionId", "candidate revision"],
+      ["mechanismRevisionId", `r${"x".repeat(256)}`],
+      ["mechanismRevisionId", "candidate\u0000r7"],
+      ["experimentId", null],
+      ["manifestDigest", null],
+      ["mechanismRevisionId", null],
+    ];
+
+    for (const [index, [field, value]] of invalidCases.entries()) {
+      const response = await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", baseEpisode({
+        episodeId: `invalid-${field}-${index}`,
+        evidence: { [field]: value } as never,
+      }));
+      expect(response.status, `${field}=${String(value)}`).toBe(400);
+      expect(await response.json()).toMatchObject({ message: `invalid evidence.${field}` });
+    }
   });
 
   it("serves workflow-scoped statistics and recent episodes", async () => {
