@@ -36,10 +36,14 @@
 --       SELECT 1 FROM bcs_event_scope_epochs e
 --       WHERE e.env = g.env AND e.scope_type = 'group' AND e.scope_id = g.group_id
 --     );
--- The result set must be empty. If not, re-run this migration; groups still
--- missing after a re-run were created during the backfill window and will be
--- covered by the creation-time epoch write once the new binary is the only
--- writer.
+-- The result set must be empty. If not, stop writes from the prior binary
+-- (which is still the only writer during this window), re-run this migration
+-- to backfill any groups the prior binary created during the window, then
+-- re-run the cut-over gate until it reads zero. The creation-time epoch write
+-- covers only groups the NEW binary creates after the cut-over; a group
+-- created during the window by the prior binary keeps no epoch row and is NOT
+-- covered automatically, so its first event append after cut-over fails
+-- closed as QueryRowsMissing unless re-running this migration backfills it.
 INSERT IGNORE INTO bcs_event_scope_epochs (env, scope_type, scope_id, epoch)
 SELECT env, 'group', group_id, 0
 FROM bcs_groups g

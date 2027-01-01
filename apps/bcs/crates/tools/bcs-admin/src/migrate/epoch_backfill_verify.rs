@@ -173,7 +173,7 @@ pub(crate) async fn verify_mysql_epoch_backfill(global: &MigrateGlobalArgs) -> R
             )
         } else {
             let mut message = format!(
-                "MySQL/OceanBase event scope epoch backfill INCOMPLETE: {} group(s) missing the scope epoch row (first event append would fail closed as QueryRowsMissing)\ndatasource={}\nstragglers={}\nre-apply migration 056_event_scope_epoch_backfill.sql BEFORE the cut-over; groups still missing after a re-run were created during the backfill window and will be covered by the creation-time epoch write once the new binary is the only writer.\n",
+                "MySQL/OceanBase event scope epoch backfill INCOMPLETE: {} group(s) missing the scope epoch row (first event append would fail closed as QueryRowsMissing)\ndatasource={}\nstragglers={}\nstop writes from the prior binary, re-apply migration 056_event_scope_epoch_backfill.sql BEFORE the cut-over, then re-run this gate until stragglers=0; the creation-time epoch write covers only groups the new binary creates after cut-over, so a group created during the backfill window by the prior binary is not covered automatically and fails closed as QueryRowsMissing on its first append unless migration 056 backfills it.\n",
                 stragglers.len(),
                 mysql_db.datasource_name,
                 stragglers.len(),

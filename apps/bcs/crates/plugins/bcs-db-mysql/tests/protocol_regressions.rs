@@ -64,6 +64,43 @@ fn coverage_mysql_protocols_rollback_failed_steps_and_preserve_parameter_values(
                 assert!(failed.is_err());
                 let rows = plugin.query(DbStatement::new(format!("SELECT COUNT(*) AS n FROM {table}"))).await.unwrap();
                 assert_eq!(rows[0].get_i64("n").unwrap(), Some(1), "failed transaction rolls back its successful prefix");
+                // A `QueryRequired` step whose row count falls below `min_rows`
+                // fails the whole transaction closed with `QueryRowsMissing`
+                // (the plugin's `QueryRequired` min_rows branch) and rolls back
+                // any earlier, already-executed write of the same transaction:
+                // the commit path is never reached. Driving this for both
+                // statement protocols exercises the parameterized and unbound
+                // execution of the locked read on the bundled MySQL backend.
+                let sentinel = format!("query-required-rollback-{protocol}");
+                let missing = plugin.transaction(vec![
+                    DbTransactionStep::Execute(DbStatement::with_params(
+                        format!("INSERT INTO {table} (body) VALUES (?)"),
+                        vec![sentinel.clone().into()],
+                    )),
+                    DbTransactionStep::QueryRequired {
+                        statement: DbStatement::new(format!(
+                            "SELECT id FROM {table} WHERE body = 'absent-sentinel-{protocol}'"
+                        )),
+                        min_rows: 1,
+                    },
+                ])
+                .await;
+                let err = missing.expect_err("QueryRequired below min_rows must fail the transaction");
+                assert!(
+                    matches!(err, DbError::QueryRowsMissing { min_rows: 1, actual: 0, .. } ),
+                    "QueryRequired below min_rows surfaces QueryRowsMissing for {protocol:?}, got: {err}"
+                );
+                let rows = plugin.query(DbStatement::with_params(
+                    format!("SELECT COUNT(*) AS n FROM {table} WHERE body = ?"),
+                    vec![sentinel.into()],
+                ))
+                .await
+                .unwrap();
+                assert_eq!(
+                    rows[0].get_i64("n").unwrap(),
+                    Some(0),
+                    "QueryRequired below min_rows rolls back the earlier Execute of the same transaction"
+                );
                 let result = plugin.transaction(vec![
                     DbTransactionStep::Execute(DbStatement::with_params(format!("UPDATE {table} SET body = ? WHERE id = ?"), vec!["committed".into(), 1_i64.into()])),
                     DbTransactionStep::Query(DbStatement::with_params(format!("SELECT body FROM {table} WHERE id = ?"), vec![1_i64.into()])),
