@@ -14,7 +14,7 @@ from agentclaw.community.core.runtime_binding.models import RuntimeBindingReques
 from agentclaw.community.core.session_resources.engine_files import EngineSessionFilesService
 from agentclaw.community.plugin_api.device_adapter_transport import (
     DeviceAdapterEndpointNotFoundError, DeviceAdapterHTTPStatusError,
-    DeviceAdapterStreamResponse,
+    DeviceAdapterStreamResponse, DeviceAdapterTimeoutError,
 )
 
 
@@ -157,7 +157,8 @@ async def test_content_returns_unconsumed_response_with_session_scope(setup, sta
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status,expected", [
     (404, EngineResourceNotFoundError), (413, FileTooLargeError),
-    (409, EngineResourceNotFoundError), (503, EngineUpstreamError), (302, EngineUpstreamError),
+    (409, EngineResourceNotFoundError), (503, EngineUpstreamError),
+    (504, DeviceAdapterTimeoutError), (302, EngineUpstreamError),
 ])
 async def test_content_failure_closes_response(setup, status, expected, caplog):
     service, target, _, _, transport = setup

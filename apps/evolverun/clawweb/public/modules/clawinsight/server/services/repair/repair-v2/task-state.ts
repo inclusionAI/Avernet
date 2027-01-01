@@ -139,7 +139,7 @@ export function repairReport(task: RepairTask, body: Record<string, unknown>, ob
   if (body.kind === "plan") {
     if (task.phase !== "plan" || task.plan) conflict("当前不能提交方案");
     const plan = body.plan as RecoveryPlan;
-    validatePlan(plan);
+    validatePlan(plan, task.runtimeTarget.target.deviceUuid);
     validatePlanTransport(task, plan);
     if (plan.actions.some((action) => !action.rollback?.trim())) invalid("环境修复动作需要说明回退方式");
     const digest = createHash("sha256")

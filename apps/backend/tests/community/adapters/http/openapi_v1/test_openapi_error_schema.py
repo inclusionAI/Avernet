@@ -59,6 +59,16 @@ def test_every_public_operation_documents_the_error_envelope():
         for status in ERROR_RESPONSES:
             where = f"{method.upper()} {path} -> {status}"
             assert str(status) in operation["responses"], f"{where} undocumented"
+            if (method, path, status) == (
+                "post",
+                "/openapi/v1/bots/{bot_id}/channels/bcn-bindings",
+                409,
+            ):
+                assert (
+                    _json_ref(operation, "409")
+                    == "#/components/schemas/Envelope_BcnBindingConflictData_"
+                )
+                continue
             if (path, status) in _DOCUMENTED_DATA_BEARING_ERRORS:
                 continue  # declares a richer model on purpose — see F38 below
             assert _json_ref(operation, str(status)) == _ERROR_REF, where

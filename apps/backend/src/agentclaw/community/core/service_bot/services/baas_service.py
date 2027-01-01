@@ -4445,19 +4445,55 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             if _is_no_active_devices_response(e.response) or _is_no_devices_response(e.response):
+                logger.info(
+                    "[BaasService.get_http_info] no active device: "
+                    "status=%s bind_id=%s device_id=%s tenant=%s port=%s path=%s "
+                    "device_affinity=%s device_uuid=%s",
+                    e.response.status_code,
+                    bind_id,
+                    device_id,
+                    effective_tenant,
+                    port,
+                    path,
+                    device_affinity,
+                    device_uuid,
+                )
                 raise BaasNoActiveDevicesError(status_code=e.response.status_code) from e
+            if _is_bot_not_found_response(e.response):
+                logger.info(
+                    "[BaasService.get_http_info] bot not found "
+                    "(released/expired/unpublished): status=%s bind_id=%s "
+                    "device_id=%s tenant=%s port=%s path=%s "
+                    "device_affinity=%s device_uuid=%s",
+                    e.response.status_code,
+                    bind_id,
+                    device_id,
+                    effective_tenant,
+                    port,
+                    path,
+                    device_affinity,
+                    device_uuid,
+                )
+                raise BaasBotNotFoundError(
+                    f"BaaS bot not found: {device_id}"
+                ) from e
             if e.response.status_code >= 500:
                 raise BaasTransientServiceError(
                     f"BaaS HTTP connection resolution unavailable: {e.response.status_code}"
                 ) from e
             logger.error(
-                f"[BaasService.get_http_info] {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
+                "[BaasService.get_http_info] BaaS API error: "
+                "status=%s bind_id=%s device_id=%s tenant=%s port=%s path=%s",
+                e.response.status_code,
+                bind_id,
+                device_id,
+                effective_tenant,
+                port,
+                path,
             )
             raise BaasServiceError(
-                _sanitize_baas_error_text(
-                    e.response.status_code, e.response.text
-                )
-            )
+                f"BaaS API error: {e.response.status_code}"
+            ) from None
         except httpx.RequestError as e:
             raise BaasTransientServiceError(
                 f"Failed to get http info: {type(e).__name__}"

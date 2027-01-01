@@ -31,6 +31,10 @@ class DeviceAdapterTimeoutError(TimeoutError):
     """The adapter transport exceeded its request deadline or received HTTP 504."""
 
 
+class DeviceAdapterNotReadyError(ValueError):
+    """The target bot device is offline or not ready to accept HTTP requests."""
+
+
 class DeviceAdapterEndpointNotFoundError(ValueError):
     """The adapter returned HTTP 404, retaining whether it is the standard route miss."""
 
@@ -94,12 +98,20 @@ class DeviceAdapterTransport(Plugin, Protocol):
             ``{"success": bool, "data": ...}``).
 
         Raises:
+            DeviceAdapterNotReadyError: The target bot device has no active
+                instance or is not ready to accept requests.
             DeviceAdapterEndpointNotFoundError: The runtime has no such endpoint.
             DeviceAdapterHTTPStatusError: The runtime returned another HTTP error
                 (other than 404 or 504).
             DeviceAdapterTimeoutError: When the request times out (via an explicit
                 ``timeout``, the transport's default timeout, or HTTP 504 Gateway
                 Timeout from the adapter).
+            DeviceOfflineError: The device the request resolves to is no longer
+                online/available — e.g. a deterministic "runtime/sandbox no longer
+                exists" adapter 500 that the owning transport boundary translates
+                into this provider-neutral state (see
+                ``core/devices/services/README.md``), so callers degrade it to a
+                retryable ``device_unavailable`` reason rather than a link 5xx.
             ValueError: On transport/HTTP failure (prod impl), so callers
                 can surface a uniform error envelope.
         """
@@ -120,6 +132,20 @@ class DeviceAdapterTransport(Plugin, Protocol):
         The caller owns ``response.close`` and must call it after the body is
         exhausted or abandoned. Implementations must not expose request-only
         credentials in the response headers.
+
+        Unlike ``invoke``, ``stream`` returns the raw adapter response without
+        eagerly reading the body, so transport implementations do not raise
+        ``DeviceAdapterHTTPStatusError`` / ``DeviceOfflineError`` here — a
+        non-2xx status (including a "sandbox no longer exists" 500) is surfaced
+        as the streamed ``DeviceAdapterStreamResponse.status_code`` for the
+        caller to interpret. Callers that need the offline-translation contract
+        must read a 5xx envelope via ``invoke`` instead.
+
+        Raises:
+            DeviceAdapterNotReadyError: The target bot device has no active
+                instance or is not ready to accept requests.
+            DeviceAdapterTimeoutError: When opening the adapter stream times out.
+            ValueError: On transport or connection-resolution failure.
         """
         ...
 
@@ -133,5 +159,16 @@ class DeviceAdapterTransport(Plugin, Protocol):
         headers: Mapping[str, str] | None = None,
         timeout: float | None = None,
     ) -> dict[str, Any]:
-        """POST one replayable multipart request to the adapter."""
+        """POST one replayable multipart request to the adapter.
+
+        Raises:
+            DeviceAdapterNotReadyError: The target bot device has no active
+                instance or is not ready to accept requests.
+            DeviceAdapterEndpointNotFoundError: The runtime has no such endpoint.
+            DeviceAdapterHTTPStatusError: The runtime returned another HTTP error
+                (other than 404 or 504).
+            DeviceAdapterTimeoutError: When the request times out or receives
+                HTTP 504 Gateway Timeout from the adapter.
+            ValueError: On transport or connection-resolution failure.
+        """
         ...

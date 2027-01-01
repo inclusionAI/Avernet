@@ -872,6 +872,159 @@ async def test_list_running_crons_transport_failures_classified_through_real_fet
         log.error.assert_called_once()
 
 
+# The owning deployment's transport translates a deterministic "device no longer
+# exists" condition into the provider-neutral ``DeviceOfflineError`` (a
+# ``RuntimeError``). The runtime-agnostic community cron core only consumes that
+# contract: ``list_all_crons`` (``caller_binding`` -> ``classify_cron_fetch_exception``)
+# degrades a ``DeviceOfflineError`` to ``device_unavailable`` + WARNING (no ERROR),
+# while a generic 5xx stays ``cron_api_failed`` + ERROR.
+_GENERIC_500_BODY = '{"detail":"upstream failure"}'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("raises", "reason", "warns"),
+    [
+        (DeviceOfflineError("device no longer available"), "device_unavailable", True),
+        (DeviceAdapterHTTPStatusError(500, _GENERIC_500_BODY), "cron_api_failed", False),
+    ],
+)
+async def test_list_all_crons_caller_binding_offline_vs_5xx_classified(
+    monkeypatch, raises, reason, warns
+):
+    """Drive the real ``list_all_crons`` ``caller_binding`` ->
+    ``classify_cron_fetch_exception`` branch: when the owning transport raises the
+    provider-neutral ``DeviceOfflineError`` for a deterministic "device no longer
+    exists" state, the cron aggregation degrades to ``device_unavailable`` +
+    WARNING (no ERROR); a generic adapter 5xx stays ``cron_api_failed`` + ERROR.
+    The deployment-specific envelope -> ``DeviceOfflineError`` translation lives in
+    the owning deployment's transport, not in this runtime-agnostic cron core.
+    """
+    from agentclaw.community.core.cron.services import cron_relay
+
+    log = MagicMock()
+    monkeypatch.setattr(cron_relay, "logger", log)
+    svc = service(caller=True, provider="local")
+    caller = dict(svc._bot_provider.get_bot.return_value)
+    personal = dict(
+        caller, bot_id="personal", bot_type="personal", call_type="owner", binding_id=2
+    )
+    svc._bot_provider.list_bots_by_owner_or_collaborator.return_value = {
+        "items": [personal, caller]
+    }
+    svc._device_provider.get_device.side_effect = lambda *, binding_id: {
+        "status": "ACTIVE", "device_provider": "local", "device_id": "sandbox"
+    }
+    svc._resolver.resolve_for_bot.return_value = SimpleNamespace(conn_info={"binding": 2})
+    svc._resolver.resolve_for_binding = MagicMock(
+        side_effect=lambda binding, *args, **kwargs: SimpleNamespace(
+            conn_info={"binding": binding}
+        )
+    )
+
+    async def invoke(conn, *args, **kwargs):
+        if conn.get("binding") != 99:
+            return {"success": True, "data": [{"id": "personal-job"}]}
+        # The caller binding routes the failing target; every other bot resolves
+        # to a healthy binding that returns cron data.
+        raise raises
+
+    svc._transport.invoke = AsyncMock(side_effect=invoke)
+
+    result = await svc.list_all_crons(
+        user_id="owner", nick_name="Owner", bot_id="all", authenticated_user_id="viewer",
+    )
+
+    assert [row["id"] for row in result["data"]] == ["personal-job"]
+    assert [f["reason"] for f in result["failed_targets"]] == [reason]
+    output = "\n".join(call.args[0] % call.args[1:] for call in log.mock_calls if call.args)
+    if warns:
+        assert "[list_all_crons] Device unavailable" in output
+        log.error.assert_not_called()
+    else:
+        assert "[list_all_crons] Failed to fetch crons" in output
+        log.error.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_list_all_crons_real_transport_seam_keeps_generic_5xx_as_cron_api_failed(
+    monkeypatch,
+):
+    """Real ``CommunityDeviceAdapterTransport`` -> relay seam regression guard.
+
+    The community transport is runtime-agnostic and must NOT translate any
+    deployment-specific 500 envelope into ``DeviceOfflineError``. A generic 5xx
+    returned by BaaS ``invoke_http`` -> real ``_map_status_error`` stays a
+    ``DeviceAdapterHTTPStatusError`` -> real ``classify_cron_fetch_exception``
+    classifies it as ``cron_api_failed`` + ERROR (not ``device_unavailable``).
+    If the gateway-specific translation were reintroduced into the public
+    transport this guard would fail, so it locks the scope boundary the
+    transport contract documents.
+    """
+    import httpx
+
+    from agentclaw.community.core.cron.services import cron_relay
+    from agentclaw.community.plugins.community.device_adapter_transport import (
+        CommunityDeviceAdapterTransport,
+    )
+
+    log = MagicMock()
+    monkeypatch.setattr(cron_relay, "logger", log)
+    svc = service(caller=True, provider="local")
+    caller = dict(svc._bot_provider.get_bot.return_value)
+    personal = dict(
+        caller, bot_id="personal", bot_type="personal", call_type="owner", binding_id=2
+    )
+    svc._bot_provider.list_bots_by_owner_or_collaborator.return_value = {
+        "items": [personal, caller]
+    }
+    svc._device_provider.get_device.side_effect = lambda *, binding_id: {
+        "status": "ACTIVE", "device_provider": "local", "device_id": "sandbox"
+    }
+    # The real transport reads ``conn_info["binding_id"]``; the resolver returns a
+    # binding_id-bearing conn_info so the HTTPStatusError stays a
+    # DeviceAdapterHTTPStatusError (never a DeviceOfflineError) end-to-end.
+    svc._resolver.resolve_for_bot.return_value = SimpleNamespace(
+        conn_info={"binding_id": 2, "engine_port": 20003}
+    )
+    svc._resolver.resolve_for_binding = MagicMock(
+        side_effect=lambda binding, *args, **kwargs: SimpleNamespace(
+            conn_info={"binding_id": binding, "engine_port": 20003}
+        )
+    )
+
+    def invoke_http(*, bind_id, **kwargs):
+        if bind_id == 99:
+            return httpx.Response(
+                500,
+                json={"detail": "internal error"},
+                request=httpx.Request("GET", "https://proxy.example/api/cron"),
+            )
+        return httpx.Response(
+            200,
+            json={"success": True, "data": [{"id": "personal-job"}]},
+            request=httpx.Request("GET", "https://proxy.example/api/cron"),
+        )
+
+    baas = MagicMock()
+    baas.invoke_http.side_effect = invoke_http
+    # Inject the real transport (replacing the AsyncMock) so transport.invoke ->
+    # _map_status_error is driven for real across the transport -> relay seam.
+    svc._transport = CommunityDeviceAdapterTransport(baas)
+
+    result = await svc.list_all_crons(
+        user_id="owner", nick_name="Owner", bot_id="all", authenticated_user_id="viewer",
+    )
+
+    assert [row["id"] for row in result["data"]] == ["personal-job"]
+    # Generic 5xx stays cron_api_failed + ERROR; the public transport must not
+    # downgrade it to device_unavailable.
+    assert [f["reason"] for f in result["failed_targets"]] == ["cron_api_failed"]
+    output = "\n".join(call.args[0] % call.args[1:] for call in log.mock_calls if call.args)
+    assert "[list_all_crons] Failed to fetch crons" in output
+    log.error.assert_called_once()
+
+
 @pytest.mark.asyncio
 async def test_caller_read_transient_unavailability_keeps_error_classification(monkeypatch):
     """暂时连接故障 (timeout/5xx 映射的 DeviceConnectionUnavailableError) 不并入

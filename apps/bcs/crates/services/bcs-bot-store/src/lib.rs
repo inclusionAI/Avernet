@@ -100,8 +100,8 @@ fn bot_info_object_sql(flavor: DbSqlFlavor) -> String {
     )
 }
 
-/// Dialect-aware builder for the AgentCard write paths only. It parses
-/// `bot_info` after a text-only CASE (see `bot_info_object_sql`), so a Card
+/// Dialect-aware builder for AgentCard and registry capability writes. It parses
+/// `bot_info` after a text-only CASE (see `bot_info_object_sql`), so a partial
 /// write keeps `bot_info` an object and preserves sibling keys.
 pub(crate) fn card_bot_info_json_set(
     flavor: DbSqlFlavor,
@@ -110,7 +110,7 @@ pub(crate) fn card_bot_info_json_set(
     build_bot_info_json_set(updates, Some(flavor))
 }
 
-/// Legacy MySQL-dialect builder still used by the registry, profile and
+/// Legacy MySQL-dialect builder still used by the profile and
 /// control-plane write paths. On OceanBase its mixed-type CASE can coerce
 /// `bot_info` into a JSON string and drop sibling keys; migrating those
 /// paths is deliberately out of scope for this change.
@@ -134,7 +134,7 @@ fn build_bot_info_json_set(
     }
     Ok((
         match object_sql {
-            // Card paths: parse after the dialect-correct text-only CASE.
+            // Card and registry paths: parse after the dialect-correct text-only CASE.
             Some(flavor) => format!(
                 "bot_info = JSON_SET({}, {})",
                 bot_info_object_sql(flavor),
@@ -226,12 +226,12 @@ mod bot_info_json_set_tests {
 
     #[test]
     fn legacy_builder_keeps_the_historical_mysql_dialect_sql() {
-        // The registry/profile/control-plane paths are intentionally NOT migrated
+        // The profile/control-plane paths are intentionally NOT migrated
         // in this change; pin their SQL so any accidental migration shows up here.
         let (sql, params) = bot_info_json_set(vec![("$.name", serde_json::json!("Agent"))]).unwrap();
         let body = normalize(&sql);
         assert!(body.contains("JSON_SET(CASEWHENJSON_VALID(bot_info)ANDLOWER(JSON_TYPE(bot_info))='object'THENbot_infoELSEJSON_OBJECT()END,'$.name',json_extract(?,'$')"));
-        assert!(!body.contains("JSON_EXTRACT(CASE"), "card-only fix must not silently spread to legacy paths");
+        assert!(!body.contains("JSON_EXTRACT(CASE"), "legacy builder SQL changed");
         assert!(matches!(&params[0], Value::String(s) if s == "\"Agent\""));
     }
 

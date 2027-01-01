@@ -93,7 +93,7 @@ export function validateRecoveryEvidenceReferences(state: Pick<ExecutionTask, "e
       `证据 ID 未留存：${redactPersistableText(JSON.stringify(missing.slice(0, 5)), 1000)}。请原样使用工具返回的完整 evidenceId，不要省略或改写 UUID；只纠正引用，保留已核实的业务判断。`,
     );
 }
-export function validatePlan(plan: RecoveryPlan) {
+export function validatePlan(plan: RecoveryPlan, deviceUuid: string | undefined) {
   if (
     !plan ||
     typeof plan !== "object" ||
@@ -136,7 +136,7 @@ export function validatePlan(plan: RecoveryPlan) {
       [action.command, action.engineOperation, action.operation].filter((value) => value !== undefined).length > 1
     )
       invalid("方案操作格式无效");
-    validateRecoveryAction(action);
+    validateRecoveryAction(action, deviceUuid);
   }
   if (!plan.summary.trim() || !plan.basis.trim() || !plan.scope.trim() || !plan.verification.trim())
     invalid("方案必须说明依据、范围与验证方法");

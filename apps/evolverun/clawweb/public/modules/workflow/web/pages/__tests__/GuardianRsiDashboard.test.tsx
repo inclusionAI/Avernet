@@ -109,6 +109,26 @@ it('ignores a stale workflow selection when the workspace explicitly enters glob
   expect(screen.queryByText('Workflow：wf-stale')).toBeNull()
 })
 
+it('treats URL scope=all as authoritative over a stale workflowId', async () => {
+  guardianRsiApi.getStats.mockResolvedValue({ stats: {
+    total: 0, received: 0, applied: 0, succeeded: 0, failed: 0, rescued: 0,
+    notApplied: 0, analysisDegraded: 0, proposed: 0, settled: 0, unverified: 0,
+    appliedRate: 0, successRate: 0, rescueRate: 0, failureSignatureRecurrenceNumerator: 0,
+    failureSignatureRecurrenceDenominator: 0, failureSignatureRecurrenceRate: 0,
+    lessonPrecisionNumerator: 0, lessonPrecisionDenominator: 0, lessonPrecision: 0,
+    timeToRecoveryMsNumerator: 0, timeToRecoveryMsDenominator: 0, timeToRecoveryMs: 0,
+    fallbackNumerator: 0, fallbackDenominator: 0, fallbackRate: 0,
+    costPerRescueMsNumerator: 0, costPerRescueMsDenominator: 0, costPerRescueMs: 0,
+    byAction: [], byResolution: [],
+  } })
+  guardianRsiApi.listEpisodes.mockResolvedValue({ total: 0, limit: 30, offset: 0, episodes: [] })
+  render(<MemoryRouter initialEntries={['/workflows/workspace?workflowId=wf-stale&tab=guardian-rsi&scope=all']}><__TEST_ONLY__ /></MemoryRouter>)
+  expect(await screen.findByText(/全局视图（仅管理员）/)).toBeTruthy()
+  expect(screen.queryByText('Workflow：wf-stale')).toBeNull()
+  expect(guardianRsiApi.getStats).toHaveBeenCalledWith({ scope: 'all' })
+  expect(guardianRsiApi.listEpisodes).toHaveBeenCalledWith({ scope: 'all', limit: 30 })
+})
+
 it('loads global telemetry only when scope=all is explicit', async () => {
   guardianRsiApi.getStats.mockResolvedValue({ stats: {
     total: 1, received: 1, applied: 1, succeeded: 1, failed: 0, rescued: 1,

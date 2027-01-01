@@ -64,16 +64,26 @@ _cli_json_is_array() {
 }
 
 _cli_story_create_pm_group() {
-    local topic="$1"
+    local topic="$1" rc=0
     CLI_STORY_GROUP_ID=""
-    _cli_story_run "operator creates a CLI-managed group" PM create-group \
+    _bot_mutating=true
+    if _cli_story_run "operator creates a CLI-managed group" PM create-group \
         --driver "$BOT_PM_UUID" \
         --participants "$BOT_PM_UUID,$BOT_ENG_UUID" \
         --context "Release coordination through bcs-cli" \
-        --topic "$topic" || return
-    CLI_STORY_GROUP_ID=$(printf '%s' "$BCS_CLI_STDOUT" | grep -oE 'ID: [A-Za-z0-9_-]+' | head -1 | sed 's/ID: //')
-    assert_not_empty "CLI-created group returns an id" "$CLI_STORY_GROUP_ID"
-    [[ -n "$CLI_STORY_GROUP_ID" ]]
+        --topic "$topic"; then
+        CLI_STORY_GROUP_ID=$(printf '%s' "$BCS_CLI_STDOUT" | grep -oE 'ID: [A-Za-z0-9_-]+' | head -1 | sed 's/ID: //')
+        assert_not_empty "CLI-created group returns an id" "$CLI_STORY_GROUP_ID"
+        if [[ -n "$CLI_STORY_GROUP_ID" ]]; then
+            group_fixture_track "$CLI_STORY_GROUP_ID" "$BOT_PM_UUID" || rc=1
+        else
+            rc=1
+        fi
+    else
+        rc=$?
+    fi
+    _bot_finish_mutation
+    return "$rc"
 }
 
 _cli_register_and_onboard_fixture() {
@@ -271,16 +281,26 @@ runtime:
     api_get "/groups/${trial_group_id}"
     require_status "one-shot custom collaboration fixture is removed from service" "404" || return
 
-    _cli_story_run "operator creates the custom collaboration group" PM \
+    local _create_rc=0
+    _bot_mutating=true
+    if _cli_story_run "operator creates the custom collaboration group" PM \
         collaboration create "$yaml_file" --driver "$BOT_PM_UUID" \
         --binding "planner=$BOT_PM_UUID" --binding "reviewer=$BOT_ENG_UUID" \
         --context "Review release readiness through a custom workflow" \
-        --topic "CLI custom release workflow" || {
+        --topic "CLI custom release workflow"; then
+        group_id=$(json_path "$BCS_CLI_STDOUT" "id")
+        assert_not_empty "custom collaboration group returns an id" "$group_id"
+        if [[ -n "$group_id" ]]; then
+            group_fixture_track "$group_id" "$BOT_PM_UUID" || _create_rc=1
+        fi
+    else
+        _create_rc=$?
+    fi
+    _bot_finish_mutation
+    if [[ $_create_rc -ne 0 ]]; then
         rm -f "$yaml_file"
-        return
-    }
-    group_id=$(json_path "$BCS_CLI_STDOUT" "id")
-    assert_not_empty "custom collaboration group returns an id" "$group_id"
+        return "$_create_rc"
+    fi
     assert_contains "custom collaboration group contains its driver" "$BCS_CLI_STDOUT" "$BOT_PM_UUID"
     assert_contains "custom collaboration group contains its reviewer" "$BCS_CLI_STDOUT" "$BOT_ENG_UUID"
     rm -f "$yaml_file"
@@ -300,14 +320,13 @@ runtime:
 #
 # Flow:
 #   Protect an agent -> request and reject friendship -> create and inspect a group
-#   -> add a specialist -> list owned groups -> fuse context -> complete one group
-#   -> terminate another group -> clean up all fixtures.
+#   -> add a specialist -> list owned groups -> fuse context
+#   -> clean up all fixtures.
 #
 # Critical assertions:
 #   - Rejected friendship never appears in the requester's friend list.
 #   - Group identity, driver, and membership survive independent CLI reads.
 #   - Context fusion returns a recommendation payload.
-#   - Group status and termination are observable as completed states.
 story_cli_operator_builds_collaboration_team() {
     info "Story: an operator establishes trust and coordinates a release team through bcs-cli"
 
@@ -370,38 +389,22 @@ for item in items:
         --focus "release risk" || return
     assert_contains "CLI fusion returns a recommendation" "$BCS_CLI_STDOUT" "recommendation"
 
-    _cli_story_run "operator marks the coordinated group completed" PM group-status \
-        --group "$group_id" --status completed --reason "release reviewed" || return
-    _cli_story_run "operator verifies the completed group" PM get-group --id "$group_id" || return
-    assert_json_eq "CLI group status persists completed" "$BCS_CLI_STDOUT" "status" "completed"
-
     api_delete "/groups/${group_id}?bot_id=${BOT_PM_UUID}"
-    require_status "completed CLI group is cleaned up" "200" || return
+    require_status "CLI group is cleaned up" "200" || return
     api_get "/groups/${group_id}"
-    require_status "completed CLI group is removed from service" "404" || return
-
-    _cli_story_create_pm_group "CLI termination drill" || return
-    local terminated_group_id="$CLI_STORY_GROUP_ID"
-    _cli_story_run "operator terminates a CLI-managed group" PM terminate-group --group "$terminated_group_id" || return
-    _cli_story_run "operator reads the terminated group" PM get-group --id "$terminated_group_id" || return
-    assert_json_eq "terminated CLI group is completed" "$BCS_CLI_STDOUT" "status" "completed"
-    api_delete "/groups/${terminated_group_id}?bot_id=${BOT_PM_UUID}"
-    require_status "terminated CLI group is cleaned up" "200" || return
-    api_get "/groups/${terminated_group_id}"
-    require_status "terminated CLI group is removed from service" "404" || return
+    require_status "CLI group is removed from service" "404" || return
 }
 
-# User story: A release operator drives a full session and service lifecycle through bcs-cli.
+# User story: A release operator drives session and service operations through bcs-cli.
 #
 # Flow:
 #   Create and query a session -> patch it -> add and mute a participant -> chat
-#   -> inspect messages -> create an invite -> remove the participant -> complete
-#   the session -> invoke, inspect, and wait on a service session -> clean up.
+#   -> inspect messages -> create an invite -> remove the participant
+#   -> invoke, inspect, and wait on a service session -> clean up.
 #
 # Critical assertions:
 #   - Every session mutation is visible through a later CLI read.
 #   - Chat history contains the submitted message and invite credentials are usable values.
-#   - Completion preserves the exact output payload.
 #   - Service status preserves identity and caller isolation; wait has a precise terminal or timeout result.
 story_cli_operator_runs_sessions_and_services() {
     info "Story: a release operator runs sessions and services through bcs-cli"
@@ -467,11 +470,6 @@ story_cli_operator_runs_sessions_and_services() {
     removed=$(_cli_json_array_has_object "$BCS_CLI_STDOUT" "participants" "bot_uuid" "$BOT_QA_UUID")
     assert_eq "removed participant is absent from CLI session read" "$removed" "0"
 
-    _cli_story_run "operator completes the release session" PM session complete "$session_id" \
-        --output '{"summary":"approved by CLI"}' || return
-    assert_json_eq "CLI session completion returns completed" "$BCS_CLI_STDOUT" "status" "completed"
-    assert_json_eq "CLI session completion keeps its output" "$BCS_CLI_STDOUT" "output.summary" "approved by CLI"
-
     _cli_story_run "release pipeline invokes the group service" PM service invoke \
         --group "$group_id" --input '{"commit":"cli123"}' \
         --meta '{"source":"cli-story"}' --caller-id "cli-release-pipeline" \
@@ -505,7 +503,7 @@ story_cli_operator_runs_sessions_and_services() {
     fi
 
     api_delete "/sessions/${session_id}?bot_id=${BOT_PM_UUID}"
-    require_status "completed CLI chat session is cleaned up" "200" || return
+    require_status "CLI chat session is cleaned up" "200" || return
     api_delete "/sessions/${service_session_id}?bot_id=$(urlencode "bot:${BOT_PM_UUID}")"
     require_status "CLI service session is cleaned up" "200" || return
     api_delete "/groups/${group_id}?bot_id=${BOT_PM_UUID}"

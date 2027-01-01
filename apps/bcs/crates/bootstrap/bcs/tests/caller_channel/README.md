@@ -22,6 +22,13 @@ must not appear in the database. Both local and preproduction environments run:
 local logs remain redacted; temporary preproduction diagnostics must match the
 Provider wire values in console, text and JSON outputs.
 
+The local story binds a Bot through the legacy API and a private group through
+the V1 API. Reusing either account across targets must return HTTP 409 in both
+adapters. The owner sees the original name and ID. An unrelated user cannot
+see the private group in the conflict response. A target-scoped read checks
+that the original binding survives and only the DingTalk group query returns
+the configured callback URL.
+
 The local story also enables a Bot's Caller snapshot and checks admission
 through the live channel callback. An authenticated single-sender Session
 queues protected Caller work without a lease; a shared Session or missing

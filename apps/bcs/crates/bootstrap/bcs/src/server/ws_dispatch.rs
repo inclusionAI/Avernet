@@ -203,3 +203,235 @@ pub(super) fn direct_chat_run_lifecycle_hook(
 
     Arc::new(NoopDirectChatRunLifecycleHook)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bcs_db_api::{DbPlugin, DbStatement};
+    use bcs_db_local::LocalSqliteDbPlugin;
+    use bcs_ws::bot::{BotDispatchOutcome, dispatch_frame};
+    use serde_json::json;
+
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn ws_dispatch_backfill_self_heals_unaffiliated_and_blocks_provider_affiliated_unbackfilled_rows() {
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        let db_path = dir.path().join("ws-dispatch-backfill.sqlite");
+        let key_ref = crate::api_auth_wiring::TEST_GATEWAY_PRINCIPAL_SIGNING_KEY_SECRET;
+        // SAFETY: serialized via #[serial_test::serial] against other env-mutating tests in bcs.
+        unsafe {
+            std::env::set_var(
+                "BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY",
+                crate::api_auth_wiring::TEST_GATEWAY_PRINCIPAL_SIGNING_KEY,
+            );
+        }
+
+        let mut config = BcsConfig::default();
+        config.bots_base_dir = dir.path().join("bots");
+        config.database.sqlite.path = db_path.display().to_string();
+        config.secret.provider = "env".to_string();
+        config.api.auth = Some(crate::api_auth_wiring::test_gateway_api_auth());
+        config.gateway_principal.signing_key_secret = Some(key_ref.to_string());
+        config.group_session_ws.signing_key_secret = key_ref.to_string();
+        config.session_files.backend.insert(
+            "data_dir".to_string(),
+            toml::Value::String(dir.path().join("files").display().to_string()),
+        );
+
+        let server = BcsServer::new_with_storage(config)
+            .await
+            .expect("boot sqlite BcsServer");
+
+        unsafe {
+            std::env::remove_var("BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY");
+        }
+
+        let db = LocalSqliteDbPlugin::new_file(&db_path).expect("open shared sqlite");
+        let env = crate::env::resolve_env();
+
+        // 1. Seed unaffiliated unbackfilled Bot (agent_code column NULL, legacy JSON populated).
+        let plain_token = uuid::Uuid::new_v4().to_string();
+        db.execute(DbStatement::with_params(
+            "INSERT INTO bcs_bots (bot_uuid, env, name, bot_info, session_token, visibility, status, actor_kind, is_deleted, agent_code) \
+             VALUES (?, ?, ?, ?, ?, 'protected', 'online', 'bot', 0, NULL)",
+            vec![
+                "ws-plain-legacy".into(),
+                env.clone().into(),
+                "WS Plain Legacy".into(),
+                r#"{"agent_code":"agent-ws-plain","summary":"legacy plain"}"#.into(),
+                plain_token.as_str().into(),
+            ],
+        ))
+        .await
+        .expect("seed unaffiliated legacy bot");
+
+        // 2. Seed Provider-affiliated unbackfilled Bot (agent_code column NULL, legacy JSON populated).
+        let provider_token = uuid::Uuid::new_v4().to_string();
+        db.execute(DbStatement::with_params(
+            "INSERT INTO bcs_providers (provider_id, env, name, config, disabled, created_by, owners) \
+             VALUES ('provider-ws-heal', ?, 'Provider WS', '{\"downlink\":{\"auth_mode\":\"agentpass\"}}', 0, 'owner', '[]')",
+            vec![env.clone().into()],
+        ))
+        .await
+        .expect("seed provider");
+        db.execute(DbStatement::with_params(
+            "INSERT INTO bcs_bots (bot_uuid, env, name, bot_info, session_token, visibility, status, actor_kind, is_deleted, agent_code, provider_id, provider_bot_ref, connection_mode) \
+             VALUES (?, ?, ?, ?, ?, 'protected', 'online', 'bot', 0, NULL, 'provider-ws-heal', 'ref-ws-provider', 'plugin')",
+            vec![
+                "ws-provider-legacy".into(),
+                env.into(),
+                "WS Provider Legacy".into(),
+                r#"{"agent_code":"agent-ws-provider","summary":"legacy provider"}"#.into(),
+                provider_token.as_str().into(),
+            ],
+        ))
+        .await
+        .expect("seed provider legacy bot");
+
+        let ws_state = bot_ws_dispatch_state(&server.state);
+        let backfill = ws_state
+            .agent_credential_backfill
+            .as_ref()
+            .expect("agent_credential_backfill must be wired");
+
+        // Both unbackfilled bots are invisible to column-authoritative lookup before reconnect.
+        assert!(server.state.services.registry.find_agent_registration("agent-ws-plain").await.unwrap().is_none());
+        assert!(server.state.services.registry.find_agent_registration("agent-ws-provider").await.unwrap().is_none());
+
+        // Dispatch real bot.connect frame for unaffiliated bot.
+        let (tx_plain, _rx_plain) = tokio::sync::mpsc::channel(16);
+        let mut registered_plain = None;
+        let connect_plain = json!({
+            "type": "req",
+            "id": "ws_connect_plain",
+            "method": "bot.connect",
+            "params": { "token": plain_token }
+        })
+        .to_string();
+        let outcome = dispatch_frame(&ws_state, &connect_plain, &tx_plain, &mut registered_plain)
+            .await
+            .expect("plain bot.connect dispatch");
+        assert!(matches!(
+            outcome,
+            BotDispatchOutcome::BotConnect { registered: true, ref bot_uuid, .. }
+                if bot_uuid.as_deref() == Some("ws-plain-legacy")
+        ));
+
+        // Guard: missing agent_token or missing agent_code_header skips backfill without wiping legacy JSON.
+        backfill.backfill("ws-plain-legacy", None, Some("agent-ws-plain".into())).await;
+        backfill.backfill("ws-plain-legacy", Some("Bearer ws-tok".into()), None).await;
+        let before_heal = db
+            .query(DbStatement::new(
+                "SELECT agent_code, bot_info FROM bcs_bots WHERE bot_uuid = 'ws-plain-legacy'",
+            ))
+            .await
+            .unwrap();
+        assert_eq!(before_heal[0].get_string("agent_code").unwrap(), None);
+        let before_json: serde_json::Value =
+            serde_json::from_str(&before_heal[0].get_string("bot_info").unwrap().unwrap()).unwrap();
+        assert_eq!(before_json["agent_code"], "agent-ws-plain");
+
+        // Full WS reconnect credential backfill with both non-empty agent_token and agent_code_header heals column.
+        backfill
+            .backfill(
+                "ws-plain-legacy",
+                Some("Bearer ws-agent-token-plain".into()),
+                Some("agent-ws-plain".into()),
+            )
+            .await;
+
+        let healed = db
+            .query(DbStatement::new(
+                "SELECT agent_code, bot_info FROM bcs_bots WHERE bot_uuid = 'ws-plain-legacy'",
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            healed[0].get_string("agent_code").unwrap().as_deref(),
+            Some("agent-ws-plain"),
+        );
+        let healed_json_str = healed[0].get_string("bot_info").unwrap().unwrap();
+        assert!(
+            !healed_json_str.contains("ws-agent-token-plain"),
+            "agent_token must stay memory-only and never persist into bot_info",
+        );
+        let healed_json: serde_json::Value = serde_json::from_str(&healed_json_str).unwrap();
+        assert_eq!(healed_json["agent_code"], "agent-ws-plain");
+
+        let found = server
+            .state
+            .services
+            .registry
+            .find_agent_registration("agent-ws-plain")
+            .await
+            .unwrap()
+            .expect("WS dispatch backfill must heal unaffiliated bot lookup");
+        assert_eq!(found.bot_id, "ws-plain-legacy");
+        let creds = server
+            .state
+            .services
+            .registry
+            .get_agent_credentials("ws-plain-legacy")
+            .await
+            .expect("in-memory credentials");
+        assert_eq!(creds.agent_code.as_deref(), Some("agent-ws-plain"));
+        assert_eq!(creds.agent_token.as_deref(), Some("Bearer ws-agent-token-plain"));
+
+        // Dispatch real bot.connect frame for Provider-affiliated unbackfilled bot.
+        let (tx_prov, _rx_prov) = tokio::sync::mpsc::channel(16);
+        let mut registered_prov = None;
+        let connect_prov = json!({
+            "type": "req",
+            "id": "ws_connect_provider",
+            "method": "bot.connect",
+            "params": { "token": provider_token }
+        })
+        .to_string();
+        let outcome = dispatch_frame(&ws_state, &connect_prov, &tx_prov, &mut registered_prov)
+            .await
+            .expect("provider bot.connect dispatch");
+        assert!(matches!(
+            outcome,
+            BotDispatchOutcome::BotConnect { registered: true, ref bot_uuid, .. }
+                if bot_uuid.as_deref() == Some("ws-provider-legacy")
+        ));
+
+        // WS dispatch backfill for Provider-affiliated unbackfilled row MUST be rejected
+        // by BotCore::protect_provider_identity; column remains NULL and legacy JSON stays intact.
+        backfill
+            .backfill(
+                "ws-provider-legacy",
+                Some("Bearer ws-agent-token-provider".into()),
+                Some("agent-ws-provider".into()),
+            )
+            .await;
+
+        let prov_rows = db
+            .query(DbStatement::new(
+                "SELECT agent_code, bot_info FROM bcs_bots WHERE bot_uuid = 'ws-provider-legacy'",
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            prov_rows[0].get_string("agent_code").unwrap(),
+            None,
+            "Provider-affiliated unbackfilled row must NOT self-heal via WS backfill",
+        );
+        let prov_json: serde_json::Value =
+            serde_json::from_str(&prov_rows[0].get_string("bot_info").unwrap().unwrap()).unwrap();
+        assert_eq!(
+            prov_json["agent_code"], "agent-ws-provider",
+            "legacy bot_info.$.agent_code must remain intact for Step 2 SQL backfill",
+        );
+        assert!(
+            server
+                .state
+                .services
+                .registry
+                .find_agent_registration("agent-ws-provider")
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+}

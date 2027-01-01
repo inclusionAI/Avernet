@@ -124,6 +124,31 @@ Teclaw 的 `delete_file` 与 `delete_tree` 共用 `/api/v1/file/remove`。每轮
 
 两条内部连接路由（`GET /api/v1/devices/{binding_id}/connection` 和 `GET /api/v1/devices/bots/{bot_id}/connection`）在 `DeviceNotFoundError` 时返回 HTTP 404，body 仍为 `ApiResponse(success=false, error_code=40403, data=null)`；`InvalidDeviceStatusError`→40301、`ValueError`→40001、`NO_ACTIVE_DEVICES`→40303、其他 `DeviceServiceError`→50000，原有映射不变。
 
+## 适配器 transport 边界的离线翻译
+
+`DeviceAdapterTransport`（`plugin_api/device_adapter_transport.py`）是拨号到
+engine adapter 的 HTTP 边界，按 profile 装配对应实现。`invoke` /
+`invoke_multipart` 的契约是 provider-neutral 的：owning transport 负责把**确定性**
+的"device/runtime 已不可用"判定翻译成 `DeviceOfflineError`，而不是把链路 5xx 当
+`DeviceAdapterHTTPStatusError` 一路上抛落 ERROR。本仓的 community transport
+（`CommunityDeviceAdapterTransport`）保持 runtime-agnostic，不内嵌任何部署的
+网关专属错误码；corp / local-k8s / singlebox 等 transport 不在本仓，企业发行版
+各自在 transport 边界落地同款 `DeviceOfflineError` 翻译即可。
+
+下游 caller 对 `DeviceOfflineError`（`RuntimeError`，非 `DeviceAdapterHTTPStatusError`）
+统一降级而非 ERROR：cron 读路径（`cron_runtime_targets` 的
+`classify_cron_fetch_exception` / `_fetch_runtime_target_crons`）与多实例写路径
+（`_forward_multi_instance_request`）降级 `device_unavailable` + WARNING；engine
+运行时 relay（`core/engine_runtime/relay.py`）降级为 `EngineDeviceNotReadyError`，
+与 resolve 阶段 `ConnInfoBuildError` 同口径；notify probe、skills mapping apply、
+expert-chat session 创建按各自已有"暂不可用 / 可重试"语义降级。`device_unavailable`
+已是 OpenAPI routines 与 `/api/cron` 允许的 `failed_target` reason，不引入新契约值，
+两个接口面与前端标签保持一致。
+
+注意覆盖边界：`invoke` / `invoke_multipart` 经各 transport 翻译；`stream` 是原始
+流式透传（不 `raise_for_status`、不读 body），**不**在此翻译——非 2xx 以
+`DeviceAdapterStreamResponse.status_code` 透出给 caller 自行解读。
+
 ## 2 个 Dispatcher
 
 | Dispatcher                  | 入口                              | 出口                       |

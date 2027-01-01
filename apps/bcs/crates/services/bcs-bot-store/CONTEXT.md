@@ -16,10 +16,38 @@ Provider affiliation is authoritative, with legacy binding metadata used only
 when both affiliation columns are null. Name/summary and unaffiliated Provider
 fields may be null. No writes, tokens, cache population or schema changes occur.
 SQLite conformance verifies isolation, errors and bounded query/row counts.
-The dedicated agent_code takes precedence; historical JSON agent_code is used
-only when that column is null. Both sources participate in conflict detection.
-The legacy branch can examine unbackfilled rows; LIMIT bounds rows returned,
-not total database work. No automatic backfill or migration is introduced.
+The dedicated `bcs_bots.agent_code` column is the sole authoritative identity
+source for SQL identity lookup and registry reload paths
+(`find_agent_registration`, `query_agent_bots`, `lookup_bot_token`, and
+`decode_registry_row` — which also backs `load_from_db` and cache-miss
+`get_agent_credentials`; `control_plane_record_from_row` in `control_plane.rs`
+retains its legacy `bot_info.agent_code` display fallback). The legacy
+`bot_info.agent_code` SQL OR fallback and `COALESCE(is_deleted/actor_kind)`
+wrappers have been removed so MySQL/OceanBase lookups use `idx_agent_code`
+directly. A row with `agent_code IS NULL` is invisible to `agent_code` lookups
+even if `bot_info.agent_code` is populated (mixed column + JSON-only rows
+resolve the column-populated row rather than conflicting). When `save_to_db` performs an UPDATE with `caps.agent_code == None` (both with
+and without `session_token`), it omits both the dedicated `agent_code` column
+and `$.agent_code` from `JSON_SET`. `ensure_bot` omits the cached identity
+so an owner update cannot replay a stale binding over another node's
+change. The store leaves both persisted values untouched, including legacy
+JSON awaiting backfill. First Card attachment with no declared identity
+omits the column assignment, preserving any pre-existing Gateway identity.
+Whole-document INSERTs
+omit the `"agent_code"` JSON key on `None` via `skip_serializing_if`. SQLite
+uses `idx_bots_agent_code` and `json_extract`, while MySQL/OceanBase uses
+`idx_agent_code` and `JSON_UNQUOTE(JSON_EXTRACT(...))`; native MySQL CI
+verifies `EXPLAIN` on SQL captured directly from `PersistentBotRepo` and checks
+conditional `JSON_SET` object/sibling preservation (OceanBase is not directly
+exercised in CI). Returning `None` from `decode_registry_row` when the
+column is NULL allows WS reconnect backfill
+(`ws_dispatch::AgentCredentialBackfill`) to self-heal unaffiliated
+(non-Provider) rows when reconnecting with both non-empty `agent_token` and
+`agent_code_header`; Provider-affiliated unbackfilled rows are rejected by
+`BotCore::protect_provider_identity` (`Provider Bot parent identity is immutable`)
+and must be backfilled via SQL. Pre-deployment backfill verification (MySQL and
+SQLite), monitoring and revert steps are documented in
+`apps/bcs/docs/agent-code-column-lookup-rollout.md`.
 
 `registered_bot_ids` projects only IDs of nondeleted Bots in the current environment.
 Session creation uses this read instead of cached Bot metadata: an offline registration
@@ -107,7 +135,10 @@ See docs/provider-bot-storage-migration.md for rollout limitations.
 `query_agent_bots` and `lookup_bot_token` return authoritative identity records
 with joined Provider/binding state. Exact Actor/token reads return at most one
 row; implicit ordinary selection returns at most two candidates; discovery reads
-at most 101 rows. SQL predicates isolate environment and deleted actors. Memory
+at most 101 rows. SQL predicates filter `b.agent_code = ?`, `b.is_deleted = 0`
+and `b.actor_kind = 'bot'` directly (using `idx_agent_code` on MySQL/OceanBase
+without legacy JSON fallback or `COALESCE` wrappers) and isolate environment and
+deleted actors. Memory
 storage persists a credential-free affiliation marker and fails closed when
 Provider metadata is missing after restart. Existing columns and uniqueness
 constraints are reused; no migration or additional credential cache is added.
@@ -193,10 +224,11 @@ the same reason: profile fields publish wholesale after the durable write
 like the legacy save path, while the live entry's current
 `agent_code`/`agent_token` are preserved (Memory: the record file keeps
 them with live-entry precedence, file fallback). Card writes
-(registration/replacement, unchanged-card sync, provider admission) go through
+(registration/replacement, unchanged-card sync, provider admission) and registry
+capability saves go through
 `card_bot_info_json_set`, which normalizes `bot_info` to a JSON object before
-`JSON_SET`, so partial Card writes preserve sibling keys across dialects; the
-registry/profile/control-plane paths still use the legacy `bot_info_json_set`,
+`JSON_SET`, so both preserve sibling keys across dialects. The
+profile/control-plane paths still use the legacy `bot_info_json_set`,
 whose SQL does not guarantee that. `AvatarChange::Keep` never
 appears in the SET clause, and token/owner/audit fields are never part of
 the statement. The committed profile write refreshes the process-local

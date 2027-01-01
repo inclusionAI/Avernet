@@ -9,6 +9,7 @@ import {
   type DingTalkConfigPayload,
   type DingTalkSendMode,
 } from '@/services/backendApi/collaboration/channelBindingController';
+import { bcnBindingErrorMessage } from '@/services/dingTalkBindingError';
 import type { DomainError, DomainResult } from './identityService';
 
 /** 群钉钉机器人配置（领域/表单 camelCase，组件层消费；DTO snake_case 仅停留在 controller 层）。 */
@@ -31,6 +32,7 @@ export interface GroupDingTalkConfig {
 /** 加载到的绑定视图：含 id 与启停状态，用于回填/启停/改配置/删除。appSecret 恒空（后端不回显）。 */
 export interface DingTalkBindingView {
   bindingId: string;
+  callbackUrl?: string;
   status: 'active' | 'disabled';
   config: GroupDingTalkConfig;
 }
@@ -151,7 +153,12 @@ export const channelBindingService = {
         target_id: groupId,
         channel_type: 'dingtalk',
       });
-      return { ok: true, data: resolveGroupDingTalkBinding(resp.data?.items, groupId) };
+      const binding = resolveGroupDingTalkBinding(resp.data?.items, groupId);
+      const callbackUrl = safeString(resp.data?.callback_url).trim();
+      if (binding && binding !== DINGTALK_BINDING_CONFLICT && callbackUrl) {
+        binding.callbackUrl = callbackUrl;
+      }
+      return { ok: true, data: binding };
     } catch {
       return {
         ok: false,
@@ -174,10 +181,11 @@ export const channelBindingService = {
         };
       }
       return { ok: true, data: mapBindingToView(dto) };
-    } catch {
+    } catch (cause) {
+      const message = bcnBindingErrorMessage(cause);
       return {
         ok: false,
-        error: toDomainError('DINGTALK_CREATE_FAILED', '创建钉钉绑定失败，请稍后重试。'),
+        error: { ...toDomainError('DINGTALK_CREATE_FAILED', message), alreadyHandled: !message },
       };
     }
   },

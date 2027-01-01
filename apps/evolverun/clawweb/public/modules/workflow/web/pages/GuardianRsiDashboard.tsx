@@ -47,11 +47,10 @@ type GuardianRsiDashboardProps = {
 export default function GuardianRsiDashboard(props: GuardianRsiDashboardProps = {}) {
   const [searchParams] = useSearchParams()
   const requestedWorkflowId = props.workflowId ?? searchParams.get('workflowId') ?? undefined
-  const globalMode = props.globalMode ?? (!requestedWorkflowId && searchParams.get('scope') === 'all')
-  // Global mode is an explicit data-scope decision. Never let a stale URL or
-  // workspace selection leak into the query key, title, or detail endpoint.
+  const globalMode = props.globalMode ?? (searchParams.get('scope') === 'all')
+  // Global scope is authoritative: ignore a stale workflowId left by the workspace shell.
   const workflowId = globalMode ? undefined : requestedWorkflowId
-  const scopeKey = workflowId ? `workflow:${workflowId}` : globalMode ? 'global' : 'none'
+  const scopeKey = globalMode ? 'global' : workflowId ? `workflow:${workflowId}` : 'none'
   const [loadedStats, setLoadedStats] = useState<RepairEpisodeStats | null>(null)
   const [dataScopeKey, setDataScopeKey] = useState<string | null>(null)
   const [episodes, setEpisodes] = useState<RepairEpisode[]>([])

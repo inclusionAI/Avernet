@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import json
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
 from agentclaw.community.core.devices.services.device_context import DeviceContext
+from agentclaw.community.core.devices.services.device_context import DeviceOfflineError
+from agentclaw.community.core.skills_pool import runtime as skills_pool_runtime
 from agentclaw.community.core.skills_pool.models import (
     MappingProjectionStatus,
     MappingResultReason,
@@ -232,6 +236,104 @@ class ApplyTransport(FakeTransport):
         raise AssertionError(path)
 
 
+class _TransientAdapterTransport(FakeTransport):
+    """Raises a transient adapter HTTP status on the first N publish/verify calls.
+
+    The containerized engine adapter intermittently answers 5xx for a
+    sub-second window (e.g. a concurrent user skill edit races the symlink
+    write). This transport reproduces that signature: it fails the first
+    ``failures`` calls for the chosen layout path with
+    ``DeviceAdapterHTTPStatusError`` and otherwise returns the success
+    envelope the runtime ordinarily parses.
+    """
+
+    PUBLISH_PATH = "/api/skills/layout/mappings/publish"
+    VERIFY_PATH = "/api/skills/layout/mappings/verify"
+
+    def __init__(self, *, fail_path: str, status_code: int, failures: int) -> None:
+        super().__init__()
+        self.fail_path = fail_path
+        self.status_code = status_code
+        self.remaining_failures = failures
+
+    async def invoke(self, conn_info, method, path, *, body, timeout):
+        self.calls.append(
+            {
+                "conn_info": conn_info,
+                "method": method,
+                "path": path,
+                "body": body,
+                "timeout": timeout,
+            }
+        )
+        if path == self.fail_path and self.remaining_failures > 0:
+            self.remaining_failures -= 1
+            raise DeviceAdapterHTTPStatusError(self.status_code, "transient")
+        if path.endswith("/publish"):
+            return {"success": True, "data": {"published": True}}
+        return {"success": True, "data": {"valid": True}}
+
+
+class _AlwaysThrowTransport(FakeTransport):
+    def __init__(self, error: Exception) -> None:
+        super().__init__()
+        self.error = error
+
+    async def invoke(self, conn_info, method, path, *, body, timeout):
+        self.calls.append(
+            {
+                "conn_info": conn_info,
+                "method": method,
+                "path": path,
+                "body": body,
+                "timeout": timeout,
+            }
+        )
+        raise self.error
+
+
+async def _noop_async_sleep(_seconds: float) -> None:
+    """No-op stand-in for ``asyncio.sleep`` so retry-backoff tests stay fast.
+
+    The retry backoff is exercised for behavior, not for its wall-clock value;
+    patching ``asyncio.sleep`` with this coroutine keeps the tests free of
+    real sleeps while ``time.perf_counter`` still advances the budget.
+    """
+    return None
+
+
+class _BudgetExhaustingTransport(FakeTransport):
+    """Simulates a stalled adapter 5xx that surfaces after the budget elapses.
+
+    Records the call, sleeps just past the shared wall-clock budget, then
+    raises a transient 5xx — reproducing a 502/503 the proxy takes the full
+    budget to surface instead of a sub-second transient blip.
+    """
+
+    def __init__(self, *, fail_path: str, status_code: int, delay_s: float) -> None:
+        super().__init__()
+        self.fail_path = fail_path
+        self.status_code = status_code
+        self.delay_s = delay_s
+
+    async def invoke(self, conn_info, method, path, *, body, timeout):
+        self.calls.append(
+            {
+                "conn_info": conn_info,
+                "method": method,
+                "path": path,
+                "body": body,
+                "timeout": timeout,
+            }
+        )
+        if path == self.fail_path:
+            await asyncio.sleep(self.delay_s)
+            raise DeviceAdapterHTTPStatusError(self.status_code, "stall")
+        if path.endswith("/publish"):
+            return {"success": True, "data": {"published": True}}
+        return {"success": True, "data": {"valid": True}}
+
+
 @pytest.mark.asyncio
 async def test_daily_apply_uses_one_transport_call_and_parses_logical_item() -> None:
     transport = ApplyTransport()
@@ -382,6 +484,40 @@ async def test_http_failure_never_switches_write_protocol(status_code: int) -> N
     assert [call["path"] for call in transport.calls] == [
         "/api/skills/mappings/apply"
     ]
+
+
+@pytest.mark.asyncio
+async def test_device_offline_apply_degrades_to_unavailable_without_error_log(
+    monkeypatch,
+) -> None:
+    """A DeviceOfflineError from the transport boundary is a deterministic
+    "device no longer exists" state (a RuntimeError, so the
+    DeviceAdapterHTTPStatusError clause above misses it). It must degrade to
+    the explicit ``runtime_mapping_apply_device_unavailable`` unavailable
+    result at WARNING, instead of falling into the generic ``except Exception``
+    that does ``logger.exception`` + the unknown-outcome reason."""
+    from agentclaw.community.core.skills_pool import runtime as runtime_module
+
+    log = MagicMock()
+    monkeypatch.setattr(runtime_module, "logger", log)
+
+    transport = ApplyTransport(DeviceOfflineError("device no longer available"))
+    runtime = OpenClawSkillsPoolRuntime(
+        resolver=FakeResolver(),
+        adapter_transport=transport,
+        probe_service=FakeProbe(),
+    )
+
+    result = await runtime.apply_mappings(
+        context=_context(),
+        engine="openclaw",
+        mappings=[],
+    )
+
+    assert result.status is MappingProjectionStatus.PENDING
+    assert result.evidence["reason"] == "runtime_mapping_apply_device_unavailable"
+    log.warning.assert_called_once()
+    log.exception.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -783,3 +919,343 @@ async def test_pool_runtime_fails_closed_for_unknown_cleanup_status() -> None:
         "reason": "invalid_runtime_response",
         "raw_status": "FUTURE_STATUS",
     }
+
+
+_MAPPING_OPERATION_PATH = {
+    "publish_mappings": "/api/skills/layout/mappings/publish",
+    "verify_mappings": "/api/skills/layout/mappings/verify",
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operation", list(_MAPPING_OPERATION_PATH), ids=["publish", "verify"]
+)
+@pytest.mark.parametrize("status_code", [500, 502, 503])
+async def test_mapping_invoke_retries_one_transient_adapter_5xx(
+    operation: str, status_code: int, caplog, monkeypatch
+) -> None:
+    """One sub-second transient 5xx is absorbed within the same convergence pass.
+
+    The engine adapter self-heals inside a second (publish fails, then the
+    immediate verify against the same adapter succeeds); without an in-call
+    retry the convergence attempt fails noisily and recovery is deferred to a
+    later tick. A single bounded retry collapses that into a success.
+    """
+    monkeypatch.setattr(asyncio, "sleep", _noop_async_sleep)
+    transport = _TransientAdapterTransport(
+        fail_path=_MAPPING_OPERATION_PATH[operation],
+        status_code=status_code,
+        failures=1,
+    )
+    runtime = OpenClawSkillsPoolRuntime(
+        resolver=FakeResolver(),
+        adapter_transport=transport,
+        probe_service=FakeProbe(),
+    )
+    caplog.set_level(logging.WARNING)
+
+    result = await getattr(runtime, operation)(
+        bot_id="bot-1", user_id="owner-1", mappings=[]
+    )
+
+    assert bool(result) is True
+    invoked = [c for c in transport.calls if c["path"] == _MAPPING_OPERATION_PATH[operation]]
+    assert len(invoked) == 2
+    assert any(
+        "transient adapter" in record.getMessage()
+        and str(status_code) in record.getMessage()
+        for record in caplog.records
+    )
+    assert not any(
+        "HTTP failure" in record.getMessage()
+        and record.levelno >= logging.ERROR
+        for record in caplog.records
+    )
+
+
+@pytest.mark.asyncio
+async def test_publish_persistent_5xx_surfaces_after_one_retry(
+    caplog, monkeypatch
+) -> None:
+    """A 5xx that does not self-heal still surfaces as the existing failure.
+
+    The retry is bounded to a single attempt; a persistent failure keeps the
+    ERROR-level mapping-publish failure log and the PENDING (retryable)
+    result so convergence surfaces the genuinely-broken adapter instead of
+    looping silently.
+    """
+    monkeypatch.setattr(asyncio, "sleep", _noop_async_sleep)
+    transport = _TransientAdapterTransport(
+        fail_path="/api/skills/layout/mappings/publish",
+        status_code=500,
+        failures=5,
+    )
+    runtime = OpenClawSkillsPoolRuntime(
+        resolver=FakeResolver(),
+        adapter_transport=transport,
+        probe_service=FakeProbe(),
+    )
+    caplog.set_level(logging.DEBUG)
+
+    result = await runtime.publish_mappings(
+        bot_id="bot-1", user_id="owner-1", mappings=[]
+    )
+
+    assert result.published is False
+    assert result.status is MappingProjectionStatus.PENDING
+    invoked = [
+        c for c in transport.calls if c["path"] == "/api/skills/layout/mappings/publish"
+    ]
+    assert len(invoked) == 2
+    assert any(
+        "mapping publish HTTP failure" in record.getMessage()
+        and "status=500" in record.getMessage()
+        and record.levelno == logging.ERROR
+        for record in caplog.records
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operation", list(_MAPPING_OPERATION_PATH), ids=["publish", "verify"]
+)
+@pytest.mark.parametrize("status_code", [500, 502, 503])
+async def test_mapping_persistent_5xx_surfaces_after_one_retry(
+    operation: str, status_code: int, caplog, monkeypatch
+) -> None:
+    """A persistent 5xx on publish or verify surfaces after a single retry.
+
+    Mirrors the publish-persistent assertion for the verify path: the retry is
+    bounded to one extra attempt, and a non-self-healing failure keeps the
+    error-level mapping failure log plus the PENDING (retryable) result so the
+    genuinely-broken adapter is surfaced rather than looping silently.
+    """
+    monkeypatch.setattr(asyncio, "sleep", _noop_async_sleep)
+    transport = _TransientAdapterTransport(
+        fail_path=_MAPPING_OPERATION_PATH[operation],
+        status_code=status_code,
+        failures=5,
+    )
+    runtime = OpenClawSkillsPoolRuntime(
+        resolver=FakeResolver(),
+        adapter_transport=transport,
+        probe_service=FakeProbe(),
+    )
+    caplog.set_level(logging.DEBUG)
+
+    result = await getattr(runtime, operation)(
+        bot_id="bot-1", user_id="owner-1", mappings=[]
+    )
+
+    assert not bool(result)
+    assert result.status is MappingProjectionStatus.PENDING
+    invoked = [c for c in transport.calls if c["path"] == _MAPPING_OPERATION_PATH[operation]]
+    assert len(invoked) == 2
+    label = "mapping publish" if operation == "publish_mappings" else "mapping verify"
+    assert any(
+        f"{label} HTTP failure" in record.getMessage()
+        and f"status={status_code}" in record.getMessage()
+        and record.levelno == logging.ERROR
+        for record in caplog.records
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operation", list(_MAPPING_OPERATION_PATH), ids=["publish", "verify"]
+)
+@pytest.mark.parametrize("status_code", [409, 422])
+async def test_mapping_invoke_does_not_retry_non_transient_client_status(
+    operation: str, status_code: int
+) -> None:
+    """Validation/client errors are permanent contract rejections, not retries.
+
+    A 4xx is a definite adapter decision (not an unknown-timeout 504 and not
+    a transient 5xx); retrying would only echo the rejection. One call is
+    issued and the existing classification still wins.
+    """
+    transport = _TransientAdapterTransport(
+        fail_path=_MAPPING_OPERATION_PATH[operation],
+        status_code=status_code,
+        failures=1,
+    )
+    runtime = OpenClawSkillsPoolRuntime(
+        resolver=FakeResolver(),
+        adapter_transport=transport,
+        probe_service=FakeProbe(),
+    )
+
+    await getattr(runtime, operation)(bot_id="bot-1", user_id="owner-1", mappings=[])
+
+    invoked = [c for c in transport.calls if c["path"] == _MAPPING_OPERATION_PATH[operation]]
+    assert len(invoked) == 1
+
+
+@pytest.mark.asyncio
+async def test_publish_does_not_retry_timeout_with_unknown_commit() -> None:
+    """A 504/timeout has an unknown commit outcome and is never retried in-call.
+
+    The convergence loop re-runs the full snapshot on the next tick once the
+    outcome is known; an in-call retry on an unknown-commit timeout could
+    re-publish a snapshot that already committed.
+    """
+    transport = _AlwaysThrowTransport(DeviceAdapterTimeoutError("Adapter timed out"))
+    runtime = OpenClawSkillsPoolRuntime(
+        resolver=FakeResolver(),
+        adapter_transport=transport,
+        probe_service=FakeProbe(),
+    )
+
+    result = await runtime.publish_mappings(
+        bot_id="bot-1", user_id="owner-1", mappings=[]
+    )
+
+    assert result.published is False
+    assert result.status is MappingProjectionStatus.PENDING
+    assert [c["path"] for c in transport.calls] == [
+        "/api/skills/layout/mappings/publish"
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operation", list(_MAPPING_OPERATION_PATH), ids=["publish", "verify"]
+)
+@pytest.mark.parametrize("status_code", [500, 502, 503])
+async def test_mapping_invoke_skips_retry_when_shared_budget_exhausted(
+    operation: str, status_code: int, monkeypatch
+) -> None:
+    """A first attempt that exhausts the shared wall-clock budget is not retried.
+
+    A stalled adapter that surfaces a transient 5xx only after the budget
+    elapses (e.g. a proxy that holds the connection for the full timeout
+    before returning 502/503) leaves no room for a second attempt. The retry
+    is skipped — also confirming the failure was not a sub-second transient
+    blip — and recovery defers to the next convergence tick instead of
+    pushing the synchronous publish/verify mutation past the gateway timeout.
+    """
+    budget_s = 0.02
+    delay_s = 0.06
+    monkeypatch.setattr(skills_pool_runtime, "_MAPPING_INVOKE_TIMEOUT_S", budget_s)
+    transport = _BudgetExhaustingTransport(
+        fail_path=_MAPPING_OPERATION_PATH[operation],
+        status_code=status_code,
+        delay_s=delay_s,
+    )
+    runtime = OpenClawSkillsPoolRuntime(
+        resolver=FakeResolver(),
+        adapter_transport=transport,
+        probe_service=FakeProbe(),
+    )
+
+    result = await getattr(runtime, operation)(
+        bot_id="bot-1", user_id="owner-1", mappings=[]
+    )
+
+    assert not bool(result)
+    assert result.status is MappingProjectionStatus.PENDING
+    invoked = [c for c in transport.calls if c["path"] == _MAPPING_OPERATION_PATH[operation]]
+    assert len(invoked) == 1
+    # Only a sub-second budget slice was handed to the (stalled) attempt.
+    assert invoked[0]["timeout"] <= budget_s
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operation", list(_MAPPING_OPERATION_PATH), ids=["publish", "verify"]
+)
+@pytest.mark.parametrize(
+    "failure",
+    [
+        DeviceAdapterHTTPStatusError(501, '{"detail":"unsupported"}'),
+        DeviceAdapterEndpointNotFoundError(
+            '{"detail":"Not Found"}', standard_route_missing=True
+        ),
+        DeviceAdapterTimeoutError("Adapter timed out"),
+    ],
+    ids=["501-unsupported", "404-route-missing", "timeout-unknown-commit"],
+)
+async def test_mapping_invoke_single_shot_for_non_transient_or_unknown_commit(
+    operation: str, failure: Exception
+) -> None:
+    """Non-transient and unknown-commit failures are never retried in-call.
+
+    501 (capability unsupported), a route-missing 404
+    (``DeviceAdapterEndpointNotFoundError``) and a 504/timeout (unknown commit
+    outcome) all bypass the transient-retry hatch — exactly one transport call
+    is issued so callers' existing classification still wins and a snapshot
+    whose commit state is genuinely unknown is never re-issued blindly.
+    """
+    transport = _AlwaysThrowTransport(failure)
+    runtime = OpenClawSkillsPoolRuntime(
+        resolver=FakeResolver(),
+        adapter_transport=transport,
+        probe_service=FakeProbe(),
+    )
+
+    await getattr(runtime, operation)(bot_id="bot-1", user_id="owner-1", mappings=[])
+
+    assert [c["path"] for c in transport.calls] == [_MAPPING_OPERATION_PATH[operation]]
+
+
+@pytest.mark.asyncio
+async def test_mapping_invoke_remaining_budget_passed_to_second_attempt(
+    monkeypatch,
+) -> None:
+    """The second attempt receives the budget remaining after the first, not a
+    fresh per-attempt timeout.
+
+    The retry loop shares a single wall-clock budget across both attempts; the
+    second call must be handed the leftover slice so a slow first attempt
+    can never extend the worst case past the shared budget.
+    """
+    budget_s = 1.0
+    delay_s = 0.1
+    monkeypatch.setattr(skills_pool_runtime, "_MAPPING_INVOKE_TIMEOUT_S", budget_s)
+    monkeypatch.setattr(asyncio, "sleep", _noop_async_sleep)
+
+    class _DelayFirstThenSuccess(FakeTransport):
+        def __init__(self) -> None:
+            super().__init__()
+            self._first_failed = False
+
+        async def invoke(self, conn_info, method, path, *, body, timeout):
+            self.calls.append(
+                {
+                    "conn_info": conn_info,
+                    "method": method,
+                    "path": path,
+                    "body": body,
+                    "timeout": timeout,
+                }
+            )
+            if (
+                path == "/api/skills/layout/mappings/publish"
+                and not self._first_failed
+            ):
+                self._first_failed = True
+                await asyncio.sleep(delay_s)
+                raise DeviceAdapterHTTPStatusError(502, "transient")
+            if path.endswith("/publish"):
+                return {"success": True, "data": {"published": True}}
+            return {"success": True, "data": {"valid": True}}
+
+    transport = _DelayFirstThenSuccess()
+    runtime = OpenClawSkillsPoolRuntime(
+        resolver=FakeResolver(),
+        adapter_transport=transport,
+        probe_service=FakeProbe(),
+    )
+
+    await runtime.publish_mappings(bot_id="bot-1", user_id="owner-1", mappings=[])
+
+    invoked = [c for c in transport.calls if c["path"] == "/api/skills/layout/mappings/publish"]
+    assert len(invoked) == 2
+    first_timeout = invoked[0]["timeout"]
+    second_timeout = invoked[1]["timeout"]
+    # Both attempts are bounded by the shared budget, and the second attempt
+    # never gets a fresh full budget — it can only spend what the first left.
+    assert first_timeout <= budget_s
+    assert second_timeout <= first_timeout
+    assert second_timeout < first_timeout

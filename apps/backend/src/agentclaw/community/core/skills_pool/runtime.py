@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 import json
 from collections.abc import Sequence
@@ -12,7 +13,10 @@ from injector import inject
 from agentclaw.community.core.devices.services.device_context_resolver import (
     DeviceContextResolver,
 )
-from agentclaw.community.core.devices.services.device_context import DeviceContext
+from agentclaw.community.core.devices.services.device_context import (
+    DeviceContext,
+    DeviceOfflineError,
+)
 from agentclaw.community.core.skill_center.center_content_distribution import (
     CenterContentRequest,
 )
@@ -51,6 +55,28 @@ from agentclaw.community.plugin_api.device_adapter_transport import (
 )
 
 logger = get_logger()
+
+# A sub-second transient 5xx from a containerized engine adapter is
+# self-healing: the convergence loop already re-issues the full mapping
+# snapshot on the next tick once the adapter is healthy, so a single bounded
+# in-call retry collapses that recovery into the current request instead of
+# surfacing a noisy ERROR that defers convergence. Only definite, retriable
+# server-side errors are retried — 501 (capability unsupported), 4xx
+# (contract rejection) and 504/timeout (unknown commit outcome) re-raise to
+# preserve the existing classification and to never re-publish a snapshot
+# whose commit state is genuinely unknown.
+_TRANSIENT_ADAPTER_HTTP_STATUSES = frozenset({500, 502, 503})
+_MAPPING_INVOKE_ATTEMPTS = 2
+_MAPPING_INVOKE_RETRY_BACKOFF_S = 0.3
+# Single shared wall-clock budget across every retry attempt inside one
+# publish/verify mapping invocation. ``publish_mappings`` and
+# ``verify_mappings`` run sequentially inside the synchronous Skill/SkillSet
+# HTTP mutation, so reusing a 60s gateway on a stalled adapter (a 5xx that
+# takes the full per-attempt timeout to surface) would push ``publish + verify``
+# past the gateway budget. Bounding the whole retry loop — not each attempt —
+# keeps the worst case at this budget for a single operation and lets the
+# convergence loop defer the recovery to its next tick instead of timing out.
+_MAPPING_INVOKE_TIMEOUT_S = 30.0
 
 
 class SkillsPoolRuntime:
@@ -133,6 +159,24 @@ class SkillsPoolRuntime:
             return self._unavailable_apply_result(
                 "runtime_mapping_apply_http_rejected",
                 error_type=f"HTTP_{error.status_code}",
+            )
+        except DeviceOfflineError as error:
+            # The transport boundary signals a deterministic "device no longer
+            # exists" state as the provider-neutral ``DeviceOfflineError`` (a
+            # ``RuntimeError``, so the ``DeviceAdapterHTTPStatusError`` clause
+            # above would otherwise miss it and let the generic ``Exception``
+            # below escalate to ``logger.exception`` + the unknown-outcome
+            # reason). Degrade at WARNING and keep the explicit unavailable
+            # reason instead.
+            logger.warning(
+                "[skills_pool.runtime] logical mapping apply skipped, "
+                "device unavailable bot_id=%s: %s",
+                context.bot_id,
+                error,
+            )
+            return self._unavailable_apply_result(
+                "runtime_mapping_apply_device_unavailable",
+                error_type=type(error).__name__,
             )
         except Exception as error:
             logger.exception(
@@ -418,10 +462,11 @@ class SkillsPoolRuntime:
                 evidence={"reason": "center_ensure_failed_before_mapping_publish"},
             )
         try:
-            response = await self._invoke(
+            response = await self._invoke_with_transient_retry(
                 bot_id=bot_id,
                 user_id=user_id,
                 path="/api/skills/layout/mappings/publish",
+                label="mapping publish",
                 body={
                     "mapping_contract_version": mapping_contract_version,
                     "mappings": [mapping.to_dict() for mapping in mappings],
@@ -622,10 +667,11 @@ class SkillsPoolRuntime:
         apply_mode: MappingApplyMode = MappingApplyMode.STRICT,
     ) -> MappingVerificationResult:
         try:
-            response = await self._invoke(
+            response = await self._invoke_with_transient_retry(
                 bot_id=bot_id,
                 user_id=user_id,
                 path="/api/skills/layout/mappings/verify",
+                label="mapping verify",
                 body={
                     "mapping_contract_version": mapping_contract_version,
                     "mappings": [mapping.to_dict() for mapping in mappings],
@@ -832,6 +878,7 @@ class SkillsPoolRuntime:
         user_id: str,
         path: str,
         body: dict[str, Any],
+        timeout: float = _MAPPING_INVOKE_TIMEOUT_S,
     ) -> dict[str, Any]:
         context_started_at = time.perf_counter()
         try:
@@ -857,7 +904,87 @@ class SkillsPoolRuntime:
             "POST",
             path,
             body=body,
-            timeout=30.0,
+            timeout=timeout,
+        )
+
+    async def _invoke_with_transient_retry(
+        self,
+        *,
+        bot_id: str,
+        user_id: str,
+        path: str,
+        body: dict[str, Any],
+        label: str,
+    ) -> dict[str, Any]:
+        """Invoke the adapter under a shared wall-clock budget, retrying once
+        after a transient server-side 5xx.
+
+        Skill layout publish/verify are full-snapshot, idempotent projections
+        against a containerized engine adapter that periodically answers 5xx
+        for a sub-second window (e.g. a concurrent user skill edit races the
+        symlink write that the publish applies). Publishing the complete
+        snapshot again converges to the same target state, so a single bounded
+        retry absorbs that self-healing failure inside the current request
+        instead of surfacing an error-level log that triggers false-positive
+        alerts and deferring recovery to a later tick. Non-transient statuses
+        (501 unsupported, 4xx contract rejections) and timeouts/504 (whose
+        commit outcome is genuinely unknown) re-raise immediately so callers'
+        existing classification still applies and a snapshot that may already
+        have committed is never re-issued blindly.
+
+        The retry loop shares a single ``_MAPPING_INVOKE_TIMEOUT_S`` budget
+        across both attempts and passes the remaining slice to ``_invoke``: a
+        stalled 5xx that takes the full budget to surface leaves no room for a
+        second attempt, so the retry is skipped — which also confirms the
+        failure was not a sub-second transient blip — and recovery defers to
+        the next convergence tick instead of pushing the synchronous publish/
+        verify mutation past the gateway timeout.
+        """
+        started_at = time.perf_counter()
+        for attempt in range(1, _MAPPING_INVOKE_ATTEMPTS + 1):
+            remaining = _MAPPING_INVOKE_TIMEOUT_S - (
+                time.perf_counter() - started_at
+            )
+            try:
+                return await self._invoke(
+                    bot_id=bot_id,
+                    user_id=user_id,
+                    path=path,
+                    body=body,
+                    timeout=max(remaining, 0.0),
+                )
+            except DeviceAdapterHTTPStatusError as error:
+                if (
+                    error.status_code not in _TRANSIENT_ADAPTER_HTTP_STATUSES
+                    or attempt >= _MAPPING_INVOKE_ATTEMPTS
+                ):
+                    raise
+                # Skip the retry when the first attempt already exhausted the
+                # shared wall-clock budget: there is no room left for the
+                # backoff plus a second attempt, and a graceful PENDING
+                # restart on the next convergence tick is cheaper than
+                # burning past the gateway timeout on a stalled adapter.
+                remaining_after_attempt = _MAPPING_INVOKE_TIMEOUT_S - (
+                    time.perf_counter() - started_at
+                )
+                backoff = _MAPPING_INVOKE_RETRY_BACKOFF_S * attempt
+                if remaining_after_attempt <= backoff:
+                    raise
+                logger.warning(
+                    "[skills_pool.runtime] %s transient adapter %s retrying "
+                    "bot_id=%s path=%s attempt=%s/%s",
+                    label,
+                    error.status_code,
+                    bot_id,
+                    path,
+                    attempt,
+                    _MAPPING_INVOKE_ATTEMPTS,
+                )
+                await asyncio.sleep(backoff)
+        # Unreachable: the loop either returns a response or re-raises on the
+        # final attempt.
+        raise RuntimeError(  # pragma: no cover
+            f"{label} retry loop exhausted bot_id={bot_id} path={path}"
         )
 
 

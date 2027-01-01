@@ -26,6 +26,16 @@
   prepared configuration's user with verified identity before dispatch; it is
   never an authentication source. Ownership and eligibility stay in application.
 
+- [Channel bindings](src/v1/openapi/routes/channel.rs) preserve the 409
+  `channel_binding_conflict` envelope. For a duplicate account, the
+  [shared lookup](src/v1/common/channel_target.rs) checks the original Bot
+  or collaboration Group with the current Human's read permissions. Only a
+  matching, readable destination adds `data.details.conflicting_target`
+  with `type`, full `id` and nullable `name`. Other failures omit the details.
+  A group `bindings/by-target` query for `dingtalk` returns the optional
+  `data.callback_url` derived from the deployment's external `bcs_endpoint`.
+  See the [V1 contract](../../../../api-contracts/v1/openapi/channel-bindings.yaml).
+
 - `GET /openapi/v1/collaboration/channels/conversations/by-session` reuses the
   Session V1 application facade's Human/owned-Bot read authorization before
   querying Channel mappings. It returns a V1 envelope with all mappings and

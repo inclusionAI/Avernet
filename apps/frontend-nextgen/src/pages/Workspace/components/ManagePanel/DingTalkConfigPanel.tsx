@@ -1,3 +1,4 @@
+import { DingTalkCallbackNotice } from '@/components/DingTalkCallbackNotice';
 import { GroupContextDeliveryField } from '@/components/GroupContextDeliveryField';
 import {
   Badge,
@@ -66,10 +67,12 @@ export function DingTalkConfigPanel({
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState<GroupDingTalkConfig>(EMPTY_CONFIG);
   const [saving, setSaving] = useState(false);
+  const [submitError, setSubmitError] = useState('');
   const [toggling, setToggling] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const update = <K extends keyof GroupDingTalkConfig>(key: K, value: GroupDingTalkConfig[K]) => {
+    setSubmitError('');
     setForm((cur) => ({ ...cur, [key]: value }));
   };
 
@@ -95,9 +98,18 @@ export function DingTalkConfigPanel({
       return;
     }
     setSaving(true);
-    const ok = await onSave(form);
-    setSaving(false);
-    if (ok) setEditing(false);
+    setSubmitError('');
+    try {
+      if (await onSave(form)) {
+        setEditing(false);
+        setCreating(false);
+        setForm(EMPTY_CONFIG);
+      }
+    } catch (cause) {
+      setSubmitError(cause instanceof Error ? cause.message : '钉钉机器人绑定失败，请重试。');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleToggle = async (checked: boolean) => {
@@ -229,6 +241,7 @@ export function DingTalkConfigPanel({
             </p>
           ) : boundView && !editing ? (
             <div className="space-y-3">
+              <DingTalkCallbackNotice url={boundView.callbackUrl} />
               <DingTalkReadonlyList config={boundView.config} />
               <div className="flex items-center justify-between gap-3">
                 <div>
@@ -274,6 +287,11 @@ export function DingTalkConfigPanel({
           ) : (
             <>
               {renderForm()}
+              {submitError && (
+                <p role="alert" className="mt-3 break-words text-sm text-destructive">
+                  {submitError}
+                </p>
+              )}
               <div className="mt-3 flex gap-2">
                 <Button size="sm" loading={saving} onClick={() => void handleSave()}>
                   {isBound ? '保存修改' : '保存绑定'}
@@ -285,6 +303,8 @@ export function DingTalkConfigPanel({
                     onClick={() => {
                       setEditing(false);
                       setCreating(false);
+                      setSubmitError('');
+                      setForm(EMPTY_CONFIG);
                     }}
                   >
                     取消

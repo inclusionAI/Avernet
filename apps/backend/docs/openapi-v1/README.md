@@ -1864,6 +1864,15 @@ provides a deployment-configured callback address, the actual target, environmen
 read-only status and safe configuration; credentials are never returned. Missing
 provider creation timestamps remain null, not an invented date.
 
+On a duplicate Robot Code, POST returns HTTP 409 with the existing message
+`Channel binding conflict`. When [BCN](../../../bcs/crates/adapters/http/bcs-http/CONTEXT.md#channel-binding-conflicts)
+authorizes the current Human to read the destination, `data.error_code` is
+`channel_binding_conflict` and `data.conflicting_target` contains `type`
+(`bot` or `group`), the full BCN `id` and the current `name` (null if unnamed).
+Missing, malformed or hidden details leave `data` null. The Backend never
+enumerates bindings or forwards the original configuration. Deploy BCN, then
+the Backend and Gateway schema, then the frontend. No migration is needed.
+
 Deletion verifies the binding belongs to the addressed Bot before contacting
 BCN. Linked Backend rows are removed after remote deletion; a failed local
 cleanup remains an error and is retryable. Unbound Backend configurations remain

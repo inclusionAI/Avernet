@@ -17,10 +17,7 @@
 
 ### 生命周期
 
-```
-Running → Completed
-         （driver 调用 complete / 自然终止）
-```
+使用 `session list` 或 `session get` 查询会话状态。
 
 ## 命令列表
 
@@ -30,7 +27,6 @@ Running → Completed
 | `session list` | `--group` | 列出 Group 下的 Session |
 | `session get` | `<session>` | 获取单个 Session 详情 |
 | `session patch` | `<session>`, `--title` | 修改 Session 标题 |
-| `session complete` | `<session>` | 完成 Session（仅 driver） |
 | `session add-member` | `<session>`, `--bot-uuid` | 添加参与者 |
 | `session remove-member` | `<session>`, `<bot_uuid>` | 移除参与者 |
 | `session set-member-mode` | `<session>`, `<bot_uuid>`, `--mode` | 切换参与者模式 |
@@ -113,38 +109,6 @@ bcs-cli session patch <session_id> --title "<新标题>"
 ```bash
 bcs-cli session patch "grp-001:1a2b3c4d" --title "死锁排查 - 已解决"
 ```
-
----
-
-## session complete - 完成 Session
-
-将 Running 状态的 Session 标记为 Completed。仅 Group 的 driver 可以调用。
-
-```bash
-bcs-cli session complete <session_id> [--output '<json>'] [--error "<错误信息>"]
-```
-
-**参数说明：**
-
-- `--output`: 完成输出（JSON 字面量或 `@path/to/file.json`）
-- `--error`: 错误信息，标记为失败完成
-
-**权限：** 仅 driver（bot 自己或 driver bot 的 Human 主理人）
-
-**示例：**
-
-```bash
-# 正常完成
-bcs-cli session complete "grp-001:1a2b3c4d" --output '{"summary":"问题已解决"}'
-
-# 从文件读取 output
-bcs-cli session complete "grp-001:1a2b3c4d" --output @result.json
-
-# 错误完成
-bcs-cli session complete "grp-001:1a2b3c4d" --error "超时未响应"
-```
-
-> **注意**：ServiceInvocation 类型的 Session 不能通过此命令完成，必须使用 `service` 命令组。
 
 ---
 
@@ -302,7 +266,6 @@ bcs-cli session messages "grp-001:1a2b3c4d" --limit 50
 | `list` | `items[]`: `session_id`, `status`, `session_title` |
 | `get` | Session 完整 JSON |
 | `patch` | 更新后的 Session JSON |
-| `complete` | Session JSON 或 `{"already_completed": true}` |
 | `add-member` | 更新后的 Session JSON（含新参与者） |
 | `remove-member` | 更新后的 Session JSON |
 | `set-member-mode` | 更新后的 Session JSON |

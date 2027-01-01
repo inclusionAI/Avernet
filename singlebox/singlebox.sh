@@ -10,8 +10,7 @@ set -e
 #   ./singlebox/singlebox.sh start [service|group|all]    # Start target (default: current all group)
 #   ./singlebox/singlebox.sh stop [service|group|all]     # Stop target (default: current all group)
 #   ./singlebox/singlebox.sh restart [service|group|all]  # Restart target (default: current all group)
-#   ./singlebox/singlebox.sh clean [service|group|all]    # Clean local runtime data for target
-#   ./singlebox/singlebox.sh purge bots                   # Delete ephemeral bots from BCS, then remove local state
+#   ./singlebox/singlebox.sh clean <service|group|all>    # Clean local runtime data for target
 #   ./singlebox/singlebox.sh status [group|service|all]   # Show status (default: current all group)
 #   ./singlebox/singlebox.sh check [service|group|all]    # Check prerequisites (default: current all group)
 #
@@ -187,7 +186,6 @@ source "${SCRIPT_DIR}/modules/gateway.sh"
 source "${SCRIPT_DIR}/modules/bcs.sh"
 source "${SCRIPT_DIR}/modules/bcsfuse.sh"
 source "${SCRIPT_DIR}/modules/bots.sh"
-source "${SCRIPT_DIR}/modules/bots_cli.sh"
 source "${SCRIPT_DIR}/modules/demo_bot.sh"
 source "${SCRIPT_DIR}/modules/claude_profile.sh"
 source "${SCRIPT_DIR}/modules/claude_relays.sh"
@@ -375,6 +373,16 @@ validate_standalone_root() {
             exit 1
             ;;
     esac
+    case "/$root/" in
+        */../*)
+            log_error "Unsafe standalone OpenClaw root (contains '..'): ${root}"
+            exit 1
+            ;;
+    esac
+    if [ -L "${root%/}" ]; then
+        log_error "Unsafe symlinked standalone OpenClaw root: ${root}"
+        exit 1
+    fi
 }
 
 apply_singlebox_mode_defaults() {
@@ -441,13 +449,9 @@ show_help() {
     echo "  frontend-pull                  Pull the teamclaw frontend checkout (TEAMCLAW_DIR) to the tip of its current branch"
     echo "  setup [service|group|all]      Prepare artifacts/config/links; rebuild stale binaries"
     echo "  start [service|group|all]      Start target (default: current all group)"
-    echo "  stop [service|group|all]       Stop target (default: current all group)"
-    echo "  restart [service|group|all]    Restart target (default: current all group)"
-    echo "  clean [service|group|all]      Clean runtime data; preserve the BCS database and bot identities"
-    echo "  purge bots [--profile-dir DIR] [--bot-profile NAME [--allow-resident]]"
-    echo "                                 Delete ephemeral bots from BCS, then remove only their confirmed-deleted session files"
-    echo "                                 --bot-profile limits deletion to one exact profile (not display name)"
-    echo "                                 --allow-resident explicitly permits deleting that resident identity"
+    echo "  stop [service|group|all]       Stop target, preserving local DB and bot identities (default: current all group)"
+    echo "  restart [service|group|all]    Restart target, preserving local DB and bot identities (default: current all group)"
+    echo "  clean <service|group|all>      Clean local runtime data for target"
     echo "  status [group|service|all]     Show status (default: current all group)"
     echo "  check [service|group|all]      Check prerequisites (default: current all group)"
     echo ""
@@ -463,7 +467,7 @@ show_help() {
     echo "  --bcn-plugin-source source|npm  BCN plugin source: build from repo (source, default) or install"
     echo "                                  @avernet-plugin/openclaw-channel-bcn (npm). Env: BCN_PLUGIN_SOURCE,"
     echo "                                  BCN_PLUGIN_VERSION (npm mode, default latest)"
-    echo "  --profile-dir DIR            Bot persona source dir for bots, hybrid, bcs_frontend, or bcsfuse; requires DIR/bots.json"
+    echo "  --profile-dir DIR            Bot persona source dir for bots, bcs_bots, hybrid, bcs_frontend, or bcsfuse; requires DIR/bots.json"
     echo "  --exclusive-profile-dir SOURCE Exclude one OpenClaw profile source; only valid for hybrid with --claude-profile-dir"
     echo "  --claude-profile-dir DIR     Optional Claude Code profile source dir for hybrid; requires --exclusive-profile-dir"
     echo "                                  Hybrid env controls: HYBRID_USE_CLAUDE_CODE=yes|no,"
@@ -503,9 +507,13 @@ show_help() {
     echo "  SINGLEBOX_MODEL_CONFIG_MODE=home SINGLEBOX_MODEL_CONFIG_HOME_CONFIRMED=1 $0 start hybrid --profile-dir scripts/4bots_merchant_operations_profile"
     echo "  SINGLEBOX_MODEL_CONFIG_MODE=home SINGLEBOX_MODEL_CONFIG_HOME_CONFIRMED=1 $0 start hybrid --profile-dir scripts/4bots_merchant_operations_profile --exclusive-profile-dir platform-data --claude-profile-dir scripts/4bots_merchant_operations_profile_for_claude"
     echo "  $0 restart bcs_bots            Restart BCS + 5 local bot gateways"
-    echo "  $0 clean bcs                   Stop BCS and remove generated config, not its database"
-    echo "  $0 clean bots                  Clean runtime files, keeping profiles, workspaces and sessions"
-    echo "  $0 purge bots --profile-dir DIR --bot-profile NAME   Purge one ephemeral bot"
+    echo "  $0 clean bcs                   Stop BCS and remove local BCS database and generated config"
+    echo "  $0 clean bcs_frontend          Stop BCS and remove generated BCS config only (preserves bcs.db and frontend logs)"
+    echo "  $0 clean bots                  Stop bots and clean runtime logs (preserves sessions and workspaces)"
+    echo "  $0 clean bcs_bots              Coordinated reset of default 5-bot local state (profiles/sessions) and BCS database"
+    echo "  $0 clean bcs_bots --profile-dir <dir>  Reset the specified dynamic bot group (plus matching attached Claude runtime) and shared bcs.db"
+    echo "                                         (--profile-dir scopes local bot files only; other groups sharing bcs.db may lose sessions)"
+    echo "  $0 clean all                   Full local reset of default 5-bot stack, BCS database, and BCSFuse runtime (does not accept --profile-dir)"
     echo "  $0 check                       Check prerequisites"
     echo "  $0 check                       Check the isolated standalone local stack"
     echo "  $0 status                      Show service status"
@@ -583,18 +591,6 @@ setup_all_and_start() {
 
 # ============ 主函数 ============
 main() {
-    # Keep destructive arguments out of the permissive service parser, even
-    # when a different command would consume them as a value or passthrough.
-    local arg
-    for arg in "$@"; do
-        case "$arg" in
-            purge|--bot-profile|--bot-profile=*|--allow-resident|--allow-resident=*)
-                bots_purge_cli "$@"
-                return $?
-                ;;
-        esac
-    done
-
     # 加载之前保存的引擎类型
     load_engine_type
 
@@ -826,6 +822,10 @@ main() {
     fi
 
     # 处理命令
+    if [ "$command" = "clean" ] && [ ${#services[@]} -eq 0 ]; then
+        log_error "clean requires an explicit target: ./singlebox/singlebox.sh $(singlebox_mode_option) clean <service|group|all>"
+        exit 1
+    fi
     # Default to current all group if no services specified
     if [ ${#services[@]} -eq 0 ]; then
         services=(all)
@@ -833,14 +833,14 @@ main() {
     apply_hybrid_profile_defaults "$command" "${services[@]}" || exit 1
     if [ -n "${BOTS_PROFILE_DIR:-}" ]; then
         for svc in "${services[@]}"; do
-            # --profile-dir / BOTS_PROFILE_DIR is primarily for the bots target,
-            # but bcs_frontend and bcsfuse are allowed because they are started
+            # --profile-dir / BOTS_PROFILE_DIR is primarily for bots / bcs_bots,
+            # and bcs_frontend / bcsfuse are allowed because they are started
             # before bots and need the same profile dir to be wired into BCS.
             case "$svc" in
-                bots|bcs_frontend|bcsfuse|hybrid|merchant_hybrid)
+                bots|bcs_bots|bcs_frontend|bcsfuse|hybrid|merchant_hybrid)
                     ;;
                 *)
-                    log_error "--profile-dir only supports the bots target (or bcs_frontend/bcsfuse when the same profile dir is needed), for example: ./singlebox/singlebox.sh $(singlebox_mode_option) start bots --profile-dir <dir>"
+                    log_error "--profile-dir only supports bots, bcs_bots, hybrid, bcs_frontend, or bcsfuse, for example: ./singlebox/singlebox.sh $(singlebox_mode_option) start bots --profile-dir <dir>"
                     exit 1
                     ;;
             esac

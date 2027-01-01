@@ -1,3 +1,4 @@
+import { DingTalkCallbackNotice } from '@/components/DingTalkCallbackNotice';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -6,9 +7,8 @@ import { Modal, ModalContent, ModalFooter, ModalHeader, ModalTitle } from '@/com
 import { Spin } from '@/components/ui/Spin';
 import { useBotBcnChannels } from '@/hooks/useBotBcnChannels';
 import type { BcnBotBindingDto } from '@/services/botWorkshop/botBcnChannelService';
-import { Copy, Plus, RefreshCw } from 'lucide-react';
+import { Plus, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
-import { toast } from 'sonner';
 import { ChannelFormModal } from './ChannelFormModal';
 
 const createdAt = (value: string | number | null) => {
@@ -30,14 +30,6 @@ export function BcnChannelPanel({ botId, ownerId, editable }: { botId: string; o
   const query = useBotBcnChannels(botId, ownerId);
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<BcnBotBindingDto>();
-  const copyCallback = async () => {
-    try {
-      await navigator.clipboard.writeText(query.data?.callback_url ?? '');
-      toast.success('回调地址已复制');
-    } catch {
-      toast.error('复制失败，请手动复制回调地址');
-    }
-  };
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -65,18 +57,7 @@ export function BcnChannelPanel({ botId, ownerId, editable }: { botId: string; o
           </Button>
         </div>
       </div>
-      {query.data?.callback_url ? (
-        <div className="space-y-2 rounded-lg border border-primary/20 bg-primary/5 p-4">
-          <p className="m-0 text-sm font-medium">蚂蚁钉回调配置</p>
-          <p className="m-0 text-xs text-muted-foreground">请在蚂蚁钉开放平台绑定以下回调地址。</p>
-          <div className="flex min-w-0 items-center gap-2 rounded-md border border-border bg-background px-3 py-2">
-            <code className="min-w-0 flex-1 break-all text-xs">{query.data.callback_url}</code>
-            <Button variant="ghost" size="icon" aria-label="复制回调地址" onClick={() => void copyCallback()}>
-              <Copy className="size-4" />
-            </Button>
-          </div>
-        </div>
-      ) : null}
+      <DingTalkCallbackNotice url={query.data?.callback_url} />
       {query.loading ? (
         <Spin tip="加载 BCN 渠道…" />
       ) : query.error ? (

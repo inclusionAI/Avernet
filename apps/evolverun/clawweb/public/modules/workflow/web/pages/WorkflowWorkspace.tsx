@@ -519,7 +519,7 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
             {activeView === 'overview' && <OverviewTab workflow={selectedWorkflow} />}
             {activeView === 'compression' && <WorkflowCompressionView workflowId={workflowId} />}
             {activeView === 'management' && <ManagementTab workflowId={workflowId} workflowTitle={selectedWorkflow.workflow_title} onDeleted={handleDeleted} />}
-            {activeView === 'guardian-rsi' && <GuardianRsiDashboard workflowId={workflowId} />}
+            {activeView === 'guardian-rsi' && <GuardianRsiDashboard workflowId={workflowId} globalMode={false} />}
             {(activeView === 'diagnosis' || activeView === 'remedies') && <EvolutionTab
               workflowId={workflowId}
               runId={searchParams.get('runId') ?? undefined}

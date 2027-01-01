@@ -532,9 +532,7 @@ hybrid_claude_runtime_matches_bot_profile() {
         hybrid_profile_paths_match "$BOTS_PROFILE_DIR" "$HYBRID_DEFAULT_PROFILE_DIR"
 }
 
-hybrid_clean_attached_claude_runtime() (
-    hybrid_claude_runtime_matches_bot_profile || return 0
-
+_hybrid_resolve_attached_claude_profile_dir() {
     if [ -f "$CLAUDE_BOTS_STATE_FILE" ]; then
         local state_claude_profile
         state_claude_profile="$(jq -r '.claude_profile_dir // empty' "$CLAUDE_BOTS_STATE_FILE" 2>/dev/null || true)"
@@ -548,6 +546,19 @@ hybrid_clean_attached_claude_runtime() (
        hybrid_profile_paths_match "$BOTS_PROFILE_DIR" "$HYBRID_DEFAULT_PROFILE_DIR"; then
         export CLAUDE_PROFILE_DIR="$MERCHANT_HYBRID_DEFAULT_CLAUDE_PROFILE_DIR"
     fi
+}
+
+hybrid_clean_attached_claude_runtime_preflight() (
+    hybrid_claude_runtime_matches_bot_profile || return 0
+    _hybrid_resolve_attached_claude_profile_dir
+    claude_bots_clean_preflight || return 1
+    bcs_baas_provider_clean_preflight || return 1
+    claude_relays_clean_preflight || return 1
+)
+
+hybrid_clean_attached_claude_runtime() (
+    hybrid_claude_runtime_matches_bot_profile || return 0
+    _hybrid_resolve_attached_claude_profile_dir
 
     log_info "Cleaning Claude runtime attached to bot profile ${BOTS_PROFILE_DIR}..."
     bcs_baas_provider_clean || return 1
@@ -555,7 +566,7 @@ hybrid_clean_attached_claude_runtime() (
     claude_bots_clean || return 1
     if [ -f "$HYBRID_STATE_FILE" ] && \
        [ "$(jq -r '.mode // empty' "$HYBRID_STATE_FILE" 2>/dev/null || true)" = claude ]; then
-        hybrid_clear_runtime_state
+        hybrid_clear_runtime_state || return 1
     fi
     log_info "Claude runtime data cleaned"
 )

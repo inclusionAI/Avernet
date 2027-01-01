@@ -1,6 +1,7 @@
 """Run the unfiltered BCS E2E suite twice on a disposable local Singlebox.
 
-Start the Provider/Judge mock and `singlebox.sh --standalone start bcs_bots`
+Start the Provider/Judge mock, then run `singlebox.sh --standalone setup bots`
+and `singlebox.sh --standalone start bcs_bots`
 in an isolated checkout first. Export the same STANDALONE_OPENCLAW_ROOT,
 STANDALONE_RUNTIME_DIR, BCS_E2E_MOCK_BASE_URL, BCS_BIN and BCS_CLI_BIN.
 Run `python3 singlebox/verity/test_bot_lifecycle_live.py --disposable`.
@@ -25,25 +26,28 @@ ROLES = {
 }
 REQUIRED = {
     'test_register_full_flow': 1,
+    'test_ep_private_bot_rejects_friend_request': 2,
     'story_user_prepares_agent_network': 1,
     'story_operator_coordinates_with_cli': 1,
     'story_cli_operator_creates_custom_collaboration': 1,
     'story_cli_operator_diagnoses_service_and_registration_in_terminal': 2,
     'story_authority_user_journey': 2,
 }
-EVENT = re.compile(r'(removed )?ephemeral Bot case=(\w+) uuid=(bot_[0-9a-f]{8})( \(GET 404\))?$')
+EVENT = re.compile(r'(removed )?ephemeral Bot case=(\w+) uuid='
+                   r'(bot_[0-9a-f]{8}|e2e-(?:requester|private)-[0-9a-f]{32})( \(GET 404\))?$')
 
 
-def get_bot(port, uuid, expected):
+def request(port, method, path, expected=200, body=None):
     conn = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
     try:
-        conn.request('GET', '/bots/' + uuid, headers={
+        conn.request(method, path, body=body, headers={
+            'Content-Type': 'application/json',
             'X-Mock-User-Id': os.getenv('BCS_MOCK_USER_ID', '001'),
             'X-Mock-Nick-Name': os.getenv('BCS_MOCK_USER_NICK_NAME', 'admin'),
         })
         response = conn.getresponse()
         if response.status != expected:
-            raise AssertionError(f'{uuid}: expected GET {expected}, got {response.status}')
+            raise AssertionError(f'{method} {path}: expected {expected}, got {response.status}')
         if expected == 200:
             return json.load(response)
     finally:
@@ -57,7 +61,7 @@ def residents(profiles, port):
         uuid = session['bot_uuid']
         if not re.fullmatch(r'bot_[0-9a-f]{8}', uuid) or uuid in ids.values():
             raise AssertionError(f'Invalid or duplicate identity for {role}')
-        bot = get_bot(port, uuid, 200)
+        bot = request(port, 'GET', '/bots/' + uuid)
         if bot['bot_uuid'] != uuid or bot['capabilities']['name'] != name:
             raise AssertionError(f'Unexpected remote identity for {role}')
         ids[role] = uuid
@@ -119,7 +123,7 @@ def run_suite(port, seen):
     for (_, uuid), count in created.items():
         if uuid in seen or count != 1:
             raise AssertionError(f'Fixture identity reused: {uuid}')
-        get_bot(port, uuid, 404)
+        request(port, 'GET', '/bots/' + uuid, 404)
         seen.add(uuid)
     print(f'Confirmed GET 404 for {len(created)} fixtures', flush=True)
 
@@ -142,23 +146,35 @@ def main():
     before = residents(profiles, port)
     print('Initial resident UUIDs:', before, flush=True)
     seen = set(before.values())
-    for number in (1, 2):
-        if number == 2:
-            # Keep the BCS process and database alive. Do not clean or reseed.
-            for action in ('stop', 'start'):
-                subprocess.run(['bash', 'singlebox/singlebox.sh', '--standalone', action, 'bots'],
-                               cwd=ROOT, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                if action == 'start':
-                    ports = gateways()
-                check_gateways(ports, action == 'start')
-                if residents(profiles, port) != before:
-                    raise AssertionError(f'Resident identities changed on {action}')
-        print(f'Default E2E round {number}', flush=True)
-        run_suite(port, seen)
-        check_gateways(ports, True)
-        if residents(profiles, port) != before:
-            raise AssertionError(f'Resident identities changed in round {number}')
-        print(f'Round {number}: all five resident UUIDs unchanged', flush=True)
+    # A resident driver does not imply that the runner owns all its groups.
+    driver = before['ceo']
+    gid = request(port, 'POST', '/groups', body=json.dumps({'driver_bot': driver}))['id']
+    if not re.fullmatch(r'[A-Za-z0-9_-]+', gid):
+        raise AssertionError('Invalid sentinel group ID')
+    try:
+        for number in (1, 2):
+            if number == 2:
+                # Keep the BCS process and database alive. Do not clean or reseed.
+                for action in ('stop', 'start'):
+                    subprocess.run(['bash', 'singlebox/singlebox.sh', '--standalone', action, 'bots'],
+                                   cwd=ROOT, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    if action == 'start':
+                        ports = gateways()
+                    check_gateways(ports, action == 'start')
+                    if residents(profiles, port) != before:
+                        raise AssertionError(f'Resident identities changed on {action}')
+            print(f'Default E2E round {number}', flush=True)
+            run_suite(port, seen)
+            check_gateways(ports, True)
+            if residents(profiles, port) != before:
+                raise AssertionError(f'Resident identities changed in round {number}')
+            print(f'Round {number}: all five resident UUIDs unchanged', flush=True)
+            if request(port, 'GET', '/groups/' + gid)['id'] != gid:
+                raise AssertionError('Pre-existing group changed')
+            print(f'Round {number}: pre-existing group preserved', flush=True)
+    finally:
+        request(port, 'DELETE', f'/groups/{gid}?bot_id={driver}')
+        request(port, 'GET', '/groups/' + gid, 404)
 
 
 if __name__ == '__main__':

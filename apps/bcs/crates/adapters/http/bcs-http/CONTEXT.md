@@ -101,6 +101,18 @@ GET/PUT /admin/message-delivery/policy allow authenticated Human identities from
   Bot. The PATCH body is a strict partial update of `user_visibility`,
   `friend_ext`, and `friend_check_in_strategy`.
 
+## Channel binding conflicts
+
+For a duplicate account, legacy `POST /channels/bindings` preserves the 409
+`conflict` response and `params.reason`. The [adapter](src/routes/channel.rs)
+uses the existing target from the Channel service's environment-scoped lookup.
+It reads that one Bot or collaboration Group through the authenticated Human's
+detail service after the create lock is released. Only a matching, readable
+destination adds `params.conflicting_target` with `type`, full `id` and nullable
+`name`. Denied, missing or slow reads keep the generic conflict. No binding
+configuration or roster is returned. The [V1 collaboration endpoint](../bcs-api-http/CONTEXT.md#provides)
+shares this visibility check and places the result in `data.details.conflicting_target`.
+
 ## Runtime ownership
 
 The adapter owns HTTP routing and extraction. It does not own request-time

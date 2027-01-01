@@ -16,9 +16,12 @@ and mounted panel state. Lazy panels render inside a Suspense boundary.
 
 `getConversationComposer` defaults to null. The optional render-prop decorator can
 extend commands, render an input header and wrap sending. The Host resets its state
-when Bot, owner, session, space, type or runtime stage changes. Missing identity,
-missing session and desktop targets retain the original composer. Extensions must
-preserve existing command and submit-context semantics, including file references.
+when Bot, owner, session, space, type or runtime stage changes. The Host renders
+the original composer if no extension is registered or if the Bot identity or
+session is missing. Otherwise it invokes the extension for `desktop`, `personal`
+and `service` Bots. The extension decides which targets to decorate based on
+`context.botType` and must preserve existing command and submit-context semantics,
+including file references.
 No new server message fields or platform-specific commands are defined here.
 
 ## Opt-in request limits and navigation

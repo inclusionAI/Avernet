@@ -29,6 +29,7 @@ from agentclaw.community.core.devices.services.device_context import (
 from agentclaw.community.core.devices.services.device_context_resolver import (
     DeviceContextResolver,
 )
+from agentclaw.community.core.devices.services.device_context import DeviceOfflineError
 from agentclaw.community.core.notify.protocol import NotifyBotLister, NotifyTarget
 from agentclaw.community.core.notify.selection import NotifyBotSelection
 from agentclaw.community.di import Injected
@@ -249,6 +250,24 @@ async def _probe_bot_notify(
         # NotifyEntry missing required fields) are caught and surfaced as a
         # probe error rather than escaping to the caller.
         return _summarize_engine_response(bot_id, bot_name, sandbox_id, result)
+    except DeviceOfflineError as e:
+        # A deterministic "device no longer exists" signal from the transport
+        # boundary is a retryable offline state, not a probe failure: degrade
+        # at WARNING so it does not escalate to NOTIFY_PROBE_ERROR's ERROR log
+        # (DeviceOfflineError is a RuntimeError, so the HTTP-status clause
+        # below would otherwise miss it).
+        logger.warning(
+            f"[notify] device unavailable for bot={bot_id} provider={ctx.provider}: {e}"
+        )
+        return BotNotifySummary(
+            bot_id=bot_id,
+            bot_name=bot_name,
+            sandbox_id=sandbox_id,
+            notifications=[],
+            status="error",
+            error_code="ENGINE_DEVICE_UNAVAILABLE",
+            error_message="Engine device unavailable",
+        )
     except DeviceAdapterHTTPStatusError as e:
         logger.warning(
             f"[notify] HTTP {e.status_code} for bot={bot_id} provider={ctx.provider}"

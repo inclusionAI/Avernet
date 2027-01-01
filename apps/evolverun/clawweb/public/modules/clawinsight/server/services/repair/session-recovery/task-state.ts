@@ -46,7 +46,7 @@ export function observeRecovery(state: RecoveryTaskState & Partial<Pick<Recovery
 export function submitRecoveryPlan(state: RecoveryTaskState, plan: RecoveryPlan, now: number): RecoveryTaskState {
   active(state);
   if (state.phase !== "plan" || state.plan) conflict("本任务不能自动提交第二套修复方案");
-  validatePlan(plan);
+  validatePlan(plan, state.runtimeTarget?.target.deviceUuid);
   const digest = createHash("sha256").update(JSON.stringify(plan)).digest("hex");
   const requiresOwner = state.level !== "debug" && (state.level === "approval" || plan.owner_cooperation.length > 0);
   return next(state, {

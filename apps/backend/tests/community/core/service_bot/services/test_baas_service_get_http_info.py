@@ -5,6 +5,7 @@ get_http_info was refactored to use self._http (the injected HttpClient port).
 """
 from __future__ import annotations
 
+import logging
 from unittest.mock import MagicMock
 
 import httpx
@@ -22,6 +23,7 @@ from agentclaw.community.core.service_bot.services.baas_service import (
     HttpConnectionInfo,
 )
 from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasBotNotFoundError,
     BaasNoActiveDevicesError,
     BaasTransientServiceError,
 )
@@ -139,19 +141,66 @@ def test_get_http_info_binding_not_found_raises(baas_service, fake_binding_repo)
         )
 
 
-def test_get_http_info_404_raises(baas_service, http):
-    """Container/BaaS returns 404 -> raise BaasServiceError."""
-    http.set_response("get", _err_resp(404, {"error": "bot_not_found", "message": "Bot not found"}))
+def test_get_http_info_404_raises(baas_service, http, caplog):
+    """Unstructured 404 -> raise generic BaasServiceError without logging or leaking response body."""
+    sentinel = "dummy-unstructured-404-body-sentinel"
+    http.set_response(
+        "get",
+        _err_resp(404, {"error": "bot_not_found", "message": sentinel}),
+    )
 
-    with pytest.raises(BaasServiceError, match="404"):
-        baas_service.get_http_info(bind_id=42, port=20010, path="/x")
+    with caplog.at_level(logging.INFO):
+        with pytest.raises(BaasServiceError, match="404") as caught:
+            baas_service.get_http_info(bind_id=42, port=20010, path="/x")
+    assert type(caught.value) is BaasServiceError
+    assert caught.value.__cause__ is None
+    assert sentinel not in str(caught.value)
+    assert any(r.levelno == logging.ERROR for r in caplog.records)
+    assert sentinel not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"detail": {"error": "BOT_NOT_FOUND"}},
+        {"detail": {"error_code": "BOT_NOT_FOUND"}},
+    ],
+)
+def test_get_http_info_structured_bot_not_found_is_typed_and_info_logged(
+    baas_service, http, caplog, payload
+):
+    http.set_response("get", _err_resp(404, payload))
+
+    with caplog.at_level(logging.INFO):
+        with pytest.raises(BaasBotNotFoundError, match="bot-uuid-001"):
+            baas_service.get_http_info(bind_id=42, port=20010, path="/x")
+
+    assert any(
+        r.levelno == logging.INFO and "bot not found" in r.getMessage()
+        for r in caplog.records
+    )
+    assert not any(r.levelno >= logging.ERROR for r in caplog.records)
 
 
 @pytest.mark.parametrize("error_code", ["NO_ACTIVE_DEVICES", "NO_DEVICES_FOUND"])
-def test_get_http_info_structured_offline_is_typed(baas_service, http, error_code):
+def test_get_http_info_structured_offline_is_typed(baas_service, http, caplog, error_code):
     http.set_response("get", _err_resp(404, {"detail": {"error": error_code}}))
-    with pytest.raises(BaasNoActiveDevicesError):
+    with caplog.at_level(logging.INFO):
+        with pytest.raises(BaasNoActiveDevicesError):
+            baas_service.get_http_info(bind_id=42, port=20010, path="/x")
+    assert any(
+        r.levelno == logging.INFO and "no active device" in r.getMessage()
+        for r in caplog.records
+    )
+    assert not any(r.levelno >= logging.ERROR for r in caplog.records)
+
+
+def test_get_http_info_read_timeout_is_transient(baas_service):
+    baas_service._http = MagicMock()
+    baas_service._http.get.side_effect = httpx.ReadTimeout("http-info slow")
+    with pytest.raises(BaasTransientServiceError) as caught:
         baas_service.get_http_info(bind_id=42, port=20010, path="/x")
+    assert isinstance(caught.value.__cause__, httpx.ReadTimeout)
 
 
 def test_get_http_info_service_failure_is_transient(baas_service, http):

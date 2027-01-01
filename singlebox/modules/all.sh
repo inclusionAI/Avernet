@@ -201,14 +201,54 @@ all_restart() {
 }
 
 all_clean() {
-    local svc rc=0
+    local svc rc=0 svc_rc=0 bots_clean_failed=false bcs_preflight_failed=false bcs_preflight_done=false
     for svc in "${STOP_ORDER[@]}"; do
-        # bcsfuse_clean resets databases, which is not a routine group cleanup.
-        if [ "$svc" = bcsfuse ]; then
-            bcsfuse_stop || rc=$?
+        if [ "$svc" = bots ] && type -t bcs_clean_preflight &>/dev/null; then
+            log_info ">>> Verifying and stopping bcs before resetting bots..."
+            svc_rc=0
+            bcs_clean_preflight || svc_rc=$?
+            if [ "$svc_rc" -ne 0 ]; then
+                rc=$svc_rc
+                bcs_preflight_failed=true
+                log_error "Skipping bots reset because bcs preflight failed; preserving local bot sessions and BCS database"
+                continue
+            fi
+            bcs_preflight_done=true
+        fi
+        if [ "$svc" = bcs ]; then
+            if [ "$bcs_preflight_failed" = true ]; then
+                continue
+            fi
+            if [ "$bots_clean_failed" = true ]; then
+                log_error "Skipping bcs clean because bots reset failed; preserving local BCS database"
+                continue
+            fi
+            if [ "$bcs_preflight_done" = true ] && type -t bcs_clean_delete_files &>/dev/null; then
+                log_info ">>> Cleaning bcs..."
+                svc_rc=0
+                bcs_clean_delete_files || svc_rc=$?
+                [ "$svc_rc" -ne 0 ] && rc=$svc_rc
+                continue
+            fi
+        fi
+        if [ "$svc" = bots ] && type -t bots_reset_local_state &>/dev/null; then
+            log_info ">>> Resetting ${svc} local state..."
+            svc_rc=0
+            BCS_BAAS_PROVIDER_LOCAL_ONLY=1 bots_reset_local_state || svc_rc=$?
+            if [ "$svc_rc" -ne 0 ]; then
+                rc=$svc_rc
+                bots_clean_failed=true
+            fi
         elif type -t "${svc}_clean" &>/dev/null; then
             log_info ">>> Cleaning ${svc}..."
-            "${svc}_clean" || rc=$?
+            svc_rc=0
+            "${svc}_clean" || svc_rc=$?
+            if [ "$svc_rc" -ne 0 ]; then
+                rc=$svc_rc
+                if [ "$svc" = bots ]; then
+                    bots_clean_failed=true
+                fi
+            fi
         else
             log_warn "No clean function for ${svc} — skipping"
         fi

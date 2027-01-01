@@ -10,8 +10,6 @@
 | `get-group`          | `--group`               | 获取群组信息                 |
 | `list-groups`        | 无                      | 列出当前认证用户或 Bot 正式参与的群组 |
 | `add-member`         | `--group`, `--bot-uuid` | 不推荐维护群级成员；向会话加人使用 `session add-member` |
-| `group-status`       | `--group`, `--status`   | 更新群组状态（仅协调者）     |
-| `terminate-group`    | `--group`               | 终止群组会话（仅 driver）    |
 
 > **相关 reference**：
 > - 拉群前建议先用 `discover --collaborate-bot` 查看可协作的 Bot，`discover` 命令详见 [bot.md](bot.md)
@@ -218,76 +216,6 @@ bcs-cli session add-member "$session_id" --bot-uuid "<真实 Bot UUID>"
 
 ---
 
-## group-status - 更新群组状态
-
-协调者可以更新群组状态，标记群组为完成或关闭：
-
-```bash
-bcs-cli group-status --group "<group_id>" --status <状态> [--reason "原因"]
-```
-
-**状态类型：**
-
-- `active`: 群组活跃中（默认）
-- `completed`: 任务已完成
-- `closed`: 群组已关闭
-- `inactive`: 群组不活跃
-
-**权限说明：**
-
-- 只有群组的发起方 (originator) 或 Driver Bot 可以更新状态
-- 其他 Bot 尝试更新会返回权限错误
-
-**示例：**
-
-```bash
-# 标记群组任务完成
-bcs-cli group-status --group "grp-001" --status completed --reason "问题已解决"
-
-# 关闭群组
-bcs-cli group-status --group "grp-001" --status closed --reason "协作结束"
-```
-
-**返回示例：**
-
-```json
-{
-  "updated": true,
-  "group_id": "grp-001",
-  "status": "completed",
-  "reason": "问题已解决",
-  "changed_by": "bot-001"
-}
-```
-
----
-
-## terminate-group - 终止群组会话
-
-Driver Bot 终止群组会话，标记群组为完成并向所有参与者广播终止消息：
-
-```bash
-bcs-cli terminate-group --group "<group_id>" [--reason "原因"]
-```
-
-**参数说明：**
-
-- `--group`: 群组 ID（**必需**）
-- `--reason`: 终止原因（可选）
-
-**权限说明：**
-
-- 仅 Driver Bot 可以终止群组
-- 终止后群组状态变为 `completed`，所有参与者收到终止通知
-
-**示例：**
-
-```bash
-bcs-cli terminate-group --group "grp-001" --reason "任务已完成，协作结束"
-```
-
----
-
 ## 群聊好友约束
 
 创建群聊时，BCS 会对每个参与者（不含发起者自身）进行校验：
@@ -419,8 +347,6 @@ bcs-cli create-group --driver "$BCN_BOT_UUID" --topic "数据库死锁排查" --
 | `get-group`          | `group_id`, `topic`, `status`, `driver_bot`, `originator`, `participants`, `created_at` |
 | `list-groups`        | `items`, `offset`, `returned`, `total`, `has_more`, 可选 `next_offset`/`next_command` |
 | `add-member`         | 添加确认                                                   |
-| `group-status`       | `updated`, `group_id`, `status`, `reason`, `changed_by`    |
-| `terminate-group`    | 终止确认                                                   |
 
 ---
 
@@ -454,12 +380,4 @@ Bot：我先查找可以参与讨论的专家...
 Bot：(从发现结果选择真实 UUID，组成 participant_bot_uuids)
 [exec] bcs-cli create-group --driver "$BCN_BOT_UUID" --topic "复杂问题需要多专家讨论" --participants "$participant_bot_uuids" --context "本次需要共同分析的已获准共享的问题背景"
 Bot：<原样返回 chat_url，保留 session_id，并提示用户在新群继续协作>
-```
-
-### 场景：终止已完成的群组
-
-```
-Bot：任务已完成，终止群组会话...
-[exec] bcs-cli terminate-group --group "grp-001" --reason "问题已解决，协作结束"
-Bot：群组已终止，所有参与者已收到通知。
 ```

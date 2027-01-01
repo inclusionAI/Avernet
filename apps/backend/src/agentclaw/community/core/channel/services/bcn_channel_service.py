@@ -16,6 +16,7 @@ from agentclaw.community.core.channel.channel_service_protocol import (
 )
 from agentclaw.community.core.channel.errors import (
     ChannelBindingConflictError,
+    ChannelBindingTarget,
     ChannelNotFoundError,
     ChannelSyncError,
 )
@@ -32,6 +33,24 @@ _SAFE_CONFIG = {
     "final_display",
     "send_mode",
 }
+
+
+def _conflicting_target(payload: object) -> ChannelBindingTarget | None:
+    """Allow only the authorized projection from the legacy BCN create route."""
+    if not isinstance(payload, dict) or payload.get("code") != "conflict":
+        return None
+    params = payload.get("params")
+    target = params.get("conflicting_target") if isinstance(params, dict) else None
+    if not isinstance(target, dict):
+        return None
+    kind, identifier, name = target.get("type"), target.get("id"), target.get("name")
+    if kind not in ("bot", "group"):
+        return None
+    if not isinstance(identifier, str) or not identifier.strip():
+        return None
+    if name is not None and not isinstance(name, str):
+        return None
+    return ChannelBindingTarget(kind, identifier, (name or "").strip() or None)
 
 
 class BcnChannelService:
@@ -68,7 +87,15 @@ class BcnChannelService:
         except HttpClientRequestError as exc:
             raise ChannelSyncError("BCN channel request unavailable") from exc
         if response.status_code == 409:
-            raise ChannelBindingConflictError("BCN binding already exists")
+            target = None
+            if method == "post" and path == _BASE:
+                try:
+                    target = _conflicting_target(response.json())
+                except ValueError:
+                    pass  # Older or non-JSON conflict responses still mean 409.
+            raise ChannelBindingConflictError(
+                "BCN binding already exists", target=target
+            )
         if response.status_code == 404:
             raise ChannelNotFoundError("BCN binding not found")
         if not 200 <= response.status_code < 300:

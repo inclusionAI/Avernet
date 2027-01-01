@@ -159,6 +159,10 @@ ChannelBindingPage:
   additionalProperties: false
   required: [items]
   properties:
+    callback_url:
+      type: string
+      format: uri
+      description: Deployment-configured DingTalk callback URL for a group by-target query. Omitted when unavailable.
     items:
       type: array
       items: { $ref: "#/ChannelBinding" }
@@ -242,7 +246,11 @@ ChannelsBindingsCollectionPath:
             schema: { $ref: ../shared.yaml#/ErrorEnvelope }
       "409":
         x-error-codes: [channel_binding_conflict]
-        description: Conflict — an active binding already exists for the account.
+        description: >-
+          An active binding already exists for the account.
+          When the Human can read the original destination, data.details.conflicting_target
+          contains type (bot or group), id (full BCN ID) and name (nullable display name).
+          Otherwise details is omitted.
         content:
           application/json:
             schema: { $ref: ../shared.yaml#/ErrorEnvelope }

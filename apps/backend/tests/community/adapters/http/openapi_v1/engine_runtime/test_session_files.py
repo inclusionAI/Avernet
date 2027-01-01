@@ -1014,3 +1014,318 @@ def test_implicit_friend_lifecycle_keeps_existing_record_without_binding_resolut
     assert [name for name, _ in resources.calls] == [operation]
     assert runtime_bindings.requests == []
     assert resources.binding_requests == []
+
+
+def _wire_baas_backed_session_files(client, runtime_bindings, *, baas_http, general_http):
+    from unittest.mock import MagicMock
+
+    from agentclaw.community.core.service_bot.services.baas_service import BaasService
+    from agentclaw.community.core.service_bot.services.deploy.managed_composer import (
+        ManagedDeployConfigComposer,
+    )
+    from agentclaw.community.core.session_resources.engine_files import (
+        EngineSessionFilesService,
+    )
+    from agentclaw.community.plugins.community.device_adapter_transport import (
+        CommunityDeviceAdapterTransport,
+    )
+    from tests.community.core.service_bot.services.deploy._noop_storage_policy import (
+        NoopStoragePolicy,
+    )
+
+    binding_repo = MagicMock()
+    binding_repo.get_by_id.return_value = SimpleNamespace(device_id="bot-uuid-session-files")
+    baas_service = BaasService(
+        deploy_composer=ManagedDeployConfigComposer(
+            storage_path=MagicMock(),
+            sandbox_registry=MagicMock(),
+            bot_repo=MagicMock(),
+            storage_policy=NoopStoragePolicy(),
+        ),
+        startup_script_reader=MagicMock(**{"get_body.return_value": ""}),
+        baas_api_base="http://baas.fake",
+        tenant="team_claw",
+        template_uuid="tpl",
+        bot_repo=MagicMock(),
+        bot_publish_repo=MagicMock(),
+        system_config_service=MagicMock(),
+        storage_path=MagicMock(),
+        device_binding_repo=binding_repo,
+        default_ttl_minutes=10080,
+        sandbox_registry=MagicMock(),
+        http_client=baas_http,
+        general_http_client=general_http,
+        secret_resolver=MagicMock(),
+        common_whitelist_service=MagicMock(),
+        outbound_rule_provider=MagicMock(),
+    )
+    transport = CommunityDeviceAdapterTransport(baas_service)
+    resolver = MagicMock()
+    resolver.resolve_for_binding.return_value = SimpleNamespace(
+        conn_info={"binding_id": 101, "engine_port": 20003}
+    )
+    client.app.state.injector.binder.bind(
+        EngineSessionFilesProtocol,
+        to=EngineSessionFilesService(runtime_bindings, resolver, transport),
+    )
+
+
+def _baas_http_error_response(status_code: int, json_body: dict):
+    import httpx
+    from unittest.mock import MagicMock
+
+    resp = MagicMock()
+    resp.status_code = status_code
+    resp.text = str(json_body)
+    req = httpx.Request("GET", "http://baas.fake/api/v1/bots/bot-uuid-session-files/http-info")
+    resp.raise_for_status.side_effect = httpx.HTTPStatusError(
+        message=f"HTTP {status_code}",
+        request=req,
+        response=httpx.Response(status_code=status_code, json=json_body, request=req),
+    )
+    return resp
+
+
+def _baas_http_ok_response(http_url: str, token: str):
+    from unittest.mock import MagicMock
+
+    resp = MagicMock()
+    resp.raise_for_status.return_value = None
+    resp.json.return_value = {
+        "code": 0,
+        "data": {
+            "http_url": http_url,
+            "token": token,
+            "target": "TECLAW_bot@1:20003",
+        },
+    }
+    return resp
+
+
+@pytest.mark.parametrize(
+    ("method", "suffix"),
+    [
+        pytest.param("GET", "", id="list"),
+        pytest.param("DELETE", "/sr_1", id="delete"),
+        pytest.param("GET", "/sr_1/content", id="content"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("baas_status", "baas_payload"),
+    [
+        pytest.param(404, {"detail": {"error": "NO_ACTIVE_DEVICES", "diagnostic": "dummy-offline-marker"}}, id="no-active-devices"),
+        pytest.param(404, {"detail": {"error": "BOT_NOT_FOUND", "diagnostic": "dummy-not-found-marker"}}, id="bot-not-found"),
+    ],
+)
+def test_baas_not_ready_http_info_returns_enveloped_409_across_session_file_routes(
+    client, runtime_bindings, caplog, method, suffix, baas_status, baas_payload,
+):
+    from agentclaw.community.plugins.local.http_client import LocalHttpClient
+
+    baas_http = LocalHttpClient(base_url="http://baas.fake")
+    baas_http.set_response("get", _baas_http_error_response(baas_status, baas_payload))
+    general_http = LocalHttpClient(base_url="")
+    _wire_baas_backed_session_files(
+        client, runtime_bindings, baas_http=baas_http, general_http=general_http
+    )
+
+    with caplog.at_level("INFO"):
+        response = client.request(method, _base() + suffix)
+
+    body = fails(response, 409)
+    assert body["code"] == 409000
+    assert body["message"] == "Bot device is not ready"
+    assert body["data"] is None
+    assert "Traceback (most recent call last):" in caplog.text
+    for marker in ("dummy-offline-marker", "dummy-not-found-marker"):
+        assert marker not in response.text
+        assert marker not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("method", "suffix"),
+    [
+        pytest.param("GET", "", id="list"),
+        pytest.param("DELETE", "/sr_1", id="delete"),
+        pytest.param("GET", "/sr_1/content", id="content"),
+    ],
+)
+@pytest.mark.parametrize("failure_mode", ["baas_502", "baas_read_timeout"])
+def test_baas_transient_http_info_returns_enveloped_502_across_session_file_routes(
+    client, runtime_bindings, caplog, method, suffix, failure_mode,
+):
+    import httpx
+    from agentclaw.community.plugins.local.http_client import LocalHttpClient
+
+    baas_http = LocalHttpClient(base_url="http://baas.fake")
+    if failure_mode == "baas_502":
+        baas_http.set_response(
+            "get",
+            _baas_http_error_response(502, {"detail": "dummy-baas-502-upstream"}),
+        )
+    else:
+        def _timeout(*_args, **_kwargs):
+            raise httpx.ReadTimeout("dummy-baas-timeout-detail")
+
+        baas_http.set_override("get", _timeout)
+    general_http = LocalHttpClient(base_url="")
+    _wire_baas_backed_session_files(
+        client, runtime_bindings, baas_http=baas_http, general_http=general_http
+    )
+
+    with caplog.at_level("INFO"):
+        response = client.request(method, _base() + suffix)
+
+    body = fails(response, 502)
+    assert body["code"] == 502000
+    assert body["message"] == "Engine service error"
+    assert body["data"] is None
+    assert "Traceback (most recent call last):" in caplog.text
+    for marker in ("dummy-baas-502-upstream", "dummy-baas-timeout-detail"):
+        assert marker not in response.text
+        assert marker not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("method", "suffix"),
+    [
+        pytest.param("GET", "", id="list"),
+        pytest.param("DELETE", "/sr_1", id="delete"),
+        pytest.param("GET", "/sr_1/content", id="content"),
+    ],
+)
+def test_baas_unstructured_404_returns_enveloped_502_without_leaking_body(
+    client, runtime_bindings, caplog, method, suffix,
+):
+    from agentclaw.community.plugins.local.http_client import LocalHttpClient
+
+    sentinel = "dummy-unstructured-404-session-files-sentinel"
+    baas_http = LocalHttpClient(base_url="http://baas.fake")
+    baas_http.set_response(
+        "get",
+        _baas_http_error_response(404, {"error": "unknown_not_found", "message": sentinel}),
+    )
+    general_http = LocalHttpClient(base_url="")
+    _wire_baas_backed_session_files(
+        client, runtime_bindings, baas_http=baas_http, general_http=general_http
+    )
+
+    with caplog.at_level("INFO"):
+        response = client.request(method, _base() + suffix)
+
+    body = fails(response, 502)
+    assert body["code"] == 502000
+    assert body["message"] == "Engine service error"
+    assert body["data"] is None
+    assert "Traceback (most recent call last):" in caplog.text
+    assert sentinel not in response.text
+    assert sentinel not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("method", "suffix"),
+    [
+        pytest.param("GET", "", id="list"),
+        pytest.param("DELETE", "/sr_1", id="delete"),
+        pytest.param("GET", "/sr_1/content", id="content"),
+    ],
+)
+def test_direct_adapter_timeout_returns_enveloped_504_across_session_file_routes(
+    client, runtime_bindings, caplog, monkeypatch, method, suffix,
+):
+    import httpx
+    from unittest.mock import AsyncMock, MagicMock
+    from agentclaw.community.plugins.local.http_client import LocalHttpClient
+
+    dummy_auth = "dummy-proxypass-credential"
+    dummy_timeout_detail = "dummy-timeout-header-value"
+    adapter_url = "https://adapter.internal/proxypass/target/api/session-files"
+    baas_http = LocalHttpClient(base_url="http://baas.fake")
+    baas_http.set_response("get", _baas_http_ok_response(adapter_url, dummy_auth))
+    general_http = LocalHttpClient(base_url="")
+
+    def _adapter_timeout(*_args, **_kwargs):
+        raise httpx.ReadTimeout(
+            f"timed out talking to {adapter_url} with {dummy_auth} {dummy_timeout_detail}"
+        )
+
+    general_http.set_override("get", _adapter_timeout)
+    general_http.set_override("delete", _adapter_timeout)
+
+    async_client = MagicMock()
+    async_client.build_request.return_value = httpx.Request("GET", adapter_url)
+    async_client.send = AsyncMock(
+        side_effect=httpx.ReadTimeout(
+            f"stream timed out for {adapter_url} with {dummy_auth} {dummy_timeout_detail}"
+        )
+    )
+    async_client.aclose = AsyncMock()
+    monkeypatch.setattr(
+        "agentclaw.community.plugins.community.device_adapter_transport.httpx.AsyncClient",
+        lambda **_kwargs: async_client,
+    )
+
+    _wire_baas_backed_session_files(
+        client, runtime_bindings, baas_http=baas_http, general_http=general_http
+    )
+
+    with caplog.at_level("INFO"):
+        response = client.request(method, _base() + suffix)
+
+    body = fails(response, 504)
+    assert body["code"] == 504000
+    assert body["message"] == "Engine request timed out"
+    assert body["data"] is None
+    assert "Traceback (most recent call last):" in caplog.text
+    for marker in (dummy_auth, dummy_timeout_detail):
+        assert marker not in response.text
+        assert marker not in caplog.text
+    if suffix == "/sr_1/content":
+        async_client.aclose.assert_awaited_once()
+
+
+def test_direct_adapter_returned_504_on_content_returns_enveloped_504_and_closes_stream_and_client(
+    client, runtime_bindings, caplog, monkeypatch,
+):
+    import httpx
+    from unittest.mock import AsyncMock, MagicMock
+    from agentclaw.community.plugins.local.http_client import LocalHttpClient
+
+    dummy_auth = "dummy-proxypass-credential"
+    sentinel = "dummy-adapter-504-body-sentinel"
+    adapter_url = "https://adapter.internal/proxypass/target/api/session-files/sr_1/content"
+    baas_http = LocalHttpClient(base_url="http://baas.fake")
+    baas_http.set_response("get", _baas_http_ok_response(adapter_url, dummy_auth))
+    general_http = LocalHttpClient(base_url="")
+
+    stream_response = MagicMock()
+    stream_response.status_code = 504
+    stream_response.headers = {"x-internal-error": sentinel}
+    stream_response.aclose = AsyncMock()
+
+    async_client = MagicMock()
+    async_client.build_request.return_value = httpx.Request("GET", adapter_url)
+    async_client.send = AsyncMock(return_value=stream_response)
+    async_client.aclose = AsyncMock()
+    monkeypatch.setattr(
+        "agentclaw.community.plugins.community.device_adapter_transport.httpx.AsyncClient",
+        lambda **_kwargs: async_client,
+    )
+
+    _wire_baas_backed_session_files(
+        client, runtime_bindings, baas_http=baas_http, general_http=general_http
+    )
+
+    with caplog.at_level("INFO"):
+        response = client.get(_base() + "/sr_1/content")
+
+    body = fails(response, 504)
+    assert body["code"] == 504000
+    assert body["message"] == "Engine request timed out"
+    assert body["data"] is None
+    assert "Traceback (most recent call last):" in caplog.text
+    for marker in (dummy_auth, sentinel):
+        assert marker not in response.text
+        assert marker not in caplog.text
+    stream_response.aclose.assert_awaited_once()
+    async_client.aclose.assert_awaited_once()

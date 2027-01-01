@@ -224,7 +224,9 @@ bcs_binaries_stale() {
 }
 
 bcs_port_is_occupied() {
-    lsof -tiTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1
+    local rc=0
+    port_is_listening "$1" || rc=$?
+    return "$rc"
 }
 
 bcs_port_already_assigned() {
@@ -263,9 +265,13 @@ bcs_save_bot_ports() {
 
 bcs_assign_bot_ports() {
     [ "${BCS_BOT_PORT_AUTO}" = "1" ] || return 0
+    if ! check_command lsof; then
+        log_error "lsof is required for BCS_BOT_PORT_AUTO=1 port assignment"
+        return 1
+    fi
 
     _BCS_ASSIGNED_BOT_PORTS=""
-    local var label preferred port
+    local spec var label preferred port probe_rc
     for spec in \
         "BOT1_PORT:CEO" \
         "BOT2_PORT:产品经理" \
@@ -275,10 +281,37 @@ bcs_assign_bot_ports() {
         var="${spec%%:*}"
         label="${spec#*:}"
         eval "preferred=\${$var}"
+        case "$preferred" in
+            ''|*[!0-9]*)
+                log_error "Invalid preferred port for ${label}: ${preferred}"
+                return 1
+                ;;
+        esac
+        if [ "$preferred" -lt 1 ] || [ "$preferred" -gt 65535 ]; then
+            log_error "Preferred port for ${label} out of range (1..65535): ${preferred}"
+            return 1
+        fi
         port="$preferred"
 
-        while bcs_port_is_occupied "$port" || bcs_port_already_assigned "$port"; do
-            port=$((port + 1))
+        while :; do
+            if [ "$port" -gt 65535 ]; then
+                log_error "No available port found for ${label} starting at ${preferred} (exceeded 65535)"
+                return 1
+            fi
+            if bcs_port_already_assigned "$port"; then
+                port=$((port + 1))
+                continue
+            fi
+            probe_rc=0
+            bcs_port_is_occupied "$port" || probe_rc=$?
+            if [ "$probe_rc" -eq 1 ]; then
+                break
+            elif [ "$probe_rc" -eq 0 ]; then
+                port=$((port + 1))
+            else
+                log_error "Aborting automatic port assignment for ${label}: port ${port} probe failed (exit=${probe_rc})"
+                return 1
+            fi
         done
 
         if [ "$port" != "$preferred" ]; then
@@ -477,7 +510,8 @@ diagnose_bcs_local_stack_failure() {
             log_error "  ${line}"
         done
         log_error "Solution: prefer an isolated stack: ./singlebox/singlebox.sh --standalone restart all"
-        log_error "  Use a separate STANDALONE_OPENCLAW_ROOT for this stack; clean preserves existing bot identities."
+        log_error "  If those bot profiles and local BCS DB are disposable, reset them together with: $(singlebox_cmd clean bcs_bots)"
+        log_error "  Then rerun: $(singlebox_cmd restart all)"
         rm -f "$clean_log"
         return 0
     fi
@@ -671,9 +705,15 @@ start_bcs_binary() {
         fi
     fi
 
-    stop_port_processes_if_owned "${BCS_PORT}" "${PROJECT_ROOT}" "existing BCS"
-    if port_is_listening "${BCS_PORT}"; then
-        log_error "BCS port ${BCS_PORT} is already in use by a process outside this checkout. Stop it manually or override BCS_PORT."
+    stop_port_processes_if_owned "${BCS_PORT}" "${PROJECT_ROOT}" "existing BCS" "$(bcs_process_cmd_pattern)" || return 1
+    local bcs_port_rc=0
+    port_is_listening "${BCS_PORT}" || bcs_port_rc=$?
+    if [ "$bcs_port_rc" -ne 1 ]; then
+        if [ "$bcs_port_rc" -eq 0 ]; then
+            log_error "BCS port ${BCS_PORT} is already in use by a process outside this checkout. Stop it manually or override BCS_PORT."
+        else
+            log_error "Cannot verify BCS port ${BCS_PORT} is free before starting (probe exit=${bcs_port_rc})."
+        fi
         return 1
     fi
 
@@ -730,6 +770,7 @@ start_bcs_binary() {
     local waited=0
     while [ "$waited" -lt 60 ]; do
         if bcs_health_ready; then
+            bcs_record_instance_meta "$bcs_pid" "${BCS_PORT}" "${bcs_config_dir}" "${BCS_DATA_DIR}"
             log_info "BCS started successfully (PID: $bcs_pid) on port ${BCS_PORT}"
             return 0
         fi
@@ -793,11 +834,243 @@ bcs_start() {
     start_bcs_binary
 }
 
+bcs_process_cmd_pattern() {
+    local bin_name
+    bin_name="$(basename "${BCS_BIN:-bcs}")"
+    if [ -n "$bin_name" ] && [ "$bin_name" != "bcs" ]; then
+        local escaped
+        escaped="$(printf '%s' "$bin_name" | sed 's/[.[\\*^$()+?{|]/\\&/g')"
+        printf '^[[:space:]]*([^[:space:]]*/)?(bcs|%s)([[:space:]]|$)\n' "$escaped"
+    else
+        printf '^[[:space:]]*([^[:space:]]*/)?bcs([[:space:]]|$)\n'
+    fi
+}
+
+bcs_cleanup_trusted_root() {
+    if [ "${STANDALONE_MODE:-false}" = true ] && [ -n "${STANDALONE_RUNTIME_DIR:-}" ]; then
+        printf '%s\n' "${STANDALONE_RUNTIME_DIR}"
+    else
+        printf '%s\n' "${DEP_DIR:-}"
+    fi
+}
+
+_bcs_extract_process_env_var() {
+    local pid="$1" var_name="$2"
+    if [ -r "/proc/${pid}/environ" ]; then
+        tr '\0' '\n' < "/proc/${pid}/environ" 2>/dev/null | sed -n "s/^${var_name}=//p" | head -1
+        return 0
+    fi
+    if [ "$(uname -s)" = Darwin ]; then
+        ps eww -p "$pid" -o command= 2>/dev/null |
+            awk -v key="${var_name}=" '
+                {
+                    s = " " $0 " "
+                    pos = index(s, " " key)
+                    if (pos > 0) {
+                        rest = substr(s, pos + 1 + length(key))
+                        sub(/[[:space:]].*$/, "", rest)
+                        print rest
+                        exit 0
+                    }
+                }'
+    fi
+}
+
+_bcs_extract_process_config_dir() {
+    local pid="$1" val=""
+    if [ -r "/proc/${pid}/cmdline" ]; then
+        local argv=() arg="" argc idx=0
+        while IFS= read -r -d '' arg; do
+            argv+=("$arg")
+        done < "/proc/${pid}/cmdline"
+        [ -n "$arg" ] && argv+=("$arg")
+        argc="${#argv[@]}"
+        while [ "$idx" -lt "$argc" ]; do
+            case "${argv[$idx]}" in
+                --config-dir)
+                    idx=$((idx + 1))
+                    if [ "$idx" -lt "$argc" ]; then
+                        val="${argv[$idx]}"
+                    fi
+                    break
+                    ;;
+                --config-dir=*)
+                    val="${argv[$idx]#--config-dir=}"
+                    break
+                    ;;
+            esac
+            idx=$((idx + 1))
+        done
+    else
+        local cmd
+        cmd="$(ps -ww -p "$pid" -o command= 2>/dev/null || true)"
+        if [ -n "$cmd" ]; then
+            val="$(printf '%s\n' "$cmd" | awk '
+                {
+                    for (i = 1; i <= NF; i++) {
+                        if ($i == "--config-dir" && i < NF) { print $(i + 1); exit }
+                        if (index($i, "--config-dir=") == 1) { print substr($i, 14); exit }
+                    }
+                }')"
+        fi
+    fi
+    if [ -z "$val" ]; then
+        val="$(_bcs_extract_process_env_var "$pid" "BCS_CONFIG_DIR")"
+    fi
+    printf '%s\n' "$val"
+}
+
+_bcs_canonical_proc_path() {
+    local target="$1" pid="$2" proc_cwd=""
+    [ -n "$target" ] || return 1
+    case "$target" in
+        /*) ;;
+        *)
+            proc_cwd="$(process_cwd "$pid" 2>/dev/null || true)"
+            if [ -n "$proc_cwd" ]; then
+                target="${proc_cwd%/}/${target}"
+            fi
+            ;;
+    esac
+    canonical_dir "$target"
+}
+
+_bcs_trim_ws() {
+    local s="$1"
+    s="${s#"${s%%[![:space:]]*}"}"
+    s="${s%"${s##*[![:space:]]}"}"
+    printf '%s' "$s"
+}
+
+_bcs_process_start_time() {
+    local pid="$1" raw=""
+    [ -n "$pid" ] || return 1
+    raw="$(ps -p "$pid" -o lstart= 2>/dev/null || true)"
+    _bcs_trim_ws "$raw"
+}
+
+_bcs_instance_meta_file() {
+    local data_dir="${1:-${BCS_DATA_DIR:-${DEP_DIR}/bcs_data}}"
+    printf '%s/.bcs-instance.meta\n' "${data_dir%/}"
+}
+
+bcs_record_instance_meta() {
+    local fallback_pid="$1" port="$2" config_dir="$3" data_dir="$4"
+    [ -n "$data_dir" ] || return 0
+    local actual_pid="$fallback_pid" listener_pids="" start_time="" canon_cfg="" canon_data="" meta_file tmp_file
+    if [ -n "$port" ] && command -v lsof >/dev/null 2>&1; then
+        listener_pids="$(lsof -w -nP -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)"
+        if [ -n "$listener_pids" ]; then
+            actual_pid="$(printf '%s\n' "$listener_pids" | head -1)"
+        fi
+    fi
+    start_time="$(_bcs_process_start_time "$actual_pid")"
+    canon_cfg="$(canonical_dir "$config_dir")"
+    canon_data="$(canonical_dir "$data_dir")"
+    meta_file="$(_bcs_instance_meta_file "$data_dir")"
+    mkdir -p "$data_dir" 2>/dev/null || return 0
+    tmp_file="${meta_file}.tmp.$$"
+    {
+        printf 'PID=%s\n' "$actual_pid"
+        printf 'START_TIME=%s\n' "$start_time"
+        printf 'PORT=%s\n' "$port"
+        printf 'CONFIG_DIR=%s\n' "$canon_cfg"
+        printf 'DATA_DIR=%s\n' "$canon_data"
+    } > "$tmp_file" 2>/dev/null && mv -f "$tmp_file" "$meta_file" 2>/dev/null || rm -f "$tmp_file" 2>/dev/null || true
+}
+
+bcs_process_matches_instance() {
+    local pid="$1" require_verified="${2:-false}" alt_cfg="${3:-}"
+    local expected_cfg expected_data proc_cfg proc_data canon_cfg canon_data canon_alt="" verified=false
+
+    expected_cfg="$(canonical_dir "$(bcs_effective_config_dir)")"
+    expected_data="$(canonical_dir "${BCS_DATA_DIR:-${DEP_DIR}/bcs_data}")"
+    [ -n "$alt_cfg" ] && canon_alt="$(canonical_dir "$alt_cfg")"
+
+    proc_cfg="$(_bcs_extract_process_config_dir "$pid")"
+    proc_data="$(_bcs_extract_process_env_var "$pid" "BCS_DATA_DIR")"
+
+    if [ -n "$proc_cfg" ]; then
+        canon_cfg="$(_bcs_canonical_proc_path "$proc_cfg" "$pid")"
+        if [ "$canon_cfg" != "$expected_cfg" ] && { [ -z "$canon_alt" ] || [ "$canon_cfg" != "$canon_alt" ]; }; then
+            log_error "Refusing to stop BCS PID ${pid}: process config dir (${canon_cfg}) does not match this instance (${expected_cfg})"
+            return 1
+        fi
+        verified=true
+    fi
+
+    if [ -n "$proc_data" ]; then
+        canon_data="$(_bcs_canonical_proc_path "$proc_data" "$pid")"
+        if [ "$canon_data" != "$expected_data" ]; then
+            log_error "Refusing to stop BCS PID ${pid}: process data dir (${canon_data}) does not match this instance (${expected_data})"
+            return 1
+        fi
+        verified=true
+    fi
+
+    if [ "$require_verified" = true ] && [ "$verified" != true ]; then
+        log_error "Refusing to stop BCS PID ${pid}: cannot verify config/data directory ownership for persisted port"
+        return 1
+    fi
+
+    return 0
+}
+
+bcs_stop_port_processes_if_owned() {
+    local port="$1" label="$2" policy="${3:-strict}" require_verified="${4:-false}" alt_cfg="${5:-}"
+    local cmd_pattern pids="" pid probe_rc=0 stop_rc=0 cwd command
+    cmd_pattern="$(bcs_process_cmd_pattern)"
+
+    pids="$(port_listening_pids "$port")" || probe_rc=$?
+    if [ "$probe_rc" -eq 1 ]; then
+        return 0
+    fi
+    if [ "$probe_rc" -ne 0 ]; then
+        return "$probe_rc"
+    fi
+
+    for pid in $pids; do
+        if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+            continue
+        fi
+        cwd="$(process_cwd "$pid")"
+        if [ -z "$cwd" ]; then
+            log_error "Refusing to stop ${label} on port ${port} PID ${pid}: cannot verify process cwd"
+            stop_rc=1
+            continue
+        fi
+        if ! path_is_under_dir "$cwd" "${PROJECT_ROOT}"; then
+            log_error "Refusing to stop ${label} on port ${port} PID ${pid}: process is outside current checkout (cwd=${cwd})"
+            stop_rc=1
+            continue
+        fi
+        command="$(process_command "$pid")"
+        if ! [[ "$command" =~ $cmd_pattern ]]; then
+            log_error "Refusing to stop ${label} on port ${port} PID ${pid}: command does not match expected service (${command:-unknown})"
+            stop_rc=1
+            continue
+        fi
+        if ! bcs_process_matches_instance "$pid" "$require_verified" "$alt_cfg"; then
+            stop_rc=1
+            continue
+        fi
+        terminate_process "$pid" "${label} on port ${port}"
+    done
+
+    [ "$policy" = strict ] || return 0
+    return "$stop_rc"
+}
+
 bcs_stop() {
     log_info "Stopping BCS service..."
     mkdir -p "${LOG_DIR}" || return $?
 
-    stop_port_processes_if_owned "${BCS_PORT}" "${PROJECT_ROOT}" "BCS" || return $?
+    local rc=0
+    bcs_stop_port_processes_if_owned "${BCS_PORT}" "BCS" strict false || rc=$?
+    if [ "$rc" -eq 1 ]; then
+        log_error "Owner: $(port_listener_summary "$BCS_PORT"). Stop it manually or use --bcs-port <port>."
+    fi
+    [ "$rc" -eq 0 ] || return "$rc"
 
     log_info "BCS stopped"
 }
@@ -821,27 +1094,256 @@ remove_owned_bcn_plugin_symlink() {
     local current_target
     current_target="$(readlink "$plugin_link")"
     if [ "$current_target" = "$plugin_src" ] || { [ -n "$npm_dir" ] && [ "$current_target" = "$npm_dir" ]; }; then
-        rm -f "$plugin_link"
+        rm -f "$plugin_link" || return 1
         log_info "Removed BCN plugin symlink: ${plugin_link}"
     else
         log_info "BCN plugin symlink points elsewhere, keeping: ${plugin_link} -> ${current_target}"
     fi
 }
 
-bcs_clean() {
-    log_info "Cleaning BCS local runtime data..."
+bcs_persisted_ports() {
+    local effective_dir runtime_dir extra_dir dirs=() d file line port seen="" awk_rc
+    effective_dir="$(bcs_effective_config_dir)"
+    runtime_dir="${BCS_RUNTIME_CONFIG_DIR:-}"
+    [ -n "$effective_dir" ] && dirs+=("$effective_dir")
+    if [ -n "$runtime_dir" ] && [ "$runtime_dir" != "$effective_dir" ]; then
+        dirs+=("$runtime_dir")
+    fi
+    for extra_dir in "$@"; do
+        [ -n "$extra_dir" ] || continue
+        local dup=false
+        for d in "${dirs[@]+"${dirs[@]}"}"; do
+            if [ "$d" = "$extra_dir" ]; then
+                dup=true
+                break
+            fi
+        done
+        [ "$dup" = false ] && dirs+=("$extra_dir")
+    done
 
-    bcs_stop || return $?
+    for d in "${dirs[@]+"${dirs[@]}"}"; do
+        for file in "${d}/bcs-config.toml" "${d}/bcs-config-local.toml"; do
+            if [ ! -e "$file" ] && [ ! -L "$file" ]; then
+                continue
+            fi
+            if [ ! -f "$file" ] || [ -L "$file" ] || [ ! -r "$file" ]; then
+                log_error "Refusing to clean BCS: unreadable or non-regular config file: ${file}"
+                return 1
+            fi
+            awk_rc=0
+            line="$(awk '
+                /^[[:space:]]*\[/ { exit }
+                /^[[:space:]]*port[[:space:]]*=/ { print; exit }
+            ' "$file" 2>/dev/null)" || awk_rc=$?
+            if [ "$awk_rc" -ne 0 ]; then
+                log_error "Refusing to clean BCS: failed to read config file: ${file}"
+                return 1
+            fi
+            if [ -z "$line" ]; then
+                log_error "Refusing to clean BCS: missing top-level port in ${file}"
+                return 1
+            fi
+            port="$(printf '%s\n' "$line" | sed -n 's/^[[:space:]]*port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\)[[:space:]]*\(#.*\)\{0,1\}$/\1/p')"
+            if [ -z "$port" ] || [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then
+                log_error "Refusing to clean BCS: unreadable persisted port in ${file}: ${line}"
+                return 1
+            fi
+            case " ${seen} " in
+                *" ${port} "*) ;;
+                *)
+                    seen="${seen} ${port}"
+                    printf '%s\n' "$port"
+                    ;;
+            esac
+        done
+    done
+}
 
-    # The database (including WAL) holds bot identities. Only remove the
-    # generated files from prepare_bcs_runtime_config, never a whole tree.
-    local dir="${BCS_RUNTIME_CONFIG_DIR:-}"
-    if [ -z "$dir" ] || [ "$dir" = / ] || [ -L "$dir" ]; then
-        log_error "Refusing to clean unsafe BCS runtime config directory"
+_bcs_verify_no_open_db_holders() {
+    local bcs_data="$1" db_files=() f
+    for f in "${bcs_data}/bcs.db" "${bcs_data}/bcs.db-wal" "${bcs_data}/bcs.db-shm"; do
+        [ -e "$f" ] && db_files+=("$f")
+    done
+    [ "${#db_files[@]}" -gt 0 ] || return 0
+    command -v lsof >/dev/null 2>&1 || return 0
+    local err_file="" holders="" rc=0 err_msg=""
+    err_file="$(mktemp "${TMPDIR:-/tmp}/bcs-db-lsof.XXXXXX" 2>/dev/null)" || {
+        log_error "Refusing to clean BCS: cannot create temporary file for database holder check"
+        return 1
+    }
+    holders="$(lsof -w -t -- "${db_files[@]}" 2>"$err_file")" || rc=$?
+    err_msg="$(cat "$err_file" 2>/dev/null || true)"
+    rm -f -- "$err_file"
+    if [ "$rc" -eq 0 ] && [ -n "$holders" ]; then
+        log_error "Refusing to clean BCS: database files in ${bcs_data} are still open by PID(s): $(printf '%s' "$holders" | tr '\n' ' ')"
         return 1
     fi
+    if [ "$rc" -eq 1 ] && [ -z "$holders" ] && [ -z "$err_msg" ]; then
+        return 0
+    fi
+    log_error "Refusing to clean BCS: failed to verify database file holders in ${bcs_data} (lsof exit=${rc}${err_msg:+; ${err_msg}})"
+    return 1
+}
+
+bcs_stop_and_verify_clean_ports() {
+    local check_db_holders="${1:-false}"
+    local bcs_data="${BCS_DATA_DIR:-${DEP_DIR}/bcs_data}"
+    local meta_file="" meta_pid="" meta_start="" meta_port="" meta_cfg="" meta_data="" line
+    meta_file="$(_bcs_instance_meta_file "$bcs_data")"
+    if [ -e "$meta_file" ] || [ -L "$meta_file" ]; then
+        if [ ! -f "$meta_file" ] || [ -L "$meta_file" ] || [ ! -r "$meta_file" ]; then
+            log_error "Refusing to clean BCS: unreadable or non-regular instance metadata: ${meta_file}"
+            return 1
+        fi
+        while IFS= read -r line; do
+            case "$line" in
+                PID=*) meta_pid="${line#PID=}" ;;
+                START_TIME=*) meta_start="${line#START_TIME=}" ;;
+                PORT=*) meta_port="${line#PORT=}" ;;
+                CONFIG_DIR=*) meta_cfg="${line#CONFIG_DIR=}" ;;
+                DATA_DIR=*) meta_data="${line#DATA_DIR=}" ;;
+            esac
+        done < "$meta_file"
+        case "$meta_port" in
+            ''|*[!0-9]*)
+                log_error "Refusing to clean BCS: corrupted PORT in ${meta_file}: ${meta_port}"
+                return 1
+                ;;
+        esac
+        if [ "$meta_port" -lt 1 ] || [ "$meta_port" -gt 65535 ]; then
+            log_error "Refusing to clean BCS: out-of-range PORT in ${meta_file}: ${meta_port}"
+            return 1
+        fi
+    fi
+
+    local persisted_ports port seen=" ${BCS_PORT} "
+    persisted_ports="$(bcs_persisted_ports "$meta_cfg")" || return 1
+    if [ -n "$meta_port" ]; then
+        persisted_ports="${persisted_ports:+${persisted_ports}$'\n'}${meta_port}"
+    fi
+
+    check_command lsof || { log_error "Cannot verify BCS shutdown on port ${BCS_PORT} without lsof"; return 1; }
+    bcs_stop || return $?
+    require_port_available_after_owned_stop "${BCS_PORT}" "BCS" "use --bcs-port <port>" || return 1
+
+    while IFS= read -r port; do
+        [ -n "$port" ] || continue
+        case "$seen" in
+            *" ${port} "*) continue ;;
+        esac
+        seen="${seen}${port} "
+        log_info "Checking persisted BCS port ${port} before cleanup..."
+        bcs_stop_port_processes_if_owned "${port}" "BCS" strict true "$meta_cfg" || return $?
+        require_port_available_after_owned_stop "${port}" "BCS" "use --bcs-port ${port}" || return 1
+    done <<< "$persisted_ports"
+
+    if [ -n "$meta_pid" ] && [ -n "$meta_start" ]; then
+        case "$meta_pid" in
+            ''|*[!0-9]*) ;;
+            *)
+                local cur_start=""
+                cur_start="$(_bcs_process_start_time "$meta_pid")"
+                if [ -n "$cur_start" ] && [ "$cur_start" = "$meta_start" ]; then
+                    log_error "Refusing to clean BCS: recorded instance PID ${meta_pid} using ${bcs_data} is still running"
+                    return 1
+                fi
+                ;;
+        esac
+    fi
+
+    if [ "$check_db_holders" = true ]; then
+        _bcs_verify_no_open_db_holders "$bcs_data" || return 1
+    fi
+}
+
+bcs_dir_allows_file_deletion() {
+    local dir="$1" label="$2"
+    shift 2
+    if [ ! -e "$dir" ] && [ ! -L "$dir" ]; then
+        return 0
+    fi
+    if [ ! -d "$dir" ]; then
+        log_error "Refusing to clean ${label}: path is not a directory: ${dir}"
+        return 1
+    fi
+    if [ ! -w "$dir" ] || [ ! -x "$dir" ]; then
+        log_error "Refusing to clean ${label}: directory is not writable/searchable: ${dir}"
+        return 1
+    fi
+    local target
+    for target in "$@"; do
+        if [ -d "${dir}/${target}" ] && [ ! -L "${dir}/${target}" ]; then
+            log_error "Refusing to clean ${label}: expected file but found directory: ${dir}/${target}"
+            return 1
+        fi
+    done
+    local probe=""
+    if ! probe="$(mktemp "${dir}/.bcs-clean-preflight.XXXXXX" 2>/dev/null)"; then
+        log_error "Refusing to clean ${label}: directory is not writable (read-only filesystem or permission denied): ${dir}"
+        return 1
+    fi
+    rm -f -- "$probe" || {
+        log_error "Refusing to clean ${label}: failed to remove preflight probe in ${dir}"
+        return 1
+    }
+}
+
+bcs_clean_config() {
+    log_info "Cleaning BCS generated runtime config..."
+
+    local dir="${BCS_RUNTIME_CONFIG_DIR:-}"
+    local trusted_root
+    trusted_root="$(bcs_cleanup_trusted_root)"
+    if ! path_is_safe_cleanup_target "$dir" "$trusted_root"; then
+        log_error "Refusing to clean unsafe BCS runtime config directory: ${dir}"
+        return 1
+    fi
+    bcs_dir_allows_file_deletion "$dir" "BCS runtime config directory" "bcs-config.toml" "bcs-config-local.toml" "catalog-labels.toml" || return 1
+
+    bcs_stop_and_verify_clean_ports || return $?
+
     rm -f -- "$dir/bcs-config.toml" "$dir/bcs-config-local.toml" "$dir/catalog-labels.toml" || return $?
-    log_info "BCS generated config cleaned; database and bot identities preserved"
+    log_info "BCS generated config cleaned; database preserved"
+}
+
+bcs_clean_preflight() {
+    if [ -z "${BCS_DATA_DIR:-}" ] && [ -z "${DEP_DIR:-}" ]; then
+        log_error "Refusing to clean unsafe BCS data directory"
+        return 1
+    fi
+    local bcs_data="${BCS_DATA_DIR:-${DEP_DIR}/bcs_data}"
+    local trusted_root
+    trusted_root="$(bcs_cleanup_trusted_root)"
+    if { [ -z "${BCS_DATA_DIR:-}" ] && [ "${DEP_DIR:-}" = / ]; } || \
+       ! path_is_safe_cleanup_target "$bcs_data" "$trusted_root"; then
+        log_error "Refusing to clean unsafe BCS data directory: ${bcs_data}"
+        return 1
+    fi
+
+    local dir="${BCS_RUNTIME_CONFIG_DIR:-}"
+    if ! path_is_safe_cleanup_target "$dir" "$trusted_root"; then
+        log_error "Refusing to clean unsafe BCS runtime config directory: ${dir}"
+        return 1
+    fi
+
+    bcs_dir_allows_file_deletion "$bcs_data" "BCS data directory" "bcs.db" "bcs.db-shm" "bcs.db-wal" ".bcs-instance.meta" || return 1
+    bcs_dir_allows_file_deletion "$dir" "BCS runtime config directory" "bcs-config.toml" "bcs-config-local.toml" "catalog-labels.toml" || return 1
+
+    bcs_stop_and_verify_clean_ports true || return $?
+}
+
+bcs_clean_delete_files() {
+    local bcs_data="${BCS_DATA_DIR:-${DEP_DIR}/bcs_data}"
+    local dir="${BCS_RUNTIME_CONFIG_DIR:-}"
+    rm -f -- "${bcs_data}/bcs.db" "${bcs_data}/bcs.db-shm" "${bcs_data}/bcs.db-wal" "${bcs_data}/.bcs-instance.meta" || return $?
+    rm -f -- "$dir/bcs-config.toml" "$dir/bcs-config-local.toml" "$dir/catalog-labels.toml" || return $?
+    log_info "BCS local runtime data cleaned"
+}
+
+bcs_clean() {
+    log_info "Cleaning BCS local runtime data..."
+    bcs_clean_preflight || return $?
+    bcs_clean_delete_files
 }
 
 bcs_status() {

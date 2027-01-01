@@ -178,6 +178,9 @@ export function useGroupManagement(
         ? await channelBindingService.updateGroupDingTalkBindingConfig(existing.bindingId, config)
         : await channelBindingService.createGroupDingTalkBinding(groupId, config);
       if (!res.ok) {
+        if (res.error.alreadyHandled) return false;
+        // 新建失败交给绑定表单展示，保留完整的目标 ID 供用户核对。
+        if (!existing) throw new Error(res.error.friendlyMessage);
         notifyError(res, group, groupId);
         return false;
       }

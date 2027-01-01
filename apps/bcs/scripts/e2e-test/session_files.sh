@@ -38,12 +38,11 @@ story_session_file_workspace() {
     printf 'bcs-e2e-session-file-payload\n' > "$SF_TMP"
 
     _sf_cleanup() {
-        _cli_delete_group "$SF_GID"
         rm -f "$SF_TMP" "$SF_DL" "$SF_SHARE"
     }
 
     # --- setup: a PM-driven group + a session in it -------------------------
-    SF_GID="$(_cli_create_group)"
+    _cli_create_group SF_GID
     if [[ -z "$SF_GID" ]]; then
         fail "setup: create-group failed"
         TESTS_FAILED=$((TESTS_FAILED + 1)); TESTS_TOTAL=$((TESTS_TOTAL + 1)); _sf_cleanup; return
@@ -197,6 +196,7 @@ except Exception: print("1")')"
     fi
 
     _sf_cleanup
+    group_fixture_cleanup || return 1
 
     # 11. The enclosing fixture must also be independently unreachable.
     bot_get "/sessions/${SID}" PM

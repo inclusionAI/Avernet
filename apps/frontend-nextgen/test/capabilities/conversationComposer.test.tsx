@@ -7,6 +7,7 @@ import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
 import { useState } from 'react';
 const bot = { realBotId: 'b', botId: 'b:owner', ownerId: 'owner', botType: 'personal' } as ChatBotView;
+const desktop = { ...bot, botType: 'desktop', engineOwnerId: 'engine-owner', spaceId: 'space', isFriendBot: false };
 const session = { sessionId: 's', botId: bot.botId } as BotChatSessionView;
 const send = jest.fn();
 afterEach(() => extendCapabilities({ getConversationComposer: defaultCapabilities.getConversationComposer }));
@@ -55,13 +56,40 @@ it('keys extension state by bot, owner, session and runtime context', () => {
   );
   expect(screen.getByText('b/other/new')).toBeVisible();
 });
-it.each([null, { ...bot, ownerId: undefined }, { ...bot, botType: 'desktop' }])(
-  'does not guess identity or decorate unsupported target %j',
-  (target) => {
+it('passes desktop context to the registered composer extension', () => {
+  const Extension = jest.fn(({ context }: ConversationComposerProps) => <span>{context.botType} input</span>);
+  extendCapabilities({ getConversationComposer: () => ({ status: 'available', value: Extension }) });
+  render(
+    <ConversationComposerHost bot={desktop} session={session} onSend={send}>
+      {() => <span>normal input</span>}
+    </ConversationComposerHost>,
+  );
+  expect(Extension).toHaveBeenCalled();
+  expect(Extension.mock.calls[0][0].context).toEqual({
+    botId: 'b',
+    ownerId: 'owner',
+    knowledgeOwnerId: 'engine-owner',
+    sessionId: 's',
+    spaceId: 'space',
+    botType: 'desktop',
+    isFriendBot: false,
+    runtimeStage: 'draft',
+  });
+  expect(screen.getByText('desktop input')).toBeVisible();
+});
+
+it.each([
+  { bot: null, session },
+  { bot: { ...bot, ownerId: undefined }, session },
+  { bot: { ...desktop, realBotId: '' }, session },
+  { bot: desktop, session: null },
+])(
+  'keeps the original input without a bot identity or session: %j',
+  ({ bot: target, session: targetSession }) => {
     const Extension = jest.fn(() => <span>extension</span>);
     extendCapabilities({ getConversationComposer: () => ({ status: 'available', value: Extension }) });
     render(
-      <ConversationComposerHost bot={target} session={session} onSend={send}>
+      <ConversationComposerHost bot={target} session={targetSession} onSend={send}>
         {() => <span>normal input</span>}
       </ConversationComposerHost>,
     );
