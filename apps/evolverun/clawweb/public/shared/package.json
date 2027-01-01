@@ -55,6 +55,6 @@
     "typescript": "~6.0.2",
     "vitest": "3.2.7",
     "@vitest/coverage-v8": "3.2.7",
-    "ws": "^8.18.3"
+    "ws": "^8.23.4"
   }
 }
