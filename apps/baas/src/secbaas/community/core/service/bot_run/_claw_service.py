@@ -771,7 +771,7 @@ class ClawBotService(BotService):
                 )
         except Exception as e:
             raise BotServiceError(
-                f"Failed to materialize session {session_id}: {e}"
+                f"Failed to materialize session: {e} (session_id={session_id})"
             ) from e
 
     def _get_path_target(self, sandbox_id: str) -> str:

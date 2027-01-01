@@ -3759,13 +3759,17 @@ class TestMaterializeSession:
                 service, "_create_session_client", return_value=session_client
             ),
         ):
-            with pytest.raises(BotServiceError, match="Failed to materialize"):
+            with pytest.raises(BotServiceError, match="Failed to materialize") as exc:
                 await service._materialize_session(
                     session_id=PLANNED_SESSION_ID,
                     binding_info=_make_binding_info(),
                     context=None,
                     metadata={"tenant": TENANT},
                 )
+        # 底层根因必须置于长 session_id 之前，否则被平台日志摘要截断后无法分诊。
+        msg = str(exc.value)
+        assert msg.index("net") < msg.index("session_id=")
+        assert PLANNED_SESSION_ID in msg
 
     async def test_bot_service_error_passes_through(self, service):
         session_client = _make_session_client_stub()

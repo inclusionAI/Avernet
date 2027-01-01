@@ -1154,7 +1154,7 @@ class BaasBotService(BotService):
             raise
         except Exception as e:
             raise BotServiceError(
-                f"Failed to materialize session {session_id}: {safe_client_msg(e)}"
+                f"Failed to materialize session: {safe_client_msg(e)} (session_id={session_id})"
             ) from e
 
         # 持久化并回填 baas_session_id
