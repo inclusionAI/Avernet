@@ -17,6 +17,18 @@
 //!   attempts (pinned in the SQLite conformance suite; the MySQL classifier
 //!   itself is the plugin's structured `LockWaitTimeout` minted here).
 //!
+//! Scenario 3 is a positive control for the shared-scope lock this repository
+//! now routes append through (`SELECT ... LOCK IN SHARE MODE`): against the
+//! real CI MySQL the shared scope lock is COMPATIBLE with a concurrent shared
+//! lock on the same epoch row (two appends on one group do NOT serialize) and
+//! EXCLUSIVE against a `FOR UPDATE` (an append still mutually excludes a
+//! subscription/group mutation that holds the exclusive scope lock), so the
+//! shared lock is a genuine lock rather than a silent no-op read. This is the
+//! engine-deliverable half of the append-append non-serialization claim — the
+//! production target engine, which may implement `LOCK IN SHARE MODE` as a
+//! write lock, remains an out-of-PR-source verification item declared in the
+//! PR body.
+//!
 //! `BCS_TEST_MYSQL_URL` must point at an ISOLATED disposable EMPTY MySQL
 //! database; a missing URL fails the entry immediately and the URL is never
 //! logged. SQLite's `database is locked` is deliberately outside this
@@ -345,6 +357,153 @@ async fn session_create_lock_wait_contract_on_real_mysql() {
             })
             .await
             .expect("a create after the release must succeed");
+    }
+
+    // -- Scenario 3: the shared scope lock is a genuine shared lock -------
+    // The B0 fix replaced the append path's exclusive no-op UPSERT +
+    // `FOR UPDATE` with a single `SELECT ... LOCK IN SHARE MODE` (a shared
+    // scope lock held to commit). This positive control pins the
+    // engine-deliverable half of the append-append non-serialization claim
+    // on the real CI MySQL: while one connection holds the shared scope
+    // lock open, a second shared lock on the same epoch row is granted at
+    // once (two concurrent appends on one group do NOT serialize), while an
+    // exclusive `FOR UPDATE` blocks with a genuine lock-wait timeout (append
+    // still mutually excludes a subscription or group mutation that takes
+    // the exclusive scope lock). The production target engine, which may
+    // implement `LOCK IN SHARE MODE` as a write lock, stays an
+    // out-of-PR-source verification item declared in the PR body.
+    {
+        let group_id = "group-shlock-compat";
+        let group = GroupBuilder::new("driver").id(group_id).build();
+        groups.upsert(group).await.unwrap_or_else(|error| {
+            panic!("seed group {group_id} with its scope epoch row: {error:?}")
+        });
+        let epoch_rows = database
+            .plugin
+            .query(DbStatement::with_params(
+                "SELECT epoch FROM bcs_event_scope_epochs \
+                 WHERE env = ? AND scope_type = 'group' AND scope_id = ?",
+                vec![DbValue::from(ENV), DbValue::from(group_id)],
+            ))
+            .await
+            .expect("read the seeded scope epoch row");
+        assert_eq!(
+            epoch_rows.len(),
+            1,
+            "the seeded group owns exactly one epoch row for the shared-lock contract"
+        );
+
+        let url = std::env::var("BCS_TEST_MYSQL_URL")
+            .expect("BCS_TEST_MYSQL_URL must be set to run the ignored MySQL conformance gate");
+
+        // Connection A holds the shared scope lock open until the scenario
+        // releases it; it never waits, so it tolerates a long lock-wait timeout.
+        let mut holder_a = Conn::new(Opts::from_url(&url).expect("valid MySQL URL"))
+            .await
+            .expect("open the shared-lock holder connection A");
+        holder_a
+            .query_drop("SET SESSION innodb_lock_wait_timeout = 50")
+            .await
+            .expect("holder A never waits: it only holds");
+        holder_a
+            .query_drop("START TRANSACTION")
+            .await
+            .expect("holder A transaction");
+        holder_a
+            .query_drop(&format!(
+                "SELECT epoch FROM bcs_event_scope_epochs \
+                 WHERE env = '{ENV}' AND scope_type = 'group' AND scope_id = '{group_id}' \
+                 LOCK IN SHARE MODE"
+            ))
+            .await
+            .expect("holder A takes the shared scope lock on the epoch row");
+
+        // Connection B requests the same shared scope lock: compatible
+        // shared locks are granted without waiting, so concurrent appends
+        // on one group do NOT serialize behind one another on MySQL.
+        let mut seeker_b = Conn::new(Opts::from_url(&url).expect("valid MySQL URL"))
+            .await
+            .expect("open the shared-lock seeker connection B");
+        seeker_b
+            .query_drop("SET SESSION innodb_lock_wait_timeout = 2")
+            .await
+            .expect("seeker B tolerates a brief wait if the engine serializes shared reads");
+        seeker_b
+            .query_drop("START TRANSACTION")
+            .await
+            .expect("seeker B transaction");
+        let shared_started = Instant::now();
+        let shared = seeker_b
+            .query_drop(&format!(
+                "SELECT epoch FROM bcs_event_scope_epochs \
+                 WHERE env = '{ENV}' AND scope_type = 'group' AND scope_id = '{group_id}' \
+                 LOCK IN SHARE MODE"
+            ))
+            .await;
+        let shared_elapsed = shared_started.elapsed();
+        assert!(
+            shared.is_ok(),
+            "a concurrent shared scope lock is compatible with a held shared lock on MySQL: \
+             {shared:?}"
+        );
+        assert!(
+            shared_elapsed < Duration::from_secs(2),
+            "the concurrent shared lock must NOT wait behind another shared lock: \
+             {shared_elapsed:?}"
+        );
+        seeker_b
+            .query_drop("COMMIT")
+            .await
+            .expect("release seeker B's shared scope lock");
+
+        // Connection C requests the exclusive `FOR UPDATE` while holder A
+        // still keeps the shared scope lock: the S/X conflict blocks, so the
+        // short lock-wait timeout surfaces a genuine 1205 — append's shared
+        // lock still mutually excludes a subscription or group mutation.
+        let mut mutation_c = Conn::new(Opts::from_url(&url).expect("valid MySQL URL"))
+            .await
+            .expect("open the exclusive mutation connection C");
+        mutation_c
+            .query_drop("SET SESSION innodb_lock_wait_timeout = 1")
+            .await
+            .expect("mutation C waits one second before the contract reports a timeout");
+        mutation_c
+            .query_drop("START TRANSACTION")
+            .await
+            .expect("mutation C transaction");
+        let exclusive_started = Instant::now();
+        let exclusive = mutation_c
+            .query_drop(&format!(
+                "SELECT epoch FROM bcs_event_scope_epochs \
+                 WHERE env = '{ENV}' AND scope_type = 'group' AND scope_id = '{group_id}' \
+                 FOR UPDATE"
+            ))
+            .await;
+        let exclusive_elapsed = exclusive_started.elapsed();
+        assert!(
+            exclusive.is_err(),
+            "an exclusive scope lock MUST block behind a held shared lock on MySQL"
+        );
+        assert!(
+            exclusive_elapsed >= Duration::from_millis(900),
+            "the exclusive lock must have waited through a real server-side lock wait: \
+             {exclusive_elapsed:?}"
+        );
+        assert!(
+            exclusive_elapsed < Duration::from_secs(5),
+            "the exclusive lock must surface a lock-wait timeout, not hang: {exclusive_elapsed:?}"
+        );
+        let exclusive_error = format!("{:?}", exclusive.unwrap_err());
+        assert!(
+            exclusive_error.contains("1205") || exclusive_error.contains("Lock wait")
+                || exclusive_error.contains("lock wait"),
+            "the exclusive lock must surface a genuine lock-wait timeout: {exclusive_error}"
+        );
+
+        holder_a
+            .query_drop("ROLLBACK")
+            .await
+            .expect("release holder A's shared scope lock");
     }
 
     victim_manager.close().await;
