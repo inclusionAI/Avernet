@@ -355,6 +355,52 @@ fn mysql_declared_checksum_pins_pre_shim_file_sha256_for_056()
 }
 
 #[test]
+fn mysql_migration_plan_picks_up_unquoted_column_list_declared_record_checksum()
+-> Result<(), Box<dyn std::error::Error>> {
+    // The declared-checksum marker is an
+    // `INSERT ... INTO bcs_schema_migrations (<cols>) VALUES (N, ...)` clause.
+    // The two real migrations (001/056) backtick-quote the column identifiers,
+    // but unquoted ASCII identifiers are also legal MySQL; a future declared
+    // marker that drops the backticks must still be recognized as the real
+    // VALUES clause, not silently fall back to the whole-file sha256, which
+    // would record the wrong `checksum` and break `--check-db` continuity for
+    // that migration. The parser also keeps rejecting prose restatements of
+    // the tuple shape, so this test embeds an adversarial prose line that
+    // restates `VALUES (57, ...)` (with its own `(name, 'mysql', <ck>)` triple
+    // and an earlier prose `bcs_schema_migrations` mention) before the real
+    // unquoted marker; the real marker still wins. This test is red on the old
+    // parser, which only accepted backticked identifiers and would have
+    // silently fallen back to the whole-file sha256 for the unquoted form.
+    let temp_dir = tempfile::tempdir()?;
+    write_migration(
+        temp_dir.path(),
+        "057_unquoted_marker.sql",
+        "-- 057 header prose; the applier writes the bcs_schema_migrations row.\n\
+         -- Prose restating the tuple shape: see (name, 'mysql', 'wrong') VALUES (57, 'x', 'mysql', 'wrong') above.\n\
+         INSERT IGNORE INTO bcs_schema_migrations (version, name, dialect, checksum)\n\
+         VALUES (57, 'unquoted_marker', 'mysql', 'a-unquoted-form-declared-checksum');\n\
+         SELECT 1;",
+    )?;
+
+    let args = migrate_args(temp_dir.path());
+    let migrations = load_selected_migrations(&args)?;
+    let plan = mysql_migration_plan(&migrations[0]);
+
+    assert_eq!(plan.version, 57);
+    assert_eq!(plan.name, "unquoted_marker");
+    assert_eq!(plan.checksum, "a-unquoted-form-declared-checksum");
+    // The declared marker must win over the whole-file sha256 fallback; a
+    // parser that silently fell back for the unquoted column-list form would
+    // record the wrong checksum and break `--check-db` continuity.
+    assert_ne!(
+        plan.checksum,
+        sha256_hex(migrations[0].sql.as_bytes()),
+        "unquoted column-list declared marker must win over the sha256 fallback"
+    );
+    Ok(())
+}
+
+#[test]
 fn mysql_declared_record_checksum_parses_real_056_marker() {
     // Guard the real 056 migration file's recorded-checksum continuity: the
     // header prose (and this PR's whole purpose) requires that the parser
