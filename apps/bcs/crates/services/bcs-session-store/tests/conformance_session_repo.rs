@@ -1562,7 +1562,12 @@ async fn session_create_keeps_original_error_when_duplicate_key_value_ends_in_12
 /// session, the old session is deleted at a synchronization point before any
 /// retry could run, and the original POST must STILL not re-write the session
 /// nor emit a new `session.created` event — a wrongful retry would win the
-/// freed id and return 201.
+/// freed id and return 201. The conflicting key value ends in the `1205`
+/// digits so this scenario also independently exercises the original
+/// duplicate-key mis-classification fix: a backend whose pass-through
+/// duplicate-key error carried `1205` inside the key VALUE must not be
+/// reclassified as a lock wait (it is a 1062, not a 1205 header), so the
+/// rollback-confirmed marker is never minted and the freed id stays unwritten.
 #[tokio::test]
 async fn session_create_after_sync_delete_does_not_rewrite_session_or_event() {
     let inner = sqlite_db().await;
@@ -1584,6 +1589,10 @@ async fn session_create_after_sync_delete_does_not_rewrite_session_or_event() {
             assert!(
                 message.contains("ERROR 23000 (1062)"),
                 "the original conflict must survive the old session's deletion: {message}"
+            );
+            assert!(
+                message.contains("56ac1205"),
+                "the poisoned key value stays visible for diagnostics: {message}"
             );
         }
         other => panic!("expected InternalError, got {other:?}"),
@@ -1706,12 +1715,15 @@ impl DbPlugin for DuplicateKeySyncDeleteDb {
         .await;
         self.sync_delete_ran.store(true, Ordering::SeqCst);
         let conflict = duplicate_key_message(&format!(
-            "bcs_group_sessions:{}:duplicate",
+            "bcs_group_sessions:{}:56ac1205",
             self.session_id
         ));
         // The first attempt's 1062 conflict, as the backend surfaced it. The
-        // rollback-confirmed marker must NOT be minted: a duplicate key is not
-        // a lock wait, so the helper leaves this error untouched.
+        // key value ends in the `1205` digits so this also guards the original
+        // duplicate-key mis-classification fix: the rollback-confirmed marker
+        // must NOT be minted, since a duplicate key is not a lock wait even when
+        // its key value carries lock-wait-looking digits, so the helper leaves
+        // this error untouched and the freed id stays unwritten.
         let _ = steps;
         Err(DbError::Backend(conflict).into_lock_wait_rollback_confirmed())
     }
