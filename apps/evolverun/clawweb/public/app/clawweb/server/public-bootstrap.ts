@@ -395,6 +395,27 @@ export function createClawWebBootstrap(options: {
           "[clawweb] Insight SSO cookie was presented but failed server-side verification (HS256 signature, alg, exp, nbf, or payload shape). If authenticated Insight requests still return 401, verify CLAWWEB_INSIGHT_SSO_SECRET matches the IAM signing key and the token is HS256-signed. This warning is emitted at most once per process.",
         );
       };
+      // The default startup path (no `resolveVerifiedInsightPrincipal`) has no built-in
+      // IAM signature verifier, so a non-`dev` session reaching Insight carrying ONLY the
+      // SSO `IAM_TOKEN` cookie — the exact incident form — is intentionally fail-closed
+      // (401): trusting the unsigned base64 `sno` would let any caller forge an identity
+      // (or forge an admin `sno`/`sub` to reach the global `ownerUserId=*` scope). This is
+      // a one-time-per-process *delivery-chain* advisory — the public runner surfaces that,
+      // off `dev`, recovery requires a deployment to provision a secret (env
+      // `CLAWWEB_INSIGHT_SSO_SECRET` / YAML `insight.ssoHmacSecret`) for HS256 verification,
+      // or wire `createClawWebBootstrap({ resolveVerifiedInsightPrincipal })` with a real
+      // SSO verifier. It fires only when a cookie is actually presented (header-only /
+      // no-cookie requests never warn), never logs the cookie, and is unreachable when a
+      // deployment already wires a custom verifier (this default principal is bypassed
+      // then) or provisions a secret (`warnSsoVerifyFailureOnce` covers that path).
+      let noVerifierAdvised = false;
+      const adviseNoVerifierOnce = (): void => {
+        if (noVerifierAdvised) return;
+        noVerifierAdvised = true;
+        console.warn(
+          "[clawweb] Insight SSO cookie was presented but no verifier is provisioned (CLAWWEB_INSIGHT_SSO_SECRET / insight.ssoHmacSecret unset, and createClawWebBootstrap was called without resolveVerifiedInsightPrincipal). The public runner has no IAM signature verifier, so a non-loopback session carrying only the IAM_TOKEN cookie stays 401 (fail-closed) — the unsigned base64 payload is never trusted. To recover such session, provision CLAWWEB_INSIGHT_SSO_SECRET (config insight.ssoHmacSecret, HS256 shared with the IAM signing key) or pass resolveVerifiedInsightPrincipal to createClawWebBootstrap. This warning is emitted at most once per process.",
+        );
+      };
       const resolveVerifiedSsoCookieIdentity = (
         request: express.Request,
       ): { userId: string; sub?: string } | null => {
@@ -599,6 +620,19 @@ export function createClawWebBootstrap(options: {
         // A non-loopback `dev` request with no explicit identity stays 401.
         if (context.environment === "dev" && isLoopbackHost(request)) {
           return { userId: "dev_local", isAdmin: false };
+        }
+        // Off `dev`, a request reaching here is unauthenticated by every trusted
+        // channel. When it presented an SSO `IAM_TOKEN` cookie, that is the exact
+        // incident form (a logged-in browser session, non-loopback, no ingress-set
+        // identity header) — surface the one-time delivery-chain advisory so an
+        // operator sees that recovery needs a provisioned secret / a wired verifier
+        // (see `adviseNoVerifierOnce`). Header-only and no-cookie requests never warn.
+        if (
+          !ssoSecretKey &&
+          context.environment !== "dev" &&
+          (getRequestCookie(request, "IAM_TOKEN") ?? getRequestCookie(request, "_CHIPS-IAM_TOKEN"))
+        ) {
+          adviseNoVerifierOnce();
         }
         return null;
       };

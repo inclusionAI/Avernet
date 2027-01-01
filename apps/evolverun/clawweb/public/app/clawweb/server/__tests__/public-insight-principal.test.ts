@@ -752,6 +752,65 @@ it('does not emit the SSO-mismatch warning when no secret is provisioned — the
   expect(mismatchWarnings()).toBe(0);
 });
 
+it('emits a one-time delivery-chain advisory when a non-dev cookie-only Insight request is fail-closed with no verifier provisioned (the public runner has no IAM signature verifier; 401 stays, CLAWWEB_INSIGHT_SSO_SECRET / resolveVerifiedInsightPrincipal recover it; never on dev / no-cookie / header-only paths)', async () => {
+  const raw = new Database(':memory:'); const db = new SqliteDatabase(raw); state.db = db;
+  await runMigrations(db, 'sqlite');
+  // Open follow-up from the auto review: the default startup path (no
+  // resolveVerifiedInsightPrincipal) cannot safely verify the unsigned
+  // IAM_TOKEN cookie — the public runner has no IAM signature verifier. A non-dev
+  // session reaching Insight carrying only the SSO cookie (no ingress-set
+  // identity header) is the exact incident form and stays fail-closed (401); the
+  // runner surfaces a once-per-process advisory so an operator sees recovery
+  // requires provisioning CLAWWEB_INSIGHT_SSO_SECRET (yaml insight.ssoHmacSecret)
+  // or wiring resolveVerifiedInsightPrincipal. It never fires on dev (the
+  // loopback dev fallback stays the local path), on a no-cookie request, or on a
+  // header-only request that the ingress identity already serves.
+  const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const noVerifierWarnings = (): number =>
+    warnSpy.mock.calls.filter((call) => /no verifier is provisioned/.test(String(call[0] ?? ''))).length;
+
+  vi.stubEnv('PORT', '0');
+  let server: Server | undefined;
+  const listen = express.application.listen;
+  vi.spyOn(express.application, 'listen').mockImplementation(function (this: express.Application, ...args: Parameters<typeof listen>) {
+    server = listen.apply(this, args); return server;
+  });
+  lifecycle = await createClawWebBootstrap().start({
+    environment: 'prod', profile: 'public', config: { auth: { admins: ['admin-1'] } }, configSources: [],
+  });
+  if (!server!.listening) await once(server!, 'listening');
+  const base = `http://127.0.0.1:${(server!.address() as { port: number }).port}/api/insight/v1`;
+  const hostHeaders = (...pairs: ReadonlyArray<readonly [string, string]>): Record<string, string> => ({
+    Host: 'clawweb.example.test',
+    cookie: cookieHeaderFrom(...pairs),
+  });
+
+  // A non-dev cookie-only session is fail-closed (401) and surfaces the advisory once.
+  const cookieOnly = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', iamTokenCookie({ sno: '100001', sub: 'Example.User' })]));
+  expect(cookieOnly.status).toBe(401);
+  expect((cookieOnly.body as { code?: string }).code).toBe('UNAUTHORIZED');
+  expect(noVerifierWarnings()).toBe(1);
+
+  // A second such request is still 401 but does NOT advise again — once per process.
+  const again = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', iamTokenCookie({ sno: 'admin-1', sub: 'Admin.User' })]));
+  expect(again.status).toBe(401);
+  expect((again.body as { code?: string }).code).toBe('UNAUTHORIZED');
+  expect(noVerifierWarnings()).toBe(1);
+
+  // A non-dev no-cookie request is 401 and never advises (no cookie was presented).
+  const noCookie = await requestWithHost(base, '/overview', { Host: 'clawweb.example.test' });
+  expect(noCookie.status).toBe(401);
+  expect((noCookie.body as { code?: string }).code).toBe('UNAUTHORIZED');
+  expect(noVerifierWarnings()).toBe(1);
+
+  // A non-dev header-only request is served via the ingress identity (200) and never
+  // advises — the advisory is unreachable on the served path.
+  const headerOnly = await requestWithHost(base, '/overview', { Host: 'clawweb.example.test', 'X-Staff-Id': '100001' });
+  expect(headerOnly.status).toBe(200);
+  expect(headerOnly.body).toMatchObject({ scope: { userId: '100001', isAdmin: false } });
+  expect(noVerifierWarnings()).toBe(1);
+});
+
 it('resolves the admin gate from every co-present baseline admin channel (X-User-Id account), not just the selected principal, and rejects a staff_id-header admin conflict', async () => {
   const raw = new Database(':memory:'); const db = new SqliteDatabase(raw); state.db = db;
   await runMigrations(db, 'sqlite');

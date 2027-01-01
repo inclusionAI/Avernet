@@ -27,3 +27,23 @@ auth:
   log_admins: []
   bench_admins: []
   claw_evolve_admins: []
+
+# Insight Center SSO verification (root-cause recovery for the
+# /api/insight/v1/overview 401 on cookie-only browser sessions).
+#
+# The default startup path resolves the Insight caller from the ingress-trusted
+# identity headers (X-Staff-Id / staff_id / X-User-Id) and, in the loopback dev
+# environment, the staff_id cookie / dev_local fallback. A logged-in browser that
+# reaches Insight carrying ONLY the IAM_TOKEN / _CHIPS-IAM_TOKEN cookie (no
+# ingress-set identity header) is NOT trusted on the unsigned base64 payload —
+# that would let any caller forge an identity or an admin sno/sub. To recover such
+# a session the deployment provisions this HS256 shared secret (matching the IAM
+# signing key) so the cookie is verified server-side, or wires a deployment-owned
+# verifier via createClawWebBootstrap({ resolveVerifiedInsightPrincipal }).
+#
+# Leave empty here (never commit a credential). Set it out of band through the
+# CLAWWEB_INSIGHT_SSO_SECRET env var, which takes precedence over this value.
+# Empty / unset => cookie-only non-dev Insight requests stay 401 (fail-closed);
+# the runner emits a one-time-per-process advisory the first time this happens.
+insight:
+  ssoHmacSecret: ""
