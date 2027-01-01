@@ -293,6 +293,11 @@ async function stats(
       succeeded: "repair action reported succeeded",
       unverified: "applied episode whose phase is not settled",
       rescueRate: "rescued settled episodes / (rescued settled episodes + failed settled episodes)",
+      failureSignatureRecurrence: "rescued settled episodes whose exact workflowId + failureSignature appears again at a strictly later createdAt / rescued settled episodes; matching stays within the selected data range",
+      lessonPrecision: "succeeded settled episodes with lessonIdHit / settled episodes with lessonIdHit; analysis-degraded and unverified episodes are excluded from the denominator",
+      timeToRecovery: "mean createdAt delta between a matched proposed episode and rescued settled episode for the same workflow, flow, node and failure signature",
+      fallbackRate: "analysis-degraded episodes / received episodes",
+      costPerRescue: "mean analysisLatencyMs for rescued settled episodes with latency; a compute-cost proxy until token billing is available",
     } });
   } catch (error) {
     res.status(500).json({ error: "Internal Server Error", message: error instanceof Error ? error.message : String(error) });
@@ -317,7 +322,14 @@ async function detail(
       res.status(404).json({ error: "Not Found", message: "Guardian repair episode not found" });
       return;
     }
-    res.json({ episode });
+    res.json({ episode: {
+      episodeId: episode.episodeId,
+      workflowId: episode.workflowId,
+      nodeId: episode.nodeId,
+      resolution: episode.resolution,
+      analysisLatencyMs: episode.analysisLatencyMs,
+      failureSignature: episode.failureSignature,
+    } });
   } catch (error) {
     res.status(500).json({ error: "Internal Server Error", message: error instanceof Error ? error.message : String(error) });
   }

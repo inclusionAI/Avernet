@@ -220,9 +220,81 @@ export class GuardianRsiRepository {
       byResolution.set(episode.resolution, resolution);
     }
     const settledEpisodes = episodes.filter((episode) => episode.phase === "settled");
+    const metricEligibleSettledEpisodes = settledEpisodes.filter((episode) => episode.resolution !== "analysis-degraded");
     const failed = settledEpisodes.filter((episode) => episode.resolution === "failed").length;
     const rescued = settledEpisodes.filter((episode) => episode.resolution === "rescued").length;
     const applicableSettled = rescued + failed;
+
+    // Recurrence is deliberately conservative: only a strictly later createdAt
+    // in this query's selected range counts, and the workflow/signature pair is
+    // matched exactly. Episodes sharing a timestamp are not ordered guesses.
+    const settledByTime = new Map<number, GuardianRepairEpisode[]>();
+    for (const episode of metricEligibleSettledEpisodes) {
+      const group = settledByTime.get(episode.createdAt) ?? [];
+      group.push(episode);
+      settledByTime.set(episode.createdAt, group);
+    }
+    const laterWorkflowSignatures = new Set<string>();
+    let failureSignatureRecurrenceNumerator = 0;
+    for (const createdAt of [...settledByTime.keys()].sort((a, b) => b - a)) {
+      const group = settledByTime.get(createdAt) ?? [];
+      for (const episode of group) {
+        if (episode.resolution === "rescued"
+          && laterWorkflowSignatures.has(JSON.stringify([episode.workflowId, episode.failureSignature]))) {
+          failureSignatureRecurrenceNumerator += 1;
+        }
+      }
+      for (const episode of group) {
+        laterWorkflowSignatures.add(JSON.stringify([episode.workflowId, episode.failureSignature]));
+      }
+    }
+
+    // Lesson precision excludes analysis-degraded settled rows and all
+    // non-settled/unverified rows from both the numerator and denominator.
+    const lessonPrecisionEligibleEpisodes = metricEligibleSettledEpisodes.filter((episode) =>
+      Boolean(episode.lessonIdHit?.trim()));
+    const lessonPrecisionNumerator = lessonPrecisionEligibleEpisodes.filter((episode) => episode.succeeded).length;
+    const lessonPrecisionDenominator = lessonPrecisionEligibleEpisodes.length;
+
+    // Pair each settled rescue with the earliest unmatched proposal from the
+    // same execution identity and attempt sequence. flowId is the ClawMind run
+    // identity; runId is included when the host provides one. Strict timestamp
+    // and attempt ordering prevent same-event and cross-attempt guesses.
+    const proposalQueues = new Map<string, GuardianRepairEpisode[]>();
+    const recoveryDeltas: number[] = [];
+    const costSamples: number[] = [];
+    const chronological = [...episodes].sort((a, b) =>
+      a.createdAt - b.createdAt || a.episodeId.localeCompare(b.episodeId));
+    const recoveryKey = (episode: GuardianRepairEpisode): string => JSON.stringify([
+      episode.workflowId, episode.flowId, episode.runId ?? "", episode.nodeId,
+      episode.failureSignature, episode.scope,
+    ]);
+    for (const episode of chronological) {
+      const key = recoveryKey(episode);
+      if (episode.phase === "proposed") {
+        const queue = proposalQueues.get(key) ?? [];
+        queue.push(episode);
+        proposalQueues.set(key, queue);
+      } else if (episode.phase === "settled" && episode.resolution === "rescued") {
+        const queue = proposalQueues.get(key);
+        const proposalIndex = queue?.findIndex((candidate) =>
+          candidate.createdAt < episode.createdAt && candidate.attempt < episode.attempt);
+        if (queue && proposalIndex !== undefined && proposalIndex >= 0) {
+          const [proposal] = queue.splice(proposalIndex, 1);
+          recoveryDeltas.push(episode.createdAt - proposal.createdAt);
+        }
+        if (Number.isFinite(episode.analysisLatencyMs) && (episode.analysisLatencyMs ?? 0) >= 0) {
+          costSamples.push(episode.analysisLatencyMs ?? 0);
+        }
+      }
+    }
+    const sum = (values: number[]) => values.reduce((totalValue, value) => totalValue + value, 0);
+    const timeToRecoveryMsNumerator = sum(recoveryDeltas);
+    const timeToRecoveryMsDenominator = recoveryDeltas.length;
+    const costPerRescueMsNumerator = sum(costSamples);
+    const costPerRescueMsDenominator = costSamples.length;
+    const fallbackNumerator = episodes.filter((episode) => episode.resolution === "analysis-degraded").length;
+    const fallbackDenominator = total;
     return {
       total,
       received: total,
@@ -238,6 +310,29 @@ export class GuardianRsiRepository {
       appliedRate: total ? Number((applied / total).toFixed(4)) : 0,
       successRate: applied ? Number((succeeded / applied).toFixed(4)) : 0,
       rescueRate: applicableSettled ? Number((rescued / applicableSettled).toFixed(4)) : 0,
+      failureSignatureRecurrenceNumerator,
+      failureSignatureRecurrenceDenominator: rescued,
+      failureSignatureRecurrenceRate: rescued
+        ? Number((failureSignatureRecurrenceNumerator / rescued).toFixed(4))
+        : 0,
+      lessonPrecisionNumerator,
+      lessonPrecisionDenominator,
+      lessonPrecision: lessonPrecisionDenominator
+        ? Number((lessonPrecisionNumerator / lessonPrecisionDenominator).toFixed(4))
+        : 0,
+      timeToRecoveryMsNumerator,
+      timeToRecoveryMsDenominator,
+      timeToRecoveryMs: timeToRecoveryMsDenominator
+        ? Math.round(timeToRecoveryMsNumerator / timeToRecoveryMsDenominator)
+        : 0,
+      fallbackNumerator,
+      fallbackDenominator,
+      fallbackRate: fallbackDenominator ? Number((fallbackNumerator / fallbackDenominator).toFixed(4)) : 0,
+      costPerRescueMsNumerator,
+      costPerRescueMsDenominator,
+      costPerRescueMs: costPerRescueMsDenominator
+        ? Math.round(costPerRescueMsNumerator / costPerRescueMsDenominator)
+        : 0,
       byAction: [...byAction.values()],
       byResolution: [...byResolution.values()],
     };
