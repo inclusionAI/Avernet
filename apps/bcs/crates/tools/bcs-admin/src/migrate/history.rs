@@ -38,28 +38,89 @@ pub(super) fn mysql_declared_record_checksum(migration: &Migration) -> Option<St
     let compact = migration.sql.split_whitespace().collect::<Vec<_>>().join(" ");
     let lower = compact.to_ascii_lowercase();
     let marker = format!("values ({},", migration.number);
-    // Anchor the declared-checksum tuple on the `bcs_schema_migrations`
-    // table name so a prose comment that merely restates the `VALUES (N, ...)`
-    // pattern cannot shadow the real marker. Both the executable INSERT form
-    // (001 `init_schema`, which self-writes its record) and the comment-only
-    // form (056 `event_scope_epoch_backfill`, whose record the applier writes)
-    // reference `bcs_schema_migrations` immediately before the VALUES tuple.
-    // Scan every occurrence and accept the first one that both follows a
-    // `bcs_schema_migrations` reference and parses to a `(name, 'mysql', <ck>)`
-    // triple; fall back to whole-file sha256 elsewhere, as before.
+    // The declared-checksum tuple is the VALUES clause of an
+    // `INSERT ... INTO bcs_schema_migrations (...) VALUES (N, ...)` statement
+    // -- executable for 001 `init_schema` (which self-writes its record) and a
+    // `--` comment for 056 `event_scope_epoch_backfill` (whose record the
+    // applier writes). Anchor the marker on that statement: the text between
+    // the closest preceding `bcs_schema_migrations` reference and the
+    // `VALUES (N, ...)` tuple may only be a parenthesized column list
+    // (backticked identifiers, commas) plus an optional `--` line-comment
+    // marker, never prose. A prose comment that restates the `VALUES (N, ...)`
+    // pattern -- even one that quotes its own `(name, 'mysql', <ck>)` triple and
+    // has its own earlier `bcs_schema_migrations` mention -- has prose in that
+    // window and is skipped, so it cannot shadow the real marker. Fall back to
+    // the whole-file sha256 elsewhere, as before.
     let mut search_from = 0;
     while let Some(start) = lower[search_from..].find(&marker) {
         let abs_start = search_from + start;
         let preceding = &lower[..abs_start];
-        if preceding.rfind("bcs_schema_migrations").is_some() {
-            let values = parse_single_quoted_values(&compact[abs_start + marker.len()..]);
-            if values.len() >= 3 && values[1] == "mysql" {
-                return Some(values[2].clone());
+        if let Some(bs_idx) = preceding.rfind("bcs_schema_migrations") {
+            // `bcs_schema_migrations` is referenced inside backticks
+            // (`` `bcs_schema_migrations` ``) in both real forms, so the very
+            // next char after the name is its closing backtick; drop it before
+            // validating the column list so the backtick does not desync the
+            // in-backtick state of the clause scanner.
+            let mut seg_start = bs_idx + "bcs_schema_migrations".len();
+            if lower[seg_start..].starts_with('`') {
+                seg_start += 1;
+            }
+            let segment = &lower[seg_start..abs_start];
+            if is_bcs_schema_migrations_values_clause(segment) {
+                let values = parse_single_quoted_values(&compact[abs_start + marker.len()..]);
+                if values.len() >= 3 && values[1] == "mysql" {
+                    return Some(values[2].clone());
+                }
             }
         }
         search_from = abs_start + marker.len();
     }
     None
+}
+
+/// True iff `segment` -- the whitespace-normalized, lowercased text strictly
+/// between a `bcs_schema_migrations` reference and a `VALUES (N, ...)` tuple --
+/// is a parenthesized column list with an optional `--` line-comment marker:
+/// only structural tokens (`(`, `)`, `,`, `--`, whitespace) outside backticks,
+/// and identifiers only inside backticks. This is what a real
+/// `INSERT ... INTO bcs_schema_migrations (...) VALUES (N, ...)` puts in that
+/// window, in both the executable form (001) and the comment form (056, where
+/// the line break between the INSERT and the VALUES leaves a `--`). A column
+/// list (`(...)` with the backticked checksum column, present in both real
+/// forms) is required; that in turn rejects prose restatements of the tuple
+/// shape, which have words outside backticks in this window.
+fn is_bcs_schema_migrations_values_clause(segment: &str) -> bool {
+    let trimmed = segment.trim();
+    let mut in_backtick = false;
+    let mut saw_open = false;
+    let mut saw_close = false;
+    let mut chars = trimmed.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '`' => in_backtick = !in_backtick,
+            ' ' => {}
+            '(' if !in_backtick => saw_open = true,
+            ')' if !in_backtick => saw_close = true,
+            ',' if !in_backtick => {}
+            '-' if !in_backtick => {
+                // Only a `--` line-comment marker is allowed outside backticks.
+                if chars.peek() != Some(&'-') {
+                    return false;
+                }
+                let _ = chars.next();
+            }
+            _ => {
+                // Identifiers live inside backticks; anything else here is prose.
+                if !in_backtick {
+                    return false;
+                }
+                if !ch.is_ascii_alphanumeric() && ch != '_' && ch != '-' {
+                    return false;
+                }
+            }
+        }
+    }
+    saw_open && saw_close
 }
 
 pub(super) fn parse_single_quoted_values(input: &str) -> Vec<String> {

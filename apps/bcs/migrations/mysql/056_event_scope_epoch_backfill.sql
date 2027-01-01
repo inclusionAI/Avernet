@@ -18,8 +18,15 @@
 -- applier-written record) did not change. Do not edit the marker line: change
 -- prose only above or below it, and re-run the cut-over gate below, never
 -- this declared checksum. The parser anchors the marker on the
--- bcs_schema_migrations reference on the line above it, so a prose comment
--- that restates the `VALUES (56, ...)` pattern elsewhere cannot shadow it.
+-- `bcs_schema_migrations` INSERT statement whose VALUES clause it is: the
+-- text between a `bcs_schema_migrations` reference and the declared tuple
+-- may only be a parenthesized column list (plus a `--` line-comment marker),
+-- never prose. A header note that restates the tuple shape elsewhere can
+-- quote its own `(name, 'mysql', <checksum>)` triple and even mention
+-- `bcs_schema_migrations` earlier in the prose, yet still has prose in that
+-- window, so it is rejected and cannot shadow the real marker below, whose
+-- VALUES tuple is the VALUES clause of the `-- INSERT IGNORE INTO
+-- bcs_schema_migrations (...)` block.
 -- INSERT IGNORE INTO `bcs_schema_migrations` (`version`, `name`, `dialect`, `checksum`)
 -- VALUES (56, 'event_scope_epoch_backfill', 'mysql', '3757379528a2286ca69e9797a6e0e97a41b7cc8be337107226887302f9674aee');
 --

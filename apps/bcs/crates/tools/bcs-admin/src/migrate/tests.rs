@@ -272,15 +272,23 @@ fn mysql_migration_plan_picks_up_comment_only_declared_record_checksum_056()
     // 056's marker is a `--` comment (the applier writes the record), not an
     // executable INSERT. The parser must still recognize it, and must NOT be
     // tricked by a prose comment that restates the `VALUES (56, ...)` pattern
-    // before the real marker: the prose line below references `VALUES (56, ...,
-    // 'mysql', ...)` but no `bcs_schema_migrations`, so the parser (anchored on
-    // bcs_schema_migrations) must skip it and pick the real marker, which is
-    // preceded by the `bcs_schema_migrations` reference on the line above it.
+    // before the real marker. This test exercises the real fragile path, not a
+    // trivial one: the adversarial restatement quotes its own
+    // `(name, 'mysql', <ck>)` triple AND is preceded by an earlier prose
+    // `bcs_schema_migrations` mention (the applier-writes-the-row note), so a
+    // loose "bcs_schema_migrations appears somewhere before" anchor would
+    // accept the prose tuple and yield the wrong checksum. The parser must
+    // instead require the tuple to be the VALUES clause of an INSERT into
+    // bcs_schema_migrations -- the prose window has prose, not a column list --
+    // skip it, and pick the real marker, whose VALUES tuple is preceded by the
+    // `bcs_schema_migrations (<column list>)` of the `-- INSERT IGNORE INTO`
+    // line above it.
     let temp_dir = tempfile::tempdir()?;
     write_migration(
         temp_dir.path(),
         "056_event_scope_epoch_backfill.sql",
         "-- 056 event scope epoch backfill header prose; do not treat as marker.\n\
+         -- The applier writes the `bcs_schema_migrations` row, not this prose line.\n\
          -- For reference only, restating the tuple shape: see VALUES (56, 'not_this', 'mysql', 'not_the_marker') above.\n\
          -- INSERT IGNORE INTO `bcs_schema_migrations` (`version`, `name`, `dialect`, `checksum`)\n\
          -- VALUES (56, 'event_scope_epoch_backfill', 'mysql', 'a64-charhexplaceholder-recorded-by-applier');\n\
@@ -356,8 +364,10 @@ fn mysql_declared_record_checksum_parses_real_056_marker() {
     // 056 recorded. If a future header reword accidentally shadows the marker
     // or regenerates the value, this test fails before `--check-db` breakage
     // reaches production. The marker is anchored on the `bcs_schema_migrations`
-    // reference on the line above it, so prose restating `VALUES (56, ...)`
-    // cannot shadow it.
+    // INSERT statement whose VALUES clause it is (a column list sits between the
+    // `bcs_schema_migrations` reference and the tuple), so prose restating
+    // `VALUES (56, ...)` -- even with an earlier `bcs_schema_migrations` mention
+    // and its own quoted triple -- has prose in that window and cannot shadow it.
     let real_sql =
         include_str!("../../../../../migrations/mysql/056_event_scope_epoch_backfill.sql");
     let migration = Migration {
