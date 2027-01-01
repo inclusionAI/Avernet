@@ -1405,25 +1405,89 @@ class TestLocalManagementWebsocketHandler:
 
     @pytest.mark.asyncio
     async def test_unexpected_exception_in_handler(self) -> None:
-        """Unexpected exception during registration propagates and triggers cleanup."""
+        """Unexpected exception during registration closes with a structured 1011.
+
+        Regression: previously the handler re-raised, letting Starlette close
+        with an opaque 1011 "internal error" and an empty reason — every
+        transient registration failure surfaced to the platform monitor as an
+        undifferentiated internal error. The handler now owns the close frame,
+        advertising the exception type so the monitor and the mng daemon can
+        attribute the failure instead of seeing a bare "internal error".
+        """
         ws = self._make_ws(machine_id="m-001")
         cm = self._make_cm()
         cm._add_connection.side_effect = RuntimeError("Connection pool exhausted")
         svc = self._make_service()
 
-        with pytest.raises(RuntimeError, match="Connection pool exhausted"):
-            await local_management_websocket(
-                websocket=ws,
-                machine_id="m-001",
-                machine_name=None,
-                connection_manager=cm,
-                paas_service_factory=MagicMock(
-                    create_local_paas_service=MagicMock(return_value=svc)
-                ),
-            )
+        # Must not propagate — propagation was exactly the pre-fix behavior
+        # that lost the failure context at the WebSocket boundary.
+        await local_management_websocket(
+            websocket=ws,
+            machine_id="m-001",
+            machine_name=None,
+            connection_manager=cm,
+            paas_service_factory=MagicMock(
+                create_local_paas_service=MagicMock(return_value=svc)
+            ),
+        )
 
-        # Finally block still runs cleanup despite error in try
-        # (on_disconnect and remove_connection are called as best-effort)
+        # Accept happened, then the registration failure degraded to a
+        # structured 1011 close carrying the exception type on the reason.
+        ws.accept.assert_awaited_once()
+        ws.close.assert_awaited_once()
+        close_kwargs = ws.close.call_args.kwargs
+        assert close_kwargs["code"] == status.WS_1011_INTERNAL_ERROR
+        assert "RuntimeError" in close_kwargs["reason"]
+        assert "Connection pool exhausted" in close_kwargs["reason"]
+
+        # Finally block still runs best-effort cleanup despite the error
         cm._on_disconnect.assert_called()
         cm._remove_connection.assert_called()
         svc.handle_mng_disconnect.assert_awaited()
+
+    @pytest.mark.asyncio
+    async def test_device_creation_error_closes_1008_not_internal_error(self) -> None:
+        """DeviceCreationError (WR-05 fail-fast) closes 1008 with the typed reason.
+
+        A new machine whose Local template is not configured, or an ownership
+        migration failure (D-02), are configuration/policy problems — not
+        transient server faults. Surfacing them as 1011 "internal error" (the
+        pre-fix behavior, which re-raised everything) mis-categorizes them on
+        the platform monitor as internal errors. Mirror the REST routers'
+        typed-handling precedent (see local_paas_router.py, which re-raises
+        ``DeviceCreationError`` instead of masking it as a generic 500) by
+        closing the socket with 1008 carrying the typed reason.
+        """
+        from secbaas.community.api.device_manage import DeviceCreationError
+
+        ws = self._make_ws(machine_id="m-001")
+        cm = self._make_cm()
+        svc = self._make_service()
+        svc.handle_mng_register.side_effect = DeviceCreationError(
+            "LOCAL_TEMPLATE_NOT_CONFIGURED",
+            "no Local template configured for env prod",
+        )
+
+        await local_management_websocket(
+            websocket=ws,
+            machine_id="m-001",
+            machine_name="My Machine",
+            connection_manager=cm,
+            paas_service_factory=MagicMock(
+                create_local_paas_service=MagicMock(return_value=svc)
+            ),
+        )
+
+        ws.accept.assert_awaited_once()
+        ws.close.assert_awaited_once()
+        close_kwargs = ws.close.call_args.kwargs
+        assert close_kwargs["code"] == status.WS_1008_POLICY_VIOLATION
+        assert "DeviceCreationError" in close_kwargs["reason"]
+        assert "LOCAL_TEMPLATE_NOT_CONFIGURED" in close_kwargs["reason"]
+
+        # Registration reached the service (where it failed fast), and the
+        # finally block still best-effort cleans up the in-memory connection.
+        svc.handle_mng_register.assert_awaited_once()
+        cm._on_disconnect.assert_called_once_with("m-001")
+        cm._remove_connection.assert_called_once_with("m-001")
+        svc.handle_mng_disconnect.assert_awaited_once_with("m-001")
