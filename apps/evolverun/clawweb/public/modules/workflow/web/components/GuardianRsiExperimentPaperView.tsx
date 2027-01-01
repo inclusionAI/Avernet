@@ -4,11 +4,14 @@ import { guardianRsiExperimentApi, type GuardianRsiExperimentView } from '../api
 const panel = 'rounded-2xl border border-input bg-card p-5 shadow-sm'
 
 type Props = { workflowId?: string; globalMode?: boolean }
-type TimeRange = { fromMs?: number; toMs?: number }
+type TimeRange = { fromMs?: number; toMs?: number; requestId: number }
 
 function dateBoundary(value: string, endOfDay: boolean): number | undefined {
   if (!value) return undefined
-  const parsed = new Date(`${value}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}`).getTime()
+  const normalized = value.length === 10
+    ? `${value}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}`
+    : value
+  const parsed = new Date(normalized).getTime()
   return Number.isFinite(parsed) ? parsed : undefined
 }
 
@@ -25,10 +28,12 @@ export default function GuardianRsiExperimentPaperView({ workflowId, globalMode 
   const [error, setError] = useState('')
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
-  const [range, setRange] = useState<TimeRange>({})
+  const [range, setRange] = useState<TimeRange>({ requestId: 0 })
   const [rangeError, setRangeError] = useState('')
   const baseScope = globalMode ? { scope: 'all' as const } : workflowId ? { workflowId } : null
-  const scope = baseScope ? { ...baseScope, ...range } : null
+  const scope = baseScope
+    ? { ...baseScope, ...(range.fromMs === undefined ? {} : { fromMs: range.fromMs }), ...(range.toMs === undefined ? {} : { toMs: range.toMs }) }
+    : null
 
   useEffect(() => {
     let active = true
@@ -39,7 +44,7 @@ export default function GuardianRsiExperimentPaperView({ workflowId, globalMode 
       .then(result => { if (active) setExperiment(result.experiment) })
       .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : String(cause)) })
     return () => { active = false }
-  }, [globalMode, workflowId, range.fromMs, range.toMs])
+  }, [globalMode, workflowId, range.fromMs, range.toMs, range.requestId])
 
   if (!baseScope) return null
   const applyRange = (event: FormEvent<HTMLFormElement>) => {
@@ -47,28 +52,32 @@ export default function GuardianRsiExperimentPaperView({ workflowId, globalMode 
     const fromMs = dateBoundary(fromDate, false)
     const toMs = dateBoundary(toDate, true)
     if ((fromDate && fromMs === undefined) || (toDate && toMs === undefined)) {
-      setRangeError('请输入有效的日期范围')
+      setRangeError('请输入有效的时间范围')
       return
     }
     if (fromMs !== undefined && toMs !== undefined && fromMs > toMs) {
-      setRangeError('开始日期不能晚于结束日期')
+      setRangeError('开始时间不能晚于结束时间')
       return
     }
     setRangeError('')
-    setRange({ ...(fromMs === undefined ? {} : { fromMs }), ...(toMs === undefined ? {} : { toMs }) })
+    setRange(previous => ({
+      requestId: previous.requestId + 1,
+      ...(fromMs === undefined ? {} : { fromMs }),
+      ...(toMs === undefined ? {} : { toMs }),
+    }))
   }
   const clearRange = () => {
     setFromDate('')
     setToDate('')
     setRangeError('')
-    setRange({})
+    setRange(previous => ({ requestId: previous.requestId + 1 }))
   }
   const rangeControls = <form onSubmit={applyRange} className="mt-4 flex flex-wrap items-end gap-3 rounded-xl border border-input bg-muted/40 px-3 py-3" aria-label="Guardian RSI experiment time range">
-    <label className="text-xs text-muted-foreground">开始日期<input type="date" value={fromDate} onChange={event => setFromDate(event.target.value)} className="mt-1 block rounded-md border border-input bg-background px-2 py-1.5 text-sm text-foreground" /></label>
-    <label className="text-xs text-muted-foreground">结束日期<input type="date" value={toDate} onChange={event => setToDate(event.target.value)} className="mt-1 block rounded-md border border-input bg-background px-2 py-1.5 text-sm text-foreground" /></label>
+    <label className="text-xs text-muted-foreground">开始时间<input type="datetime-local" value={fromDate} onChange={event => setFromDate(event.target.value)} className="mt-1 block rounded-md border border-input bg-background px-2 py-1.5 text-sm text-foreground" /></label>
+    <label className="text-xs text-muted-foreground">结束时间<input type="datetime-local" value={toDate} onChange={event => setToDate(event.target.value)} className="mt-1 block rounded-md border border-input bg-background px-2 py-1.5 text-sm text-foreground" /></label>
     <button type="submit" className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground">重新查询</button>
     <button type="button" onClick={clearRange} className="rounded-md border border-input bg-background px-3 py-1.5 text-xs font-medium text-foreground">清除范围</button>
-    <span className="text-[11px] text-muted-foreground">查询与证据导出使用同一时间范围</span>
+    <span className="text-[11px] text-muted-foreground">可精确到分钟；查询与证据导出使用同一时间范围</span>
     {rangeError && <span role="alert" className="basis-full text-xs text-destructive">{rangeError}</span>}
   </form>
 
