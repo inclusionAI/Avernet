@@ -1,7 +1,7 @@
 import { fetchJson } from '@avernet/clawweb-shared/web/api/client'
-import type { GuardianRepairEpisode, GuardianRepairEpisodeStats } from '../../server/contracts/guardian-rsi.js'
+import type { GuardianRepairEpisode, GuardianRepairEpisodeDetail, GuardianRepairEpisodeStats } from '../../server/contracts/guardian-rsi.js'
 
-export type { GuardianRepairEpisode, GuardianRepairEpisodeStats }
+export type { GuardianRepairEpisode, GuardianRepairEpisodeDetail, GuardianRepairEpisodeStats }
 
 type GuardianRsiQuery = {
   workflowId?: string
@@ -37,7 +37,7 @@ export const guardianRsiApi = {
   listEpisodes(params: GuardianRsiQuery = {}): Promise<{ episodes: GuardianRepairEpisode[]; total: number; limit: number; offset: number }> {
     return fetchJson(scopePath(params, `episodes${queryString(params)}`))
   },
-  getEpisode(episodeId: string, params: Pick<GuardianRsiQuery, 'workflowId' | 'scope'> = {}): Promise<{ episode: GuardianRepairEpisode }> {
+  getEpisode(episodeId: string, params: Pick<GuardianRsiQuery, 'workflowId' | 'scope'> = {}): Promise<{ episode: GuardianRepairEpisodeDetail }> {
     return fetchJson(scopePath(params, `episodes/${encodeURIComponent(episodeId)}${queryString(params)}`))
   },
 }

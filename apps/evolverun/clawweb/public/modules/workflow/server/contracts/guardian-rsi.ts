@@ -50,6 +50,12 @@ export type GuardianRepairEpisodeQuery = {
   offset?: number;
 };
 
+/** Service-side allowlist returned by the detail endpoint. */
+export type GuardianRepairEpisodeDetail = Pick<
+  GuardianRepairEpisode,
+  "episodeId" | "workflowId" | "nodeId" | "resolution" | "analysisLatencyMs" | "failureSignature"
+>;
+
 export type GuardianRepairEpisodeStats = {
   total: number;
   received: number;
@@ -74,6 +80,18 @@ export type GuardianRepairEpisodeStats = {
   lessonPrecisionNumerator: number;
   lessonPrecisionDenominator: number;
   lessonPrecision: number;
+  /** Mean milliseconds from a matched proposed episode to a rescued settled episode. */
+  timeToRecoveryMsNumerator: number;
+  timeToRecoveryMsDenominator: number;
+  timeToRecoveryMs: number;
+  /** Analysis-degraded episodes / all received episodes. */
+  fallbackNumerator: number;
+  fallbackDenominator: number;
+  fallbackRate: number;
+  /** Analysis latency milliseconds per rescued episode; cost proxy until token billing is available. */
+  costPerRescueMsNumerator: number;
+  costPerRescueMsDenominator: number;
+  costPerRescueMs: number;
   byAction: Array<{ action: string; total: number; applied: number; succeeded: number }>;
   byResolution: Array<{ resolution: string; total: number }>;
 };

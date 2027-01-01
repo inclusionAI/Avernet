@@ -137,19 +137,28 @@ class DefaultSessionService(SessionService):
 
         repo = self._bot_session_repository
 
-        # Use update_context for atomic update of all fields
-        repo.update_context(
-            session_id=session_id,
-            result=result,
-            context=context,
-            err_msg=err_msg,
-        )
-
-        # Update status
+        # Transition status first so the row is never left RUNNING: publish
+        # drain counts PENDING/RUNNING rows, and a stuck row stalls device
+        # drain until drain_timeout. The result/context write is best-effort,
+        # so an oversized `result` (overflowing the Text column) cannot block it.
         repo.update_status(
             session_id=session_id,
             status=SessionStatus.COMPLETED.value,
         )
+
+        try:
+            repo.update_context(
+                session_id=session_id,
+                result=result,
+                context=context,
+                err_msg=err_msg,
+            )
+        except Exception:
+            logger.warning(
+                "best-effort result/context write failed (COMPLETED): session_id=%s",
+                session_id,
+                exc_info=True,
+            )
 
         logger.info(f"[mark_completed] Session {session_id} marked as COMPLETED")
 
@@ -177,19 +186,27 @@ class DefaultSessionService(SessionService):
 
         repo = self._bot_session_repository
 
-        # Use update_context for atomic update of all fields
-        repo.update_context(
-            session_id=session_id,
-            result=result,
-            context=context,
-            err_msg=err_msg,
-        )
-
-        # Update status
+        # Transition status first (see mark_completed) so the row is never
+        # left RUNNING and stalling drain. The err_msg/result write is
+        # best-effort, so an oversized payload cannot block the FAILED transition.
         repo.update_status(
             session_id=session_id,
             status=SessionStatus.FAILED.value,
         )
+
+        try:
+            repo.update_context(
+                session_id=session_id,
+                result=result,
+                context=context,
+                err_msg=err_msg,
+            )
+        except Exception:
+            logger.warning(
+                "best-effort err_msg/result write failed (FAILED): session_id=%s",
+                session_id,
+                exc_info=True,
+            )
 
         logger.info(f"[mark_failed] Session {session_id} marked as FAILED")
 

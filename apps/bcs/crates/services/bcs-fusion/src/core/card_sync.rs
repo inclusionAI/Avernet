@@ -179,8 +179,24 @@ impl FuseCardSyncLifecycle {
 
 /// A publish failure split by whether an identical retry can succeed.
 enum PublishError {
-    /// The same request would fail again: stop instead of burning the retry budget.
+    /// Stays at error: a permanent condition that is not a server content
+    /// rejection of a Card write — a malformed local projection (no transport
+    /// observation to fall back on), an auth-class 401/403 verdict, a routing
+    /// 404, or a rejected delete that leaves uncorrected remote residue. These
+    /// are genuine failures the online-error patrol should still surface.
     Permanent(String),
+    /// A Card write treated as a content-class rejection (PUT 400). The client
+    /// does not read the 400 response body, so this is the conservative
+    /// approximation in [`FuseClientError::is_content_rejection`], not a parsed
+    /// verdict: the actual root cause of a 400 is established by server-side
+    /// observation, not by this status-code classification. The Fuse transport
+    /// already records the failed write at warn through its observation layer;
+    /// an identical snapshot reproduces the verdict so the write is not
+    /// retried in place, and a later change that rebuilds a corrected payload
+    /// retries on the next publish. Surfacing it at error reopens
+    /// online-error patrols for what is treated, by this approximation, as a
+    /// non-service fault.
+    RejectedWrite(String),
     /// A transient infrastructure failure: backoff retry may still succeed.
     Retryable(String),
 }
@@ -192,6 +208,10 @@ impl PublishError {
 
     fn permanent(error: impl std::fmt::Display) -> Self {
         PublishError::Permanent(error.to_string())
+    }
+
+    fn rejected_write(error: impl std::fmt::Display) -> Self {
+        PublishError::RejectedWrite(error.to_string())
     }
 }
 
@@ -243,11 +263,16 @@ async fn publish(
     match card {
         Some(card) => client.put_card(id, &card).await.map(|_| ()),
         None => client.delete_card(id).await,
-    }.map_err(|error| if error.is_permanent_rejection()
+    }.map_err(|error| if error.is_content_rejection() && !delete {
+        // A PUT rejected for its content (HTTP 400) self-heals on the next
+        // change, and the Fuse observation layer already records it at warn,
+        // so the worker surfaces it at warn instead of the error patrol.
+        PublishError::rejected_write(error)
+    } else if error.is_permanent_rejection()
         && !(delete && error.is_auth_class_rejection()) {
-        PublishError::Permanent(error.to_string())
+        PublishError::permanent(error)
     } else {
-        PublishError::Retryable(error.to_string())
+        PublishError::retryable(error)
     })
 }
 
@@ -271,10 +296,31 @@ impl ServiceLifecycle for FuseCardSyncLifecycle {
                 for (resource, attempt) in batch {
                     if let Err(error) = publish(client.as_ref(), bots.as_ref(), cards.as_deref(), groups.as_ref(), &env, &resource).await {
                         match error {
+                            PublishError::RejectedWrite(error) => {
+                                // A Card write treated as a content-class rejection
+                                // (for example HTTP 400, classified without reading the
+                                // body) cannot be fixed by an identical retry; wait for
+                                // the next change instead of burning the budget. The Fuse
+                                // transport already records the failed write at warn
+                                // through its observation layer; an identical snapshot
+                                // reproduces the verdict so it is not retried in place,
+                                // and a later change that rebuilds a corrected payload
+                                // retries on the next publish. This rejection therefore
+                                // stays at warn: surfacing it at error reopens
+                                // online-error patrols for what is treated as a
+                                // non-service fault, not a service failure.
+                                tracing::warn!(?resource, %error,
+                                    "Card sync rejected; not retrying; waiting for the next change");
+                            }
                             PublishError::Permanent(error) => {
-                                // A deterministic rejection (for example HTTP 400)
-                                // cannot be fixed by an identical retry; wait for
-                                // the next change instead of burning the budget.
+                                // Other permanent failures — a malformed local
+                                // projection (no transport observation to fall back
+                                // on), an auth-class 401/403 verdict, a routing 404,
+                                // or a rejected delete with uncorrected remote residue
+                                // — keep error-level visibility: unlike a write treated
+                                // as a content rejection they are genuine failures the
+                                // online-error patrol should surface, and a delete has
+                                // no next-change recovery path.
                                 tracing::error!(?resource, %error,
                                     "Card sync rejected; not retrying; waiting for the next change");
                             }

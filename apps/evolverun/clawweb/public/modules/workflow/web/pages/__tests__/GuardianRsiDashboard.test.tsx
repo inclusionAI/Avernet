@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 
-const guardianRsiApi = vi.hoisted(() => ({ getStats: vi.fn(), listEpisodes: vi.fn() }))
+const guardianRsiApi = vi.hoisted(() => ({ getStats: vi.fn(), listEpisodes: vi.fn(), getEpisode: vi.fn() }))
 vi.mock('../../api/guardian-rsi', () => ({ guardianRsiApi }))
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals() })
 
@@ -30,6 +30,36 @@ it('renders rescue statistics and the latest redacted episode', async () => {
   expect(screen.getByText('Failure-Signature Recurrence')).toBeTruthy()
   expect(screen.getByText('L-1')).toBeTruthy()
   expect(screen.getByText('output-contract · embedded-agent · node-1')).toBeTruthy()
+})
+
+
+it('opens a redacted episode detail without exposing prompt or reasoning fields', async () => {
+  guardianRsiApi.getStats.mockResolvedValue({ stats: {
+    total: 1, received: 1, applied: 1, succeeded: 1, failed: 0, rescued: 1,
+    notApplied: 0, analysisDegraded: 0, proposed: 0, settled: 1, unverified: 0,
+    appliedRate: 1, successRate: 1, rescueRate: 1, failureSignatureRecurrenceNumerator: 0, failureSignatureRecurrenceDenominator: 1, failureSignatureRecurrenceRate: 0, lessonPrecisionNumerator: 0, lessonPrecisionDenominator: 0, lessonPrecision: 0, timeToRecoveryMsNumerator: 0, timeToRecoveryMsDenominator: 0, timeToRecoveryMs: 0, fallbackNumerator: 0, fallbackDenominator: 1, fallbackRate: 0, costPerRescueMsNumerator: 10, costPerRescueMsDenominator: 1, costPerRescueMs: 10, byAction: [], byResolution: [],
+  } })
+  guardianRsiApi.listEpisodes.mockResolvedValue({ total: 1, limit: 30, offset: 0, episodes: [{
+    episodeId: 'REP-detail', phase: 'settled', resolution: 'rescued', flowId: 'flow-1', workflowId: 'wf-1', runId: null,
+    nodeId: 'node-1', executorType: 'embedded-agent', attempt: 1, maxAttempts: 1,
+    failureSignature: 'timeout · embedded-agent · node-1', observedFailureMode: 'timeout', proposedFailureReason: null,
+    action: 'retry-as-is', lessonIdHit: null, analysisStatus: 'succeeded', applied: true, succeeded: true,
+    analysisLatencyMs: 10, createdAt: Date.now(), source: 'clawmind-guardian', scope: 'attempt', evidence: null,
+  }] })
+  guardianRsiApi.getEpisode.mockResolvedValue({ episode: {
+    episodeId: 'REP-detail', phase: 'settled', resolution: 'rescued', flowId: 'flow-1', workflowId: 'wf-1', runId: null,
+    nodeId: 'node-1', executorType: 'embedded-agent', attempt: 1, maxAttempts: 1,
+    failureSignature: 'timeout · embedded-agent · node-1', observedFailureMode: 'timeout', proposedFailureReason: null,
+    action: 'retry-as-is', lessonIdHit: null, analysisStatus: 'succeeded', applied: true, succeeded: true,
+    analysisLatencyMs: 10, createdAt: Date.now(), source: 'clawmind-guardian', scope: 'attempt', evidence: null,
+  } })
+  render(<MemoryRouter initialEntries={['/workflows/workspace?workflowId=wf-1&tab=guardian-rsi']}><__TEST_ONLY__ /></MemoryRouter>)
+  await screen.findByText('查看脱敏详情')
+  await act(async () => { screen.getByText('查看脱敏详情').click() })
+  expect(await screen.findByText('Repair Episode 脱敏详情')).toBeTruthy()
+  expect(guardianRsiApi.getEpisode).toHaveBeenCalledWith('REP-detail', { workflowId: 'wf-1' })
+  expect(screen.queryByText('original private prompt')).toBeNull()
+  expect(screen.queryByText('model reasoning')).toBeNull()
 })
 
 it('surfaces a telemetry load failure without crashing the dashboard', async () => {
@@ -59,30 +89,42 @@ it('does not fetch global telemetry without an explicit scope=all', async () => 
   expect(guardianRsiApi.listEpisodes).not.toHaveBeenCalled()
 })
 
-it('honors explicit workflow mode when the URL keeps scope=all', async () => {
+it('ignores a stale workflow selection when the workspace explicitly enters global mode', async () => {
   guardianRsiApi.getStats.mockResolvedValue({ stats: {
     total: 0, received: 0, applied: 0, succeeded: 0, failed: 0, rescued: 0,
     notApplied: 0, analysisDegraded: 0, proposed: 0, settled: 0, unverified: 0,
-    appliedRate: 0, successRate: 0, rescueRate: 0, byAction: [], byResolution: [],
+    appliedRate: 0, successRate: 0, rescueRate: 0, failureSignatureRecurrenceNumerator: 0,
+    failureSignatureRecurrenceDenominator: 0, failureSignatureRecurrenceRate: 0,
+    lessonPrecisionNumerator: 0, lessonPrecisionDenominator: 0, lessonPrecision: 0,
+    timeToRecoveryMsNumerator: 0, timeToRecoveryMsDenominator: 0, timeToRecoveryMs: 0,
+    fallbackNumerator: 0, fallbackDenominator: 0, fallbackRate: 0,
+    costPerRescueMsNumerator: 0, costPerRescueMsDenominator: 0, costPerRescueMs: 0,
+    byAction: [], byResolution: [],
   } })
   guardianRsiApi.listEpisodes.mockResolvedValue({ total: 0, limit: 30, offset: 0, episodes: [] })
-  render(<MemoryRouter initialEntries={['/workflows/workspace?workflowId=wf-1&tab=guardian-rsi&scope=all']}><__TEST_ONLY__ workflowId="wf-1" globalMode={false} /></MemoryRouter>)
-  expect(await screen.findByText('Guardian RSI 运行时护航')).toBeTruthy()
-  expect(screen.getByText(/Workflow：wf-1/)).toBeTruthy()
-  expect(guardianRsiApi.getStats).toHaveBeenCalledWith({ workflowId: 'wf-1' })
-  expect(guardianRsiApi.listEpisodes).toHaveBeenCalledWith({ workflowId: 'wf-1', limit: 30 })
+  render(<MemoryRouter initialEntries={['/workflows/workspace?workflowId=wf-stale&tab=guardian-rsi&scope=all']}><__TEST_ONLY__ workflowId="wf-stale" globalMode /></MemoryRouter>)
+  expect(await screen.findByText(/全局视图（仅管理员）/)).toBeTruthy()
+  expect(guardianRsiApi.getStats).toHaveBeenCalledWith({ scope: 'all' })
+  expect(guardianRsiApi.listEpisodes).toHaveBeenCalledWith({ scope: 'all', limit: 30 })
+  expect(screen.queryByText('Workflow：wf-stale')).toBeNull()
 })
 
-it('treats scope=all as authoritative when a stale workflowId is also present', async () => {
+it('treats URL scope=all as authoritative over a stale workflowId', async () => {
   guardianRsiApi.getStats.mockResolvedValue({ stats: {
-    total: 1, received: 1, applied: 1, succeeded: 1, failed: 0, rescued: 1,
-    notApplied: 0, analysisDegraded: 0, proposed: 0, settled: 1, unverified: 0,
-    appliedRate: 1, successRate: 1, rescueRate: 1, byAction: [], byResolution: [],
+    total: 0, received: 0, applied: 0, succeeded: 0, failed: 0, rescued: 0,
+    notApplied: 0, analysisDegraded: 0, proposed: 0, settled: 0, unverified: 0,
+    appliedRate: 0, successRate: 0, rescueRate: 0, failureSignatureRecurrenceNumerator: 0,
+    failureSignatureRecurrenceDenominator: 0, failureSignatureRecurrenceRate: 0,
+    lessonPrecisionNumerator: 0, lessonPrecisionDenominator: 0, lessonPrecision: 0,
+    timeToRecoveryMsNumerator: 0, timeToRecoveryMsDenominator: 0, timeToRecoveryMs: 0,
+    fallbackNumerator: 0, fallbackDenominator: 0, fallbackRate: 0,
+    costPerRescueMsNumerator: 0, costPerRescueMsDenominator: 0, costPerRescueMs: 0,
+    byAction: [], byResolution: [],
   } })
   guardianRsiApi.listEpisodes.mockResolvedValue({ total: 0, limit: 30, offset: 0, episodes: [] })
-  render(<MemoryRouter initialEntries={['/workflows/workspace?workflowId=wf-1&tab=guardian-rsi&scope=all']}><__TEST_ONLY__ /></MemoryRouter>)
+  render(<MemoryRouter initialEntries={['/workflows/workspace?workflowId=wf-stale&tab=guardian-rsi&scope=all']}><__TEST_ONLY__ /></MemoryRouter>)
   expect(await screen.findByText(/全局视图（仅管理员）/)).toBeTruthy()
-  expect(screen.queryByText('Workflow：wf-1')).toBeNull()
+  expect(screen.queryByText('Workflow：wf-stale')).toBeNull()
   expect(guardianRsiApi.getStats).toHaveBeenCalledWith({ scope: 'all' })
   expect(guardianRsiApi.listEpisodes).toHaveBeenCalledWith({ scope: 'all', limit: 30 })
 })

@@ -176,6 +176,19 @@ describe("Workflow Guardian RSI routes", () => {
     });
   });
 
+  it("returns only the redacted allowlist from an episode detail route", async () => {
+    await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", baseEpisode({
+      episodeId: "detail-redacted", workflowId: "wf-a", proposedFailureReason: "private reason",
+      runId: "private-run", evidence: { errorClass: "SecretError", failureReason: "private evidence", rescueAttempt: true },
+    }));
+    const response = await request("/api/workflows/wf-a/guardian-rsi/episodes/detail-redacted", "GET", undefined, { "X-User-Id": "viewer" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ episode: {
+      episodeId: "detail-redacted", workflowId: "wf-a", nodeId: "node-1", resolution: "rescued",
+      analysisLatencyMs: 12, failureSignature: "timeout:v1",
+    } });
+  });
+
   it("computes settled recurrence and lesson precision without cross-workflow or degraded rows", async () => {
     const episodes = [
       baseEpisode({ episodeId: "rescue-a", workflowId: "wf-a", failureSignature: "sig-a", lessonIdHit: "lesson-good", createdAt: 1_700_000_001_000 }),
@@ -198,6 +211,42 @@ describe("Workflow Guardian RSI routes", () => {
       lessonPrecisionNumerator: 1,
       lessonPrecisionDenominator: 2,
       lessonPrecision: 0.5,
+    });
+  });
+
+  it("computes recovery latency, fallback rate, and rescue cost proxy", async () => {
+    const episodes = [
+      baseEpisode({ episodeId: "proposal-metric", workflowId: "wf-a", flowId: "flow-m", nodeId: "node-m", phase: "proposed", resolution: "not-applied", applied: false, succeeded: false, createdAt: 1_700_000_000_000 }),
+      baseEpisode({ episodeId: "rescue-metric", workflowId: "wf-a", flowId: "flow-m", nodeId: "node-m", attempt: 2, phase: "settled", resolution: "rescued", applied: true, succeeded: true, analysisLatencyMs: 120, createdAt: 1_700_000_002_500 }),
+      baseEpisode({ episodeId: "degraded-metric", workflowId: "wf-a", phase: "settled", resolution: "analysis-degraded", applied: false, succeeded: false, analysisStatus: "timed-out", createdAt: 1_700_000_003_000 }),
+    ];
+    for (const episode of episodes) expect((await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", episode)).status).toBe(201);
+    const response = await request("/api/workflows/wf-a/guardian-rsi/stats", "GET", undefined, { "X-User-Id": "viewer" });
+    expect(response.status).toBe(200);
+    expect((await response.json()).stats).toMatchObject({
+      timeToRecoveryMsNumerator: 2_500, timeToRecoveryMsDenominator: 1, timeToRecoveryMs: 2_500,
+      fallbackNumerator: 1, fallbackDenominator: 3, fallbackRate: 0.3333,
+      costPerRescueMsNumerator: 120, costPerRescueMsDenominator: 1, costPerRescueMs: 120,
+    });
+  });
+
+  it("pairs recovery only within an execution and strictly after the proposal", async () => {
+    const episodes = [
+      baseEpisode({ episodeId: "pair-proposal-1", workflowId: "wf-a", flowId: "flow-pair", runId: "run-pair", nodeId: "node-pair", attempt: 1, phase: "proposed", resolution: "not-applied", applied: false, succeeded: false, createdAt: 1_700_000_000_000 }),
+      baseEpisode({ episodeId: "pair-proposal-2", workflowId: "wf-a", flowId: "flow-pair", runId: "run-pair", nodeId: "node-pair", attempt: 1, phase: "proposed", resolution: "not-applied", applied: false, succeeded: false, createdAt: 1_700_000_001_000 }),
+      baseEpisode({ episodeId: "pair-rescue-1", workflowId: "wf-a", flowId: "flow-pair", runId: "run-pair", nodeId: "node-pair", attempt: 2, phase: "settled", resolution: "rescued", applied: true, succeeded: true, createdAt: 1_700_000_002_000 }),
+      baseEpisode({ episodeId: "pair-rescue-2", workflowId: "wf-a", flowId: "flow-pair", runId: "run-pair", nodeId: "node-pair", attempt: 2, phase: "settled", resolution: "rescued", applied: true, succeeded: true, createdAt: 1_700_000_003_000 }),
+      baseEpisode({ episodeId: "cross-run-proposal", workflowId: "wf-a", flowId: "flow-other", runId: "run-other", nodeId: "node-pair", attempt: 1, phase: "proposed", resolution: "not-applied", applied: false, succeeded: false, createdAt: 1_700_000_004_000 }),
+      baseEpisode({ episodeId: "same-time-rescue", workflowId: "wf-a", flowId: "flow-other", runId: "run-other", nodeId: "node-pair", attempt: 2, phase: "settled", resolution: "rescued", applied: true, succeeded: true, createdAt: 1_700_000_004_000 }),
+      baseEpisode({ episodeId: "unmatched-rescue", workflowId: "wf-a", flowId: "flow-unmatched", runId: "run-unmatched", nodeId: "node-pair", attempt: 2, phase: "settled", resolution: "rescued", applied: true, succeeded: true, createdAt: 1_700_000_005_000 }),
+    ];
+    for (const episode of episodes) expect((await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", episode)).status).toBe(201);
+    const response = await request("/api/workflows/wf-a/guardian-rsi/stats", "GET", undefined, { "X-User-Id": "viewer" });
+    expect(response.status).toBe(200);
+    expect((await response.json()).stats).toMatchObject({
+      timeToRecoveryMsNumerator: 4_000,
+      timeToRecoveryMsDenominator: 2,
+      timeToRecoveryMs: 2_000,
     });
   });
 

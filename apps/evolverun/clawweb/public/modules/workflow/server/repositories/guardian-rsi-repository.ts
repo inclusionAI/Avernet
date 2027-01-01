@@ -255,6 +255,46 @@ export class GuardianRsiRepository {
       Boolean(episode.lessonIdHit?.trim()));
     const lessonPrecisionNumerator = lessonPrecisionEligibleEpisodes.filter((episode) => episode.succeeded).length;
     const lessonPrecisionDenominator = lessonPrecisionEligibleEpisodes.length;
+
+    // Pair each settled rescue with the earliest unmatched proposal from the
+    // same execution identity and attempt sequence. flowId is the ClawMind run
+    // identity; runId is included when the host provides one. Strict timestamp
+    // and attempt ordering prevent same-event and cross-attempt guesses.
+    const proposalQueues = new Map<string, GuardianRepairEpisode[]>();
+    const recoveryDeltas: number[] = [];
+    const costSamples: number[] = [];
+    const chronological = [...episodes].sort((a, b) =>
+      a.createdAt - b.createdAt || a.episodeId.localeCompare(b.episodeId));
+    const recoveryKey = (episode: GuardianRepairEpisode): string => JSON.stringify([
+      episode.workflowId, episode.flowId, episode.runId ?? "", episode.nodeId,
+      episode.failureSignature, episode.scope,
+    ]);
+    for (const episode of chronological) {
+      const key = recoveryKey(episode);
+      if (episode.phase === "proposed") {
+        const queue = proposalQueues.get(key) ?? [];
+        queue.push(episode);
+        proposalQueues.set(key, queue);
+      } else if (episode.phase === "settled" && episode.resolution === "rescued") {
+        const queue = proposalQueues.get(key);
+        const proposalIndex = queue?.findIndex((candidate) =>
+          candidate.createdAt < episode.createdAt && candidate.attempt < episode.attempt);
+        if (queue && proposalIndex !== undefined && proposalIndex >= 0) {
+          const [proposal] = queue.splice(proposalIndex, 1);
+          recoveryDeltas.push(episode.createdAt - proposal.createdAt);
+        }
+        if (Number.isFinite(episode.analysisLatencyMs) && (episode.analysisLatencyMs ?? 0) >= 0) {
+          costSamples.push(episode.analysisLatencyMs ?? 0);
+        }
+      }
+    }
+    const sum = (values: number[]) => values.reduce((totalValue, value) => totalValue + value, 0);
+    const timeToRecoveryMsNumerator = sum(recoveryDeltas);
+    const timeToRecoveryMsDenominator = recoveryDeltas.length;
+    const costPerRescueMsNumerator = sum(costSamples);
+    const costPerRescueMsDenominator = costSamples.length;
+    const fallbackNumerator = episodes.filter((episode) => episode.resolution === "analysis-degraded").length;
+    const fallbackDenominator = total;
     return {
       total,
       received: total,
@@ -279,6 +319,19 @@ export class GuardianRsiRepository {
       lessonPrecisionDenominator,
       lessonPrecision: lessonPrecisionDenominator
         ? Number((lessonPrecisionNumerator / lessonPrecisionDenominator).toFixed(4))
+        : 0,
+      timeToRecoveryMsNumerator,
+      timeToRecoveryMsDenominator,
+      timeToRecoveryMs: timeToRecoveryMsDenominator
+        ? Math.round(timeToRecoveryMsNumerator / timeToRecoveryMsDenominator)
+        : 0,
+      fallbackNumerator,
+      fallbackDenominator,
+      fallbackRate: fallbackDenominator ? Number((fallbackNumerator / fallbackDenominator).toFixed(4)) : 0,
+      costPerRescueMsNumerator,
+      costPerRescueMsDenominator,
+      costPerRescueMs: costPerRescueMsDenominator
+        ? Math.round(costPerRescueMsNumerator / costPerRescueMsDenominator)
         : 0,
       byAction: [...byAction.values()],
       byResolution: [...byResolution.values()],
