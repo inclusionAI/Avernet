@@ -127,9 +127,14 @@ _TRANSIENT_READ_ATTEMPTS = 2
 # caller-supplied ``target_path`` and the ``DeviceFileSystem`` contract ("True
 # if deleted **or already absent**") make the worst replay semantics a re-run
 # against an already-deleted target, a state the contract itself accepts. 4xx
-# verdicts (400 validation, 401/403 authorization, 404 absence) are still
-# NEVER replayed: a verdict is the device's answer about the request, and
-# replaying it would either re-run a refused mutation or mask its verdict.
+# verdicts (400 validation, 401/403 authorization) are still NEVER replayed: a
+# verdict is the device's answer about the request, and replaying it would
+# re-run a refused mutation or mask its verdict. A 404 is not replayed either,
+# but it is not always a failure: on ANY attempt a 404 whose body is the device
+# file router's own not-found verdict naming this ``target_path`` proves the
+# target is already absent — goal met, ``True`` (the idempotent contract);
+# every other 404 (proxy routing failure, route-miss, descendant/other path,
+# ambiguous/empty/non-JSON body) is ambiguity and fails closed to ``False``.
 _REMOVE_MAX_ATTEMPTS = 2
 _REMOVE_RETRY_BACKOFF_SECONDS = 1.0
 
@@ -228,29 +233,67 @@ def _is_proxy_routing_failure(
 _ROUTE_MISS_404_DETAIL = "Not Found"
 
 
-def _engine_names_the_missing_path(response: httpx.Response) -> bool:
-    """Whether a 404 body is the device file router's not-found verdict.
+def _detail_names_target_path(detail: str, target_path: str) -> bool:
+    """Whether *detail* contains *target_path* as a whole path token.
+
+    A match must sit on both sides against a path boundary — start or end of
+    string, a quote, or whitespace — so a 404 that names a descendant
+    (``target_path + "/child"``) or a longer name (``target_path + ".bak"``) is
+    NOT read as proof this path is gone; ``/`` is deliberately not a trailing
+    boundary so a recursive ``delete_tree`` whose remove hits a vanishing
+    descendant does not look like the requested tree is absent (which would
+    report success with stale files still on disk). Mirrors
+    ``teclaw_device_filesystem._detail_names_engine_path``.
+    """
+    if not target_path:
+        return False
+    start = 0
+    length = len(target_path)
+    while True:
+        idx = detail.find(target_path, start)
+        if idx == -1:
+            return False
+        before = detail[idx - 1] if idx > 0 else ""
+        after = detail[idx + length] if idx + length < len(detail) else ""
+        before_ok = before == "" or before in "\"'" or before.isspace()
+        after_ok = after == "" or after in "\"'" or after.isspace()
+        if before_ok and after_ok:
+            return True
+        start = idx + 1
+
+
+def _engine_names_the_missing_path(response: httpx.Response, target_path: str) -> bool:
+    """Whether a 404 body is the device file router's not-found verdict for *target_path*.
 
     The device file router maps a missing target to
     ``HTTPException(404, detail=str(FileNotFoundError))`` — an error text that
-    names the path — while an unrouted path answers FastAPI's default
+    names the requested path (e.g. ``[Errno 2] No such file or directory:
+    '/dir'``) — while an unrouted path answers FastAPI's default
     ``{"detail": "Not Found"}`` and a transparent-proxy routing failure answers a
     structured dict (``{"error": "BOT_NOT_FOUND" | "NO_DEVICES_FOUND" |
-    "NO_ACTIVE_DEVICES" | "MACHINE_NOT_FOUND", ...}``). Only the named-path string
-    verdict is proof that the delete's goal is met; anything unparseable, empty,
-    dict-shaped, or the generic route-miss text is ambiguity and must not be
-    read as "already deleted" — the ``DeviceFileSystem.delete_tree`` contract
-    requires ambiguous 404s to fail closed.
+    "NO_ACTIVE_DEVICES" | "MACHINE_NOT_FOUND", ...}``). Only a detail that names
+    the very path this delete asked the device to remove — as a whole path
+    token, not as a substring — is proof the target is absent; a 404 naming a
+    child (``target_path + "/descendant"``), a longer name, or some other path is
+    ambiguity, as is anything unparseable, empty, dict-shaped, the generic
+    route-miss text, or a body string that does not name the path. All such cases
+    fail closed and must not be read as "already deleted" — the
+    ``DeviceFileSystem.delete_tree`` / ``delete_file`` contract requires
+    ambiguous 404s to fail closed. Mirrors
+    ``teclaw_device_filesystem._engine_names_the_missing_path``, and is applied
+    on EVERY attempt (not only the retry): a first-attempt device named-path
+    404 means another actor already removed the target — the idempotent
+    contract counts that as success.
     """
     try:
         detail = response.json().get("detail")
     except Exception:
         return False
-    return (
-        isinstance(detail, str)
-        and bool(detail.strip())
-        and detail != _ROUTE_MISS_404_DETAIL
-    )
+    if not isinstance(detail, str) or not detail.strip():
+        return False
+    if detail == _ROUTE_MISS_404_DETAIL:
+        return False
+    return _detail_names_target_path(detail, target_path)
 
 
 def _is_structured_offline_failure(response: httpx.Response) -> bool:
@@ -638,19 +681,23 @@ class BaasDeviceFileSystem(DeviceFileSystem):
         ``505+``) likewise gets no replay.
 
         Status answers are final on the attempt that produced them, with one
-        nuance: the retry's 404 is the goal met ONLY when the body is the
-        device file router's own not-found verdict — a JSON ``detail`` string
-        that names the missing path (``_engine_names_the_missing_path``, the
-        teclaw precedent). Every other retry-404 fails closed: transparent-
-        proxy routing failures (``BOT_NOT_FOUND`` / ``NO_DEVICES_FOUND`` /
-        ``NO_ACTIVE_DEVICES`` / ``MACHINE_NOT_FOUND`` — the bot/device is
-        gone, not the file), FastAPI's generic ``{"detail": "Not Found"}``
-        route miss, and any ambiguous/empty/non-JSON body all return
-        ``False``, honouring the ``DeviceFileSystem.delete_tree`` contract's
-        fail-closed requirement for ambiguous 404s. The final failure keeps
-        the historical ERROR line byte-for-byte; the only new lines are one
-        WARNING before the retry and one INFO when the retry's named-path
-        verdict proves the goal met.
+        nuance: a 404 on ANY attempt is the goal met ONLY when the body is the
+        device file router's own not-found verdict for this ``target_path`` — a
+        JSON ``detail`` string that names the requested path
+        (``_engine_names_the_missing_path``, the teclaw precedent, applied on
+        every attempt). A first-attempt named-path 404 means another actor
+        already removed the target, so the idempotent contract counts that as
+        success (``True``). Every other 404 fails closed — on the first attempt
+        and on the retry alike: transparent-proxy routing failures
+        (``BOT_NOT_FOUND`` / ``NO_DEVICES_FOUND`` / ``NO_ACTIVE_DEVICES`` /
+        ``MACHINE_NOT_FOUND`` — the bot/device is gone, not the file), FastAPI's
+        generic ``{"detail": "Not Found"}`` route miss, a 404 naming a descendant
+        or some other path, and any ambiguous/empty/non-JSON body all return
+        ``False``, honouring the ``DeviceFileSystem.delete_tree`` / ``delete_file``
+        contract's fail-closed requirement for ambiguous 404s. The final failure
+        keeps the historical ERROR line byte-for-byte; the only new lines are one
+        WARNING before the retry and one INFO when a named-path 404 verdict (on
+        either attempt) proves the goal met.
         """
         for attempt in range(_REMOVE_MAX_ATTEMPTS):
             try:
@@ -663,12 +710,11 @@ class BaasDeviceFileSystem(DeviceFileSystem):
                 return True
             except httpx.HTTPStatusError as e:
                 if (
-                    attempt > 0
-                    and e.response.status_code == 404
-                    and _engine_names_the_missing_path(e.response)
+                    e.response.status_code == 404
+                    and _engine_names_the_missing_path(e.response, target_path)
                 ):
                     logger.info(
-                        "[%s.%s] already absent after retry: %s",
+                        "[%s.%s] already absent (engine 404 names the path): %s",
                         type(self).__name__, op, target_path,
                     )
                     return True
