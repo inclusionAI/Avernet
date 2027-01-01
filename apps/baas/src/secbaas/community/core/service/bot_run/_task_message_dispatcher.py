@@ -24,7 +24,7 @@ from secbaas.community.core.repository.bot_run import (
 )
 from secbaas.community.logger import get_logger
 
-from ._chat_errors import exception_ws_error_code
+from ._chat_errors import exception_ws_error_code, is_rate_limit_error
 from ._eval_env_headers import is_eval_stream
 from ._run_outcome import StreamRunOutcomeTracker, record_run_failure
 from ._stream_disconnect import (
@@ -398,6 +398,11 @@ class TaskMessageDispatcher:
             # 调用方主动中止是预期结果：终态仍落 ABORTED，仅把日志降为正常流转。
             if exception_ws_error_code(e) == "BOT_RUN_ABORTED":
                 logger.info("Run aborted by caller for run_id=%s: %s", run_id, e)
+            elif is_rate_limit_error(e):
+                # 限流是预期可重试终态（record_run_failure 已落 RATE_LIMIT）：降为
+                # WARNING，避免被线上错误监控误报为运行失败噪音（与 BOT_RUN_ABORTED
+                # 的降级同源；与 BotRunRequestExecutor 的 run rate-limited 同口径）。
+                logger.warning("Run rate-limited for run_id=%s: %s", run_id, e)
             else:
                 logger.exception("Send message failed for run_id=%s: %s", run_id, e)
 
@@ -459,6 +464,11 @@ class TaskMessageDispatcher:
             # 调用方主动中止是预期结果：终态仍落 ABORTED，仅把日志降为正常流转。
             if exception_ws_error_code(e) == "BOT_RUN_ABORTED":
                 logger.info("Run aborted by caller for run_id=%s: %s", run_id, e)
+            elif is_rate_limit_error(e):
+                # 限流是预期可重试终态（record_run_failure 已落 RATE_LIMIT）：降为
+                # WARNING，避免被线上错误监控误报为运行失败噪音（同 BOT_RUN_ABORTED
+                # 降级口径；与 send 路径及 BotRunRequestExecutor 保持一致）。
+                logger.warning("Run rate-limited for run_id=%s: %s", run_id, e)
             else:
                 logger.exception("Inject message failed for run_id=%s: %s", run_id, e)
 
