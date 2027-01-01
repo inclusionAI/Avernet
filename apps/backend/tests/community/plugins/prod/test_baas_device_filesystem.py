@@ -1516,6 +1516,149 @@ async def test_delete_file_retry_device_404_means_goal_met(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_delete_tree_retry_device_404_names_mounted_target_means_goal_met(monkeypatch):
+    """The engine runs ``rmtree`` on its mounted view of ``target_path`` (openclaw
+    ``_convert_path`` rewrites the address onto ``/home/admin/.openclaw/...``), so a
+    legitimate missing-target 404 names that mounted address — ``target_path`` as
+    a path suffix after a ``/``, not verbatim. The verdict must still read it as
+    goal met: fail-closed here would turn a real already-absent into ``False`` and
+    let a borderline acceptance-coverage line slip (the earlier whole-token tightening
+    that rejected a leading ``/`` regressed the bot-lifecycle coverage gate for exactly
+    this reason). Relative-suffix matching keeps the legitimate ``True``."""
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport(
+        side_effect=[
+            _status_response(500),
+            _status_response(
+                404,
+                content=b'{"detail": "[Errno 2] No such file or directory: '
+                b"'/home/admin/.openclaw/workspace/skills/bot1'"
+                b'"}',
+            ),
+        ]
+    )
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.delete_tree("/workspace/skills/bot1") is True
+    assert transport.post.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_file_retry_device_404_names_mounted_target_means_goal_met(monkeypatch):
+    """``delete_file`` honours the same mounted-path relative-suffix match."""
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport(
+        side_effect=[
+            _status_response(500),
+            _status_response(
+                404,
+                content=b'{"detail": "[Errno 2] No such file or directory: '
+                b"'/home/admin/.openclaw/workspace/skills/bot1/manifest.json'"
+                b'"}',
+            ),
+        ]
+    )
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.delete_file("/workspace/skills/bot1/manifest.json") is True
+    assert transport.post.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [
+        # recursive rmtree that hit a vanishing descendant — the request was for
+        # the tree, the 404 names a CHILD, so the tree is NOT proven absent
+        pytest.param(
+            b'{"detail": "[Errno 2] No such file or directory: '
+            b"'/workspace/skills/bot1/child'"
+            b'"}',
+            id="descendant",
+        ),
+        # a longer name that merely starts with the target path token
+        pytest.param(
+            b'{"detail": "[Errno 2] No such file or directory: '
+            b"'/workspace/skills/bot1.bak'"
+            b'"}',
+            id="longer-name-bak",
+        ),
+        pytest.param(
+            b'{"detail": "[Errno 2] No such file or directory: '
+            b"'/workspace/skills/bot1backup'"
+            b'"}',
+            id="longer-name-suffix",
+        ),
+        # the target appears only as a substring of a longer token (no separator)
+        pytest.param(
+            b'{"detail": "[Errno 2] No such file or directory: '
+            b"'/workspace/skills/bot1X'"
+            b'"}',
+            id="substring-prefix-of-longer-token",
+        ),
+        # a completely unrelated path naming a sibling directory
+        pytest.param(
+            b'{"detail": "[Errno 2] No such file or directory: '
+            b"'/workspace/skills/bot2'"
+            b'"}',
+            id="other-path",
+        ),
+    ],
+)
+async def test_delete_tree_retry_404_naming_non_target_fails_closed(monkeypatch, body):
+    """A retry-404 whose detail names a descendant, a longer name, or some other
+    path — not the very ``target_path`` this delete asked to remove — is ambiguity,
+    not absence: a recursive ``rmtree`` that hit a vanishing child must NOT be read
+    as the requested tree being gone (that would return ``True`` while the tree is
+    still on disk and let the upstream clear DB records for files that remain). The
+    verdict fails closed to ``False`` for both ``delete_tree`` and ``delete_file``."""
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport(
+        side_effect=[_status_response(500), _status_response(404, content=body)]
+    )
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.delete_tree("/workspace/skills/bot1") is False
+    assert transport.post.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            b'{"detail": "[Errno 2] No such file or directory: '
+            b"'/workspace/skills/bot1/manifest.json.child'"
+            b'"}',
+            id="descendant",
+        ),
+        pytest.param(
+            b'{"detail": "[Errno 2] No such file or directory: '
+            b"'/workspace/skills/bot1/manifest.json.bak'"
+            b'"}',
+            id="longer-name-bak",
+        ),
+        pytest.param(
+            b'{"detail": "[Errno 2] No such file or directory: '
+            b"'/workspace/skills/bot2/manifest.json'"
+            b'"}',
+            id="other-path",
+        ),
+    ],
+)
+async def test_delete_file_retry_404_naming_non_target_fails_closed(monkeypatch, body):
+    """``delete_file`` honours the same target-naming fail-closed contract."""
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport(
+        side_effect=[_status_response(500), _status_response(404, content=body)]
+    )
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.delete_file("/workspace/skills/bot1/manifest.json") is False
+    assert transport.post.call_count == 2
+
+
+@pytest.mark.asyncio
 async def test_delete_tree_retry_transport_failure_then_device_404_means_goal_met(monkeypatch):
     """AC4→AC5 chain: unknown-outcome transport failure, then the retry's
     device not-found verdict — the attempt before it cannot be proven landed,

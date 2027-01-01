@@ -228,29 +228,94 @@ def _is_proxy_routing_failure(
 _ROUTE_MISS_404_DETAIL = "Not Found"
 
 
-def _engine_names_the_missing_path(response: httpx.Response) -> bool:
-    """Whether a 404 body is the device file router's not-found verdict.
+def _detail_names_target_path(detail: str, target_path: str) -> bool:
+    """Whether *detail* names *target_path* as a path-suffix of the missing path.
+
+    The device file router raises ``HTTPException(404, detail=str(FileNotFoundError))``
+    — an ``[Errno 2] No such file or directory: '<path>'`` text — and the engine
+    runs ``shutil.rmtree``/``remove`` on its *mounted* view of ``target_path``
+    (the openclaw engine rewrites the address through ``_convert_path`` onto its
+    ``/home/admin/.openclaw/...`` mount): the mount prefix ends in a regular path
+    component (e.g. ``...openclaw``) and ``target_path`` — which itself starts with
+    ``/`` — is appended directly, so ``target_path`` legitimately sits as a *suffix*
+    of the named path with the mount prefix's last component char immediately before
+    it (e.g. ``.../.openclaw/workspace/skills/bot1`` for ``target_path ==
+    /workspace/skills/bot1``). A whole-token match that required a leading path
+    separator before ``target_path`` would reject exactly this legitimate form and
+    turn a real already-absent into ``False`` — regressing the bot-lifecycle
+    acceptance-coverage gate (the earlier whole-token tightening did precisely this),
+    so the leading side is *lenient*: the match recognises ``target_path`` as the
+    trailing portion of the named path regardless of the mount prefix that precedes
+    it.
+
+    The trailing boundary is strict and is where the ambiguity is actually guarded:
+    ``/`` deliberately does NOT count, so a 404 that names a descendant
+    (``target_path + "/child"`` — a recursive ``rmtree`` that hit a vanishing
+    child) or a longer name (``target_path + ".bak"`` / ``target_path + "bar"``)
+    is NOT read as proof the requested tree is gone — a false ``True`` here would
+    let the upstream clear its DB records for files that remain on disk, the
+    fail-open the ``DeviceFileSystem.delete_tree`` contract forbids. Because
+    ``target_path`` begins with ``/``, it cannot embed mid-segment in a longer
+    prefix name either, so the leading leniency does not open a longer-prefix-name
+    hole. A different path that merely *ends* in ``target_path``'s segments would
+    also match — but the engine returns the converted form of *this* delete's
+    target (not a different one), so that shape is not a realistic verdict for this
+    request; the realistic ambiguity it can produce is a descendant, which the
+    strict trailing boundary rejects.
+    """
+    if not target_path:
+        return False
+    start = 0
+    length = len(target_path)
+    while True:
+        idx = detail.find(target_path, start)
+        if idx == -1:
+            return False
+        after = detail[idx + length] if idx + length < len(detail) else ""
+        # Trailing ``/`` => a descendant (``target_path + "/child"``); a trailing
+        # component char => a longer name (``target_path + ".bak"``). Neither is
+        # proof the target is gone, so neither counts — only end-of-string, a
+        # quote, or whitespace after ``target_path`` does.
+        after_ok = after == "" or after in "\"'" or after.isspace()
+        if after_ok:
+            return True
+        start = idx + 1
+
+
+def _engine_names_the_missing_path(
+    response: httpx.Response, target_path: str
+) -> bool:
+    """Whether a 404 body is the device file router's not-found verdict for *target_path*.
 
     The device file router maps a missing target to
     ``HTTPException(404, detail=str(FileNotFoundError))`` — an error text that
-    names the path — while an unrouted path answers FastAPI's default
-    ``{"detail": "Not Found"}`` and a transparent-proxy routing failure answers a
-    structured dict (``{"error": "BOT_NOT_FOUND" | "NO_DEVICES_FOUND" |
-    "NO_ACTIVE_DEVICES" | "MACHINE_NOT_FOUND", ...}``). Only the named-path string
-    verdict is proof that the delete's goal is met; anything unparseable, empty,
-    dict-shaped, or the generic route-miss text is ambiguity and must not be
-    read as "already deleted" — the ``DeviceFileSystem.delete_tree`` contract
-    requires ambiguous 404s to fail closed.
+    names the path (in the engine's mounted view — see
+    :func:`_detail_names_target_path`) — while an unrouted path answers FastAPI's
+    default ``{"detail": "Not Found"}`` and a transparent-proxy routing failure
+    answers a structured dict (``{"error": "BOT_NOT_FOUND" | "NO_DEVICES_FOUND" |
+    "NO_ACTIVE_DEVICES" | "MACHINE_NOT_FOUND", ...}``). Only a detail that names
+    the very path this delete asked the device to remove — as a path-suffix of
+    the engine's mounted path, with a strict trailing boundary
+    (:func:`_detail_names_target_path`) — is proof the target is absent; a 404
+    naming a child (``target_path + "/descendant"`` — a recursive ``rmtree`` that
+    hit a vanishing child) or a longer name (``target_path + ".bak"``) is
+    ambiguity, as is anything unparseable, empty, dict-shaped, generic, or naming
+    some other path. All such cases fail closed and must not be read as "already
+    deleted" — the ``DeviceFileSystem.delete_tree`` contract requires ambiguous
+    404s to fail closed. Mirrors ``teclaw_device_filesystem._engine_names_the_missing_path``;
+    the leading leniency differs from teclaw's whole-token match because the
+    ``_convert_path`` mount rewrite means ``target_path`` legitimately follows a
+    mount-prefix component, not a path separator (see :func:`_detail_names_target_path`).
     """
     try:
         detail = response.json().get("detail")
     except Exception:
         return False
-    return (
-        isinstance(detail, str)
-        and bool(detail.strip())
-        and detail != _ROUTE_MISS_404_DETAIL
-    )
+    if not isinstance(detail, str) or not detail.strip():
+        return False
+    if detail == _ROUTE_MISS_404_DETAIL:
+        return False
+    return _detail_names_target_path(detail, target_path)
 
 
 def _is_structured_offline_failure(response: httpx.Response) -> bool:
@@ -639,18 +704,25 @@ class BaasDeviceFileSystem(DeviceFileSystem):
 
         Status answers are final on the attempt that produced them, with one
         nuance: the retry's 404 is the goal met ONLY when the body is the
-        device file router's own not-found verdict — a JSON ``detail`` string
-        that names the missing path (``_engine_names_the_missing_path``, the
-        teclaw precedent). Every other retry-404 fails closed: transparent-
-        proxy routing failures (``BOT_NOT_FOUND`` / ``NO_DEVICES_FOUND`` /
-        ``NO_ACTIVE_DEVICES`` / ``MACHINE_NOT_FOUND`` — the bot/device is
-        gone, not the file), FastAPI's generic ``{"detail": "Not Found"}``
-        route miss, and any ambiguous/empty/non-JSON body all return
-        ``False``, honouring the ``DeviceFileSystem.delete_tree`` contract's
-        fail-closed requirement for ambiguous 404s. The final failure keeps
-        the historical ERROR line byte-for-byte; the only new lines are one
-        WARNING before the retry and one INFO when the retry's named-path
-        verdict proves the goal met.
+        device file router's own not-found verdict for *this* ``target_path``
+        — a JSON ``detail`` string that names the very path this delete asked
+        the device to remove, as a path-suffix of the engine's mounted path
+        (``_engine_names_the_missing_path`` / :func:`_detail_names_target_path`,
+        the teclaw precedent with the leading leniency the engine's
+        ``_convert_path`` mount rewrite requires). A 404 that names a
+        descendant (``target_path + "/child"`` — a recursive ``rmtree`` that
+        hit a vanishing child) or a longer name (``target_path + ".bak"``) is
+        NOT proof the requested tree is gone and fails closed, so stale files
+        cannot be left on disk with their DB records cleared. Every other
+        retry-404 fails closed too: transparent-proxy routing failures
+        (``BOT_NOT_FOUND`` / ``NO_DEVICES_FOUND`` / ``NO_ACTIVE_DEVICES`` /
+        ``MACHINE_NOT_FOUND`` — the bot/device is gone, not the file),
+        FastAPI's generic ``{"detail": "Not Found"}`` route miss, and any
+        ambiguous/empty/non-JSON body all return ``False``, honouring the
+        ``DeviceFileSystem.delete_tree`` contract's fail-closed requirement
+        for ambiguous 404s. The final failure keeps the historical ERROR line
+        byte-for-byte; the only new lines are one WARNING before the retry and
+        one INFO when the retry's named-path verdict proves the goal met.
         """
         for attempt in range(_REMOVE_MAX_ATTEMPTS):
             try:
@@ -665,7 +737,7 @@ class BaasDeviceFileSystem(DeviceFileSystem):
                 if (
                     attempt > 0
                     and e.response.status_code == 404
-                    and _engine_names_the_missing_path(e.response)
+                    and _engine_names_the_missing_path(e.response, target_path)
                 ):
                     logger.info(
                         "[%s.%s] already absent after retry: %s",
