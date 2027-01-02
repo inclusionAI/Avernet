@@ -134,12 +134,16 @@ pub struct MySqlCollaborationStore {
     db: Arc<dyn DbPlugin>,
     env: String,
     flavor: DbSqlFlavor,
-}impl MySqlCollaborationStore {
+    run_snapshot_cache: Arc<SharedRunSnapshotCache>,
+}
+
+impl MySqlCollaborationStore {
     pub fn new(db: Arc<dyn DbPlugin>, env: String) -> Self {
         Self {
             db,
             env,
             flavor: DbSqlFlavor::Mysql,
+            run_snapshot_cache: Arc::new(SharedRunSnapshotCache::new()),
         }
     }
 
@@ -148,6 +152,7 @@ pub struct MySqlCollaborationStore {
             db,
             env,
             flavor: DbSqlFlavor::Sqlite,
+            run_snapshot_cache: Arc::new(SharedRunSnapshotCache::new()),
         }
     }
 }
@@ -171,6 +176,9 @@ impl DbCollaborationTemplateRepo {
 use sql_mapping::db_i32;
 
 mod memory_binding;
+
+mod run_snapshot_cache;
+use run_snapshot_cache::SharedRunSnapshotCache;
 
 mod memory_definition;
 

@@ -253,7 +253,10 @@ fn final_output_text(
         if run.session_id != session.id || run.group_id != session.group_id || run.completed_at.is_none() {
             return Err(CollaborationRuntimeError::InvalidRequest("terminal Run has invalid Session identity or completion facts".into()));
         }
-        let Some(snapshot) = self.definitions.get_run_snapshot(&run.run_id).await? else {
+        // Bypass the in-process cache: terminal-session completion requires the
+        // persisted snapshot as evidence, and a missing/removed row is itself
+        // the signal that routes the Run through the missing-snapshot path.
+        let Some(snapshot) = self.definitions.get_run_snapshot_uncached(&run.run_id).await? else {
             return self.complete_missing_snapshot_session(&run).await;
         };
         let loaded = crate::snapshot::load_state_machine_snapshot(snapshot)?;
