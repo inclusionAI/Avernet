@@ -1,5 +1,7 @@
 import { Badge, Button, Spin, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover';
+import { modelBadgeTone } from '@/components/Workspace/ChatPanel/modelBadgeTone';
+import { getModelBadgeLabels } from '@/domain/modelCapability';
 import { useBotModels } from '@/pages/Workspace/hooks/useBotModels';
 import type { BotChatSessionView, BotModelView, ChatBotView } from '@/services/workspace/botSessionService';
 import { cn } from '@/utils/cn';
@@ -74,11 +76,11 @@ export function BotModelSelector({ models, activeModelId, loading, disabled, onS
                         </TooltipTrigger>
                         <TooltipContent>{model.name}</TooltipContent>
                       </Tooltip>
-                      {model.badge ? (
-                        <Badge tone="primary" className="flex-none">
-                          {model.badge.label}
+                      {getModelBadgeLabels(model.badge).map((label) => (
+                        <Badge key={label} tone={modelBadgeTone(label)} className="flex-none">
+                          {label}
                         </Badge>
-                      ) : null}
+                      ))}
                     </span>
                     <span className="flex items-center gap-1.5">
                       {model.badge?.link ? (

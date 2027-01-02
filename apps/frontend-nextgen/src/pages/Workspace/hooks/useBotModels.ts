@@ -14,7 +14,7 @@ export interface UseBotModelsResult {
 }
 
 /** 合并 capability 注入的模型徽标；getModelBadge 默认 null（无徽标时保持原列表项引用）。 */
-function withModelBadges(models: BotModelView[]): BotModelView[] {
+export function withModelBadges(models: BotModelView[]): BotModelView[] {
   return models.map((model) => {
     const badgeResult = getCapabilities().getModelBadge(model);
     const badge = badgeResult.status === 'available' ? badgeResult.value : null;
