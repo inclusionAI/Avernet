@@ -40,6 +40,9 @@ const BotTable: React.FC<BotTableProps> = ({
   getCopyAvailability,
   onCopy,
   onRetryCopy,
+  pinnedBotIds,
+  onTogglePin,
+  pinPendingBotIds,
 }) => {
   const showOwner = bots.some((bot) => bot.spaceKind === 'team');
   const [expandedProgressIds, setExpandedProgressIds] = React.useState<Set<string>>(() => new Set());
@@ -96,6 +99,9 @@ const BotTable: React.FC<BotTableProps> = ({
     getCopyAvailability,
     onCopy,
     onRetryCopy,
+    pinnedBotIds,
+    onTogglePin,
+    pinPendingBotIds,
     onOpenEngineInfo: engineVersions.openInfo,
     onUpdateEngineVersion: engineVersions.openUpdate,
   });

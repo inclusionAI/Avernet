@@ -71,4 +71,10 @@ export interface ConversationBotItemProps {
   sessionActions?: ConversationSessionListActions;
   /** Bot 级“新建会话”在途标记；行尾 + 与主舞台空态共享，防止重复提交。 */
   createSessionPending?: boolean;
+  /** 当前分组内该 Bot 是否已置顶；置顶行带视觉标识并排在分组顶部。 */
+  pinned?: boolean;
+  /** 置顶/取消置顶在途，避免重复提交。 */
+  pinPending?: boolean;
+  /** 置顶开关；缺省不渲染入口（例如只读场景）。 */
+  onTogglePin?(): void;
 }

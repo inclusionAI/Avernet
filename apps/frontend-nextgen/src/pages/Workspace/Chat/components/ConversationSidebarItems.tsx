@@ -35,7 +35,19 @@ function codingBotSessionFeatures(bot: ConversationBotView['bot']) {
 }
 
 /** 管理 Bot 行:归属(缺省 mine)与范围记忆均在 Store,缓存按 origin/scope 命中才展示。 */
-export function ManagedItem({ view, props }: { view: ConversationBotView; props: ConversationSidebarProps }) {
+export function ManagedItem({
+  view,
+  props,
+  pinned,
+  pinPending,
+  onTogglePin,
+}: {
+  view: ConversationBotView;
+  props: ConversationSidebarProps;
+  pinned?: boolean;
+  pinPending?: boolean;
+  onTogglePin?: () => void;
+}) {
   const botId = view.bot.botId;
   const { store, sessions, others, onOpenSession, onOpenBotManagement, replyingSessionId } = props;
   const origin = store.originByManagedBotId[botId] ?? 'mine';
@@ -160,6 +172,9 @@ export function ManagedItem({ view, props }: { view: ConversationBotView; props:
       isFavoritePending={(sessionId) => sessions.favorites.isPending(botId, view.section, sessionId)}
       onOpenBotManagement={onOpenBotManagement}
       replyingSessionId={replyingSessionId}
+      pinned={pinned}
+      pinPending={pinPending}
+      onTogglePin={onTogglePin}
     />
   );
 }
@@ -169,11 +184,17 @@ export function FriendItem({
   view,
   props,
   onRemoveFriend,
+  pinned,
+  pinPending,
+  onTogglePin,
 }: {
   view: ConversationBotView;
   props: ConversationSidebarProps;
   /** 移除好友动线入口(侧栏内装配,打开移除确认弹窗);仅好友分组项提供。 */
   onRemoveFriend: (bot: ConversationBotView['bot']) => void;
+  pinned?: boolean;
+  pinPending?: boolean;
+  onTogglePin?: () => void;
 }) {
   const botId = view.bot.botId;
   const { store, sessions, replyingSessionId } = props;
@@ -212,6 +233,9 @@ export function FriendItem({
       isFavoritePending={(sessionId) => sessions.favorites.isPending(botId, 'friend', sessionId)}
       onRemoveFriend={onRemoveFriend}
       replyingSessionId={replyingSessionId}
+      pinned={pinned}
+      pinPending={pinPending}
+      onTogglePin={onTogglePin}
     />
   );
 }

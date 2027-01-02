@@ -43,6 +43,24 @@ test.each(['mine', 'other'] as const)('%s lock stays below the name and does not
   expect(onRowClick).not.toHaveBeenCalled();
 });
 
+test('置顶行只保留行内标识，操作按钮不再用颜色重复状态', () => {
+  const bot = mapBotDto({
+    bot_id: 'pinned-bot',
+    bot_name: '置顶 Bot',
+    bot_type: 'service',
+    engine: 'openclaw',
+    display_state: 'service_draft',
+  }).item;
+  render(<BotInfoCell bot={bot} pinned onTogglePin={jest.fn()} />);
+
+  // The row badge is the single state indicator; the action stays neutral and
+  // still tells the user it will unpin.
+  expect(screen.getByText('置顶')).toBeInTheDocument();
+  const unpinButton = screen.getByRole('button', { name: `取消置顶 ${bot.name}` });
+  expect(unpinButton).not.toHaveClass('text-warning');
+  expect(unpinButton).toHaveClass('text-muted-foreground');
+});
+
 test('BotId 旁提供复制按钮，点击写入剪贴板并中断冒泡，不触发行点击', async () => {
   const writeText = jest.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });

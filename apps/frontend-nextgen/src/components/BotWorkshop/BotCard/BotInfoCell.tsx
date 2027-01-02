@@ -10,6 +10,7 @@ import { hasBotEditStanding, type BotDomain } from '@/services/botWorkshop';
 import { generateBotAvatar } from '@/services/botWorkshop/botAvatarGenerator';
 import { useBotWorkshopStore } from '@/stores/botWorkshopStore';
 import React from 'react';
+import { Loader2, Pin, PinOff } from 'lucide-react';
 
 export interface BotInfoCellProps {
   bot: BotDomain;
@@ -19,6 +20,9 @@ export interface BotInfoCellProps {
   canManageLock?: boolean;
   engineVersionState?: BotEngineVersionState;
   onOpenEngineUpdate?: (bot: BotDomain) => void;
+  pinned?: boolean;
+  pinPending?: boolean;
+  onTogglePin?: (bot: BotDomain) => void;
 }
 
 /**
@@ -32,6 +36,9 @@ const BotInfoCell: React.FC<BotInfoCellProps> = ({
   canManageLock,
   engineVersionState,
   onOpenEngineUpdate,
+  pinned = false,
+  pinPending = false,
+  onTogglePin,
 }) => {
   const highlighted = useBotWorkshopStore((state) => state.highlightBotId === bot.id);
   const cell = React.useRef<HTMLDivElement>(null);
@@ -88,6 +95,37 @@ const BotInfoCell: React.FC<BotInfoCellProps> = ({
                 <TooltipContent>{engineVersionTooltip(engineVersionState.observation)}</TooltipContent>
               </Tooltip>
             ) : null}
+            {onTogglePin ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 w-6 shrink-0 rounded-md p-0 text-muted-foreground hover:text-foreground"
+                    aria-label={pinned ? `取消置顶 ${bot.name}` : `置顶 ${bot.name}`}
+                    disabled={pinPending}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onTogglePin(bot);
+                    }}
+                  >
+                    {pinPending ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : pinned ? (
+                      <PinOff className="h-3.5 w-3.5" />
+                    ) : (
+                      <Pin className="h-3.5 w-3.5" />
+                    )}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{pinned ? '取消置顶' : '置顶到列表顶部（每空间最多 5 个）'}</TooltipContent>
+              </Tooltip>
+            ) : null}
+            {pinned ? (
+              <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-warning/10 px-1 text-[10px] font-medium leading-4 text-warning">
+                <Pin className="h-2.5 w-2.5" />置顶
+              </span>
+            ) : null}
           </div>
           {bot.spaceKind === 'personal' && bot.needsSpaceMigration && (
             <Tooltip>
@@ -119,12 +157,24 @@ export interface BotInfoCellRenderOptions {
   currentUserId?: string;
   engineVersionStates: Record<string, BotEngineVersionState | undefined>;
   onOpenEngineUpdate?: (bot: BotDomain) => void;
+  pinned?: boolean;
+  pinPending?: boolean;
+  onTogglePin?: (bot: BotDomain) => void;
 }
 
 /** 「Bot信息」列 cell 组装：编辑锁按当前用户 standing 门控（空间可见 ≠ 协作身份，
  *  无 standing 的锁操作禁用并指引申请编辑权限），由 useBotTableColumns 消费。 */
 export function renderBotInfoCell(bot: BotDomain, options: BotInfoCellRenderOptions) {
-  const { onClaimLock, onReleaseLock, currentUserId, engineVersionStates, onOpenEngineUpdate } = options;
+  const {
+    onClaimLock,
+    onReleaseLock,
+    currentUserId,
+    engineVersionStates,
+    onOpenEngineUpdate,
+    pinned,
+    pinPending,
+    onTogglePin,
+  } = options;
   return (
     <BotInfoCell
       bot={bot}
@@ -133,6 +183,9 @@ export function renderBotInfoCell(bot: BotDomain, options: BotInfoCellRenderOpti
       canManageLock={currentUserId === undefined ? undefined : hasBotEditStanding(bot, currentUserId)}
       engineVersionState={engineVersionStates[botTableEngineVersionKey(bot)]}
       onOpenEngineUpdate={onOpenEngineUpdate}
+      pinned={pinned}
+      pinPending={pinPending}
+      onTogglePin={onTogglePin}
     />
   );
 }

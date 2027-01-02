@@ -27,6 +27,8 @@ export interface BotRowLayoutInputs {
   hasManagement: boolean;
   /** 好友 Bot「移除好友」入口条件成立（好友分组 + 移除回调存在；不依赖 Bot 可用性）。 */
   canRemoveFriend: boolean;
+  /** 置顶入口条件成立（置顶回调存在）。 */
+  hasPin: boolean;
 }
 
 export interface BotRowLayout {
@@ -63,6 +65,7 @@ export function resolveBotRowLayout(inputs: BotRowLayoutInputs): BotRowLayout {
     searchMarked,
     hasManagement,
     canRemoveFriend,
+    hasPin,
   } = inputs;
   // 筛选/搜索的激活与可见:归属 others 或非默认范围点亮筛选;归属+范围筛选对管理 Bot 开放,
   // 好友 Bot 仅在有收藏能力时暴露「会话」范围。Coding Bot 归档范围复用 Bot 行 sessionID
@@ -77,19 +80,22 @@ export function resolveBotRowLayout(inputs: BotRowLayoutInputs): BotRowLayout {
   const showRemoveFriend = canRemoveFriend && !isOthers;
   // 操作区渲染门控:可用行走既有会话入口;不可用 Bot 仅保留常驻可达入口(「Bot 管理」
   // 运维直达 / 好友行「移除好友」——移除只作用于好友关系维度,不依赖 Bot 服务可用性)。
-  const stripVisible = (hasSessionControls && !unavailable) || (unavailable && showMenu) || showRemoveFriend;
+  const stripVisible = (hasSessionControls && !unavailable) || (unavailable && showMenu) || showRemoveFriend || hasPin;
   // 展开箭头在头像左侧，不计入右侧操作组。右侧渐隐区保持 10px。
   const actionButtonCount =
     (!isOthers ? 1 : 0) +
     (searchVisible ? 1 : 0) +
     (showFilter ? 1 : 0) +
     (showMenu ? 1 : 0) +
-    (showRemoveFriend ? 1 : 0);
+    (showRemoveFriend ? 1 : 0) +
+    (hasPin ? 1 : 0);
   // hover 让位(2026-11-04 显隐重构):操作组仅 hover/键盘/菜单打开/触屏显示(触屏常显
   // → 让位同步常显),展开态不再整组钉住;激活 icon 让位见 pinnedMarkPadding。
   // 右侧预留宽度随实际操作数量计算，不受展开状态影响。
   const hoverActionsPadding =
-    actionButtonCount >= 5
+    actionButtonCount >= 6
+      ? 'group-hover:pr-[164px] group-focus-within:pr-[164px] group-has-[[data-state=open]]:pr-[164px] [@media(hover:none)]:pr-[164px]'
+      : actionButtonCount >= 5
       ? 'group-hover:pr-[138px] group-focus-within:pr-[138px] group-has-[[data-state=open]]:pr-[138px] [@media(hover:none)]:pr-[138px]'
       : actionButtonCount >= 4
         ? 'group-hover:pr-[112px] group-focus-within:pr-[112px] group-has-[[data-state=open]]:pr-[112px] [@media(hover:none)]:pr-[112px]'
@@ -97,7 +103,13 @@ export function resolveBotRowLayout(inputs: BotRowLayoutInputs): BotRowLayout {
   // 选中行常驻让位(2026-12-21):与 hover 三档同宽的静态 pr——非 hover 态也保留,
   // 否则常显操作组与名称/常显标记重叠。仅选中行使用,空位代价收敛到唯一一行。
   const pinnedActionsPadding =
-    actionButtonCount >= 5 ? 'pr-[138px]' : actionButtonCount >= 4 ? 'pr-[112px]' : 'pr-[86px]';
+    actionButtonCount >= 6
+      ? 'pr-[164px]'
+      : actionButtonCount >= 5
+        ? 'pr-[138px]'
+        : actionButtonCount >= 4
+          ? 'pr-[112px]'
+          : 'pr-[86px]';
   // 常显 icon 让位只保留真正常驻的激活标记(🔍 检索/实例、归属/范围筛选非默认项)。
   // 展开箭头由左侧槽位承载，不计入静态让位。
   const pinnedMarkCount = (searchMarked && searchVisible ? 1 : 0) + (filterActive ? 1 : 0);

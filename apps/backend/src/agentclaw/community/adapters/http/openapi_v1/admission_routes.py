@@ -1,5 +1,6 @@
 """Public operation admission table; re-exported by admission."""
 from .admission_modes import AdmissionMode
+from .admission_bot_pin_routes import BOT_PIN_ADMISSION
 from .admission_account_routes import ACCOUNT_ADMISSION
 from .admission_genome_routes import GENOME_ADMISSION
 from .admission_task_routes import (
@@ -22,10 +23,7 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
     ("PATCH", "/openapi/v1/bots/{bot_id}/caller-instances/{caller_user_id}/token-expiry"): AdmissionMode.REFUSED,
     ("POST", "/openapi/v1/bots/service-envs/{bot_uuid}/env-teardown"): AdmissionMode.OPEN,
     ("GET", "/openapi/v1/bots/service-envs/env-publish/{baas_publish_id}/progress"): AdmissionMode.OPEN,
-    (
-        "POST",
-        "/openapi/v1/bots/{bot_id}/service-envs/{publication_id}/env-publish",
-    ): AdmissionMode.OPEN,
+    ("POST", "/openapi/v1/bots/{bot_id}/service-envs/{publication_id}/env-publish"): AdmissionMode.OPEN,
     ("GET", "/openapi/v1/bots/{bot_id}/eval/versions/{bot_version}"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     ("POST", "/openapi/v1/bots/{bot_id}/eval/versions/{bot_version}/simple-cert/precheck"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     ("POST", "/openapi/v1/bots/{bot_id}/eval/versions/{bot_version}/simple-cert/submissions"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
@@ -45,6 +43,7 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
     ("GET", "/openapi/v1/bots/{bot_id}/engine-version"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     # Minimal classification requires a verified human, but no Bot grant.
     ("GET", "/openapi/v1/bots/{bot_id}/classification"): AdmissionMode.REFUSED,
+    **BOT_PIN_ADMISSION,
     # The bounded classification batch mirrors the single lookup's admission:
     # machine callers refused, any verified human admitted without a Bot grant.
     ("POST", "/openapi/v1/bots/classifications/queries"): AdmissionMode.REFUSED,

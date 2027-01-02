@@ -251,6 +251,7 @@ from agentclaw.community.core.market_favorites.errors import (
     FavoriteNotFoundError,
     FavoriteTargetInvalidError,
 )
+from agentclaw.community.adapters.http.openapi_v1.errors_bot_pins import BOT_PIN_ENVELOPE_ERRORS
 from agentclaw.community.core.spaces.errors import (
     PersonalSpaceDeletionError,
     PersonalSpaceInvariantError,
@@ -456,15 +457,13 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     SpaceNameInvalidError: (400, "Invalid space name"),
     FavoriteTargetInvalidError: (400, "Invalid favorite target"),
     FavoriteNotFoundError: (404, "Not found"),
+    **BOT_PIN_ENVELOPE_ERRORS,
     SpaceAlreadyExistsError: (409, "Space already exists"),
     SpaceMemberAlreadyExistsError: (409, "Space member already exists"),
     **SPACE_SKILL_HTTP_ERRORS,
     SpaceCreatorInvariantError: (409, "Space creator cannot be removed or demoted"),
     PersonalSpaceInvariantError: (409, "Personal space membership is immutable"),
-    PersonalSpaceDeletionError: (
-        409,
-        SpacePublicErrorMessage.PERSONAL_SPACE_NOT_DELETABLE,
-    ),
+    PersonalSpaceDeletionError: (409, SpacePublicErrorMessage.PERSONAL_SPACE_NOT_DELETABLE),
     SpaceNotEmptyError: (409, SpacePublicErrorMessage.SPACE_NOT_EMPTY),
     SkillCenterTeamCreateError: (
         502,

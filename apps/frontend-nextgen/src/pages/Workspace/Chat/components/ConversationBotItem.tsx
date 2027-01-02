@@ -7,7 +7,7 @@ import { supportsBotSessionFavorites } from '@/domain/botEngine';
 import { formatCodingOtherSessionTitle } from '@/domain/conversation/codingSessionOwnership';
 import { isManagedConversationSection } from '@/domain/conversation/types';
 import { cn } from '@/utils/cn';
-import { AlertTriangle, Archive, ChevronRight, Loader2 } from 'lucide-react';
+import { AlertTriangle, Archive, ChevronRight, Loader2, Pin } from 'lucide-react';
 import React from 'react';
 import { AvatarTile } from '../../components/AvatarTile';
 import { isCallerRuntimeBlocked } from '../hooks/useCallerConversationRuntime';
@@ -55,6 +55,9 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
   createSessionPending = false,
   callerRuntimeState,
   sessionActions,
+  pinned = false,
+  pinPending = false,
+  onTogglePin,
 }: ConversationBotItemProps) {
   const isManaged = isManagedConversationSection(section);
   const isOthers = isManaged && origin === 'others';
@@ -128,6 +131,7 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
     searchMarked,
     hasManagement: Boolean(onOpenBotManagement),
     canRemoveFriend: !isManaged && Boolean(onRemoveFriend),
+    hasPin: Boolean(onTogglePin),
   });
   const showArchiveEntry = supportsArchives && scope === 'all';
   const suggestArchive = showArchiveEntry && Boolean(count) && count !== '0';
@@ -220,6 +224,15 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
           >
             {bot.displayName}
           </span>
+          {pinned && (
+            <span
+              className="inline-flex shrink-0 items-center gap-0.5 rounded bg-warning/10 px-1 text-[10px] font-medium leading-4 text-warning"
+              aria-label="已置顶"
+            >
+              <Pin className="h-2.5 w-2.5" />
+              置顶
+            </span>
+          )}
           {/* 操作区出现时沿用发布分支的名称优先策略；静默态仍按自然宽度展示长 tag。 */}
           <ConversationBotRuntimeBadge
             bot={bot}
@@ -270,6 +283,9 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
           onOpenBotManagement={onOpenBotManagement}
           showRemoveFriend={showRemoveFriend}
           onRemoveFriend={onRemoveFriend}
+          pinActive={pinned}
+          pinPending={pinPending}
+          onTogglePin={onTogglePin}
         />
       )}
     </div>

@@ -3,7 +3,8 @@ import type { ConversationBotView } from '@/domain/conversation/types';
 import { ConversationSidebar } from '@/pages/Workspace/Chat/components/ConversationSidebar';
 import { WORKSPACE_SIDEBAR_COLLAPSED_STORAGE_KEY } from '@/pages/Workspace/components/ResizableWorkspaceSidebar';
 import { useConversationStore } from '@/stores/conversationStore';
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { botPinService } from '@/services/botWorkshop/botPinService';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -25,11 +26,17 @@ import {
 // 幂等补齐空实现(项目先例:internal/capability-workshop 各测试同款;创建弹窗目标空间下拉需要)。
 Element.prototype.scrollIntoView ??= () => undefined;
 
+const mockHumanIdentity: {
+  identity: { userId: string; displayName: string; online: boolean } | null;
+  status: 'loading' | 'ready' | 'error';
+  error?: string;
+} = {
+  identity: { userId: '327325', displayName: '张三', online: true },
+  status: 'ready',
+};
+
 jest.mock('@/hooks/useHumanIdentity', () => ({
-  useHumanIdentity: () => ({
-    identity: { userId: '327325', displayName: '张三', online: true },
-    status: 'ready',
-  }),
+  useHumanIdentity: () => mockHumanIdentity,
 }));
 
 beforeEach(() => {
@@ -44,9 +51,118 @@ beforeEach(() => {
   // 整栏收起记忆持久化在 localStorage:用例间清掉,避免收起竖轨用例泄漏到其余用例。
   window.localStorage.removeItem(WORKSPACE_SIDEBAR_COLLAPSED_STORAGE_KEY);
   useConversationStore.getState().reset();
+  mockHumanIdentity.identity = { userId: '327325', displayName: '张三', online: true };
+  mockHumanIdentity.status = 'ready';
+  mockHumanIdentity.error = undefined;
+  // Every case starts with an empty, settled pin list; the pin-identity case
+  // overrides this intentionally. Spy instead of a module factory so the
+  // @jest/globals import is not read before its require initialises.
+  jest.spyOn(botPinService, 'list').mockImplementation(async (scope: string) => ({
+    scope,
+    max_pins: 5,
+    items: [],
+  }));
+  jest.spyOn(botPinService, 'set').mockImplementation(
+    async (scope: string, botId: string, pinned: boolean) => ({
+      bot_id: botId,
+      scope,
+      pinned,
+      sort_order: pinned ? 1 : null,
+    }),
+  );
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
 });
 
 const modelWithManagedAndFriendBots = sidebarProps();
+
+describe('ConversationSidebar pin identity', () => {
+  it('matches persisted pins by plain Bot id and writes the plain id', async () => {
+    const listPins = jest.mocked(botPinService.list);
+    const setPin = jest.mocked(botPinService.set);
+    listPins.mockImplementation(async (scope: string) => ({
+      scope,
+      max_pins: 5,
+      items:
+        scope === 'conversation:managed'
+          ? [{ bot_id: 'bot-b', scope, sort_order: 1 }]
+          : [],
+    }));
+    setPin.mockImplementation(async (scope: string, botId: string, pinned: boolean) => ({
+      bot_id: botId,
+      scope,
+      pinned,
+      sort_order: pinned ? 1 : null,
+    }));
+
+    render(
+      <ConversationSidebar
+        {...sidebarProps({ managedBots: [managedBotA, managedBotB] })}
+      />,
+    );
+
+    // The server stores plain `bot-b`; the row carries `bot-b:2088`. The row
+    // must still be recognised as pinned and be moved to the top.
+    await waitFor(() => {
+      const labels = screen.getAllByText(/^管理 Bot [AB]$/);
+      expect(labels[0]).toHaveTextContent('管理 Bot B');
+      expect(screen.getByRole('button', { name: '取消置顶' })).toBeInTheDocument();
+    });
+
+    const unpinButton = screen.getByRole('button', { name: '取消置顶' });
+    expect(unpinButton).not.toHaveClass('text-warning');
+    fireEvent.click(unpinButton);
+    await waitFor(() =>
+      expect(setPin).toHaveBeenCalledWith('conversation:managed', 'bot-b', false),
+    );
+  });
+
+  it('身份未就绪时不读置顶，身份到位后加载并显示置顶', async () => {
+    const listPins = jest.mocked(botPinService.list);
+    listPins.mockImplementation(async (scope: string) => ({
+      scope,
+      max_pins: 5,
+      items: scope === 'conversation:managed' ? [{ bot_id: 'bot-a', scope, sort_order: 1 }] : [],
+    }));
+    mockHumanIdentity.identity = null;
+    mockHumanIdentity.status = 'loading';
+
+    const { rerender } = render(
+      <ConversationSidebar {...sidebarProps({ managedBots: [managedBotA] })} />,
+    );
+    expect(listPins).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: '取消置顶' })).not.toBeInTheDocument();
+
+    mockHumanIdentity.identity = { userId: '327325', displayName: '张三', online: true };
+    mockHumanIdentity.status = 'ready';
+    rerender(<ConversationSidebar {...sidebarProps({ managedBots: [managedBotA] })} />);
+
+    await waitFor(() => expect(listPins).toHaveBeenCalledTimes(3));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '取消置顶' })).toBeInTheDocument(),
+    );
+  });
+
+  it('读 422 后显示重试入口，重试成功恢复置顶能力', async () => {
+    const listPins = jest.mocked(botPinService.list);
+    listPins.mockRejectedValueOnce(Object.assign(new Error('identity not ready'), { status: 422 }));
+
+    render(<ConversationSidebar {...sidebarProps({ managedBots: [managedBotA] })} />);
+
+    const retryButton = await screen.findByRole('button', { name: '重试置顶加载' });
+    fireEvent.click(retryButton);
+
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: '重试置顶加载' })).not.toBeInTheDocument(),
+    );
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: '置顶 Bot' }).length).toBeGreaterThan(0),
+    );
+    expect(listPins).toHaveBeenCalledTimes(6);
+  });
+});
 
 describe('ConversationSidebar', () => {
   it('shows bot-shaped loading skeletons while a directory is still loading', () => {

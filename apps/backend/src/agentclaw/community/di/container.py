@@ -133,6 +133,7 @@ from agentclaw.community.di.modules.skill_version_module import SkillVersionModu
 from agentclaw.community.di.modules.skills_pool_module import SkillsPoolModule
 from agentclaw.community.di.modules.space_knowledge_module import SpaceKnowledgeModule
 from agentclaw.community.di.modules.spaces_module import SpacesModule
+from agentclaw.community.di.modules.bot_pin_module import BotPinModule
 from agentclaw.community.di.modules.system_config_module import SystemConfigModule
 from agentclaw.community.di.modules.task_artifact_config_module import (
     TaskArtifactConfigModule,
@@ -305,6 +306,7 @@ def build_injector(
         SessionResourcesModule(),
         TcFileUploadIntegrationModule(local=profile is not DeployProfile.CORP),
         SpacesModule(),
+        BotPinModule(),
         BotKnowledgeModule(profile),
         KnowledgeManagementModule(profile),
         SpaceKnowledgeModule(),
