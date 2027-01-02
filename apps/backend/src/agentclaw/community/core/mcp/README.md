@@ -114,6 +114,39 @@ over the Center endpoint. See ADR 0016. Container-wide mcporter
 `headerPolicies` remain host-matched runtime policy, however; this core module
 neither emits nor disables them per server.
 
+## Default capability rosters
+
+Default MCP servers and CLI items are selected by engine bucket in
+[services/_defaults.py](services/_defaults.py). Built-in community lists cover
+openclaw, moltis, teclaw, claude_code and hermes; there is no built-in
+`aicoding` roster, so an unregistered `aicoding` bucket resolves empty
+(fail-closed). The bucket comes from
+[default capability routing](../default_capabilities.py), which normalizes the
+engine and template type and considers the server-managed
+`template_config.engine_form` marker (form-marked `claude_code` Bots can route
+to `aicoding`).
+
+Deployments may replace a bucket's default roster:
+
+- `register_default_mcp_servers(engine_type, servers)` and
+  `register_default_cli_items(engine_type, items)` normalize the engine key to
+  lower snake case and install a deployment-owned roster. A registered roster
+  replaces the built-in list for that bucket, including an empty roster.
+- `clear_registered_default_capabilities()` removes all registrations and is a
+  test/bootstrap reset helper.
+- Community builds register nothing. Enterprise compositions register their
+  own rosters at startup and keep those lists outside public source.
+
+The aicoding resolvers
+([mcp_defaults.py](../bot_management/engines/aicoding/mcp_defaults.py),
+[cli_defaults.py](../bot_management/engines/aicoding/cli_defaults.py)) merge
+template presets from
+`ext_info.template_config.bot_template_config.preset_capabilities` by
+`server_code` or `cli_code`, respectively. Existing default entries keep their
+position and are field-overridden by the preset; new entries with a nonblank
+string identity are appended in template order; malformed or identity-less
+entries are ignored.
+
 ## Outbound Bot context
 
 Bot-scoped remote MCP configuration includes `X-TC-Bot-Id`, whose value is the

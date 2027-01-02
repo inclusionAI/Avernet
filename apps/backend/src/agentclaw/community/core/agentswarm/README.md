@@ -500,34 +500,45 @@ stay probe-open), while the tenant scope is an explicit per-request parameter
 (body field on submit, query parameter elsewhere) — no shipped profile provides a
 tenant through the principal, a blank tenant is rejected at validation, and
 cross-tenant access is refused at the data layer as the same 404 as an unknown
-run.
+run. Runs are additionally owner-scoped: `list` returns only runs matching the
+caller, and get, detail, cancel and report answer 404 for another owner's run
+exactly like a missing one. The SSE stream keeps its pinned not-found protocol
+instead of a status-line 404: it yields `event: error` with
+`{"error": "not found"}` and closes. Runs that predate ownership records carry
+an empty owner and remain readable by id. A cancel refused for ownership or
+absence is audited with reason `not_found`.
 
 ```bash
 # async submit -> {"run_id": "..."}
 curl -sS -X POST http://127.0.0.1:8000/openapi/v1/agentswarm/runs -H 'Content-Type: application/json' -d '{
+  "tenant": "my-tenant",
   "goal": "map the incident to owning services",
   "agents": [{"name": "scout", "role": "research"}],
   "idempotency_key": "inc-42"}'
 
 # sync submit (blocks until terminal or deadline)
-curl -sS -X POST 'http://127.0.0.1:8000/openapi/v1/agentswarm/runs?wait=true' -H 'Content-Type: application/json' -d '{"goal": "summarize logs", "agents": [{"name": "s1", "role": "research"}]}'
+curl -sS -X POST 'http://127.0.0.1:8000/openapi/v1/agentswarm/runs?wait=true' -H 'Content-Type: application/json' -d '{"tenant": "my-tenant", "goal": "summarize logs", "agents": [{"name": "s1", "role": "research"}]}'
 
-# get / list / cancel (tenant comes from the authenticated principal)
-curl -sS http://127.0.0.1:8000/openapi/v1/agentswarm/runs/<run_id>
-curl -sS 'http://127.0.0.1:8000/openapi/v1/agentswarm/runs?page=1&page_size=20&status=COMPLETED'
-curl -sS -X POST http://127.0.0.1:8000/openapi/v1/agentswarm/runs/<run_id>/cancel
+# get / list / cancel (explicit tenant query parameter; single-run access is owner-scoped)
+curl -sS 'http://127.0.0.1:8000/openapi/v1/agentswarm/runs/<run_id>?tenant=my-tenant'
+curl -sS 'http://127.0.0.1:8000/openapi/v1/agentswarm/runs?tenant=my-tenant&page=1&page_size=20&status=COMPLETED'
+curl -sS -X POST 'http://127.0.0.1:8000/openapi/v1/agentswarm/runs/<run_id>/cancel?tenant=my-tenant'
 
 # SSE stream: status, agent/round/guard deltas, heartbeats, terminal
-curl -sS -N http://127.0.0.1:8000/openapi/v1/agentswarm/runs/<run_id>/events
+curl -sS -N 'http://127.0.0.1:8000/openapi/v1/agentswarm/runs/<run_id>/events?tenant=my-tenant'
 
 # report (HTML) + health
-curl -sS http://127.0.0.1:8000/openapi/v1/agentswarm/runs/<run_id>/report
+curl -sS 'http://127.0.0.1:8000/openapi/v1/agentswarm/runs/<run_id>/report?tenant=my-tenant'
 curl -sS http://127.0.0.1:8000/openapi/v1/agentswarm/health
 ```
 
-Error mapping: tenant limit exceeded → 429 `tenant_run_limit_exceeded`;
-unresolvable tenant (principal without a tenant) → 400; missing LLM
-config → 400; unknown run → 404. SSE `run_events` advance row
+Error mapping: blank or missing tenant → validation 422; tenant/user/global run
+limit or queue depth → 429 (`tenant_run_limit_exceeded`,
+`user_run_limit_exceeded`, `global_run_limit_exceeded`,
+`queue_depth_exceeded`); missing LLM config → 400; missing identity source → 400,
+invalid source or unresolved roster/agent reference → 422; unknown run or
+another owner's run → 404 (the stream reports the same as an error event).
+SSE `run_events` advance row
 cursors (`after_agent_id`, `after_round_id`, `after_event`) — each event
 emits once per stream.
 
