@@ -376,6 +376,121 @@ class TestCreate:
         )
         assert bot_insert_call["ext"]["desktop_template_uuid"] == "desk-tpl-001"
 
+    def test_create_continue_success_includes_persisted_bot_identity(self):
+        """完成轮询响应必须带上已持久化的 Bot 身份（名称等），不能只剩创建 id 四元组。
+
+        回归（桌面 Bot 已命名）：创建完成轮询（auth-status ISSUED）响应
+        丢名时，工作台会提示「未命名 Bot 已创建」。
+        """
+        service, mocks = _make_service_with_mocks()
+        mocks["passport"].query_agent_passport.return_value = {
+            "agent_code": "ac-continue-002",
+        }
+        mocks["baas"].post_bots_api.return_value = {
+            "bot_uuid": "bu-continue-2", "publish_id": 99,
+        }
+        mocks["baas"].approve_publish.return_value = {"status": "SUCCESS"}
+        mocks["binding_repo"].insert_binding.return_value = 20
+        persisted_row = {
+            "bot_id": "desktop_bot_002b",
+            "bot_name": "Continued Bot",
+            "bot_desc": "named at creation",
+            "active_engine": "openclaw",
+            "status": "PENDING",
+            "owner_id": "u001",
+            "ext": {
+                "machine_id": "m-002",
+                "mount_path": "",
+                "client_id": "secret-client",
+                "callback_token": "secret-token",
+            },
+        }
+        # 第一次读：无既有行（全新创建）；创建后回读：返回权威行。
+        mocks["bot_repo"].get_by_id_and_owner.side_effect = [None, persisted_row]
+
+        result = service.create_after_authorization(
+            bot={
+                "bot_id": "desktop_bot_002b",
+                "bot_name": "Continued Bot",
+                "bot_desc": "named at creation",
+            },
+            user_id="u001",
+            machine_id="m-002",
+        )
+
+        assert result["bot_name"] == "Continued Bot"
+        assert result["bot_desc"] == "named at creation"
+        assert result["active_engine"] == "openclaw"
+        assert result["bot_id"] == "desktop_bot_002b"
+        assert result["agent_code"] == "ac-continue-002"
+        assert result["bot_uuid"] == "bu-continue-2"
+        assert result["binding_id"] == 20
+        # 负例：完成响应不得携带 ext 内的创建凭据（client_id/callback_token）。
+        assert "ext" not in result
+        assert "secret-client" not in result.values()
+        assert "secret-token" not in result.values()
+
+    def test_create_continue_falls_back_to_lifecycle_result_when_row_reread_fails(self):
+        """回读权威行失败不得把已成功的创建变成失败；退化为原 lifecycle 结果。"""
+        service, mocks = _make_service_with_mocks()
+        mocks["passport"].query_agent_passport.return_value = {
+            "agent_code": "ac-continue-003",
+        }
+        mocks["baas"].post_bots_api.return_value = {
+            "bot_uuid": "bu-continue-3", "publish_id": 99,
+        }
+        mocks["baas"].approve_publish.return_value = {"status": "SUCCESS"}
+        mocks["binding_repo"].insert_binding.return_value = 20
+        # 两次回读都拿不到 dict 行（第一次判 None，第二次判非 dict）。
+        mocks["bot_repo"].get_by_id_and_owner.side_effect = [None, MagicMock()]
+
+        result = service.create_after_authorization(
+            bot={"bot_id": "desktop_bot_002c", "bot_name": "Continued Bot"},
+            user_id="u001",
+            machine_id="m-002",
+        )
+
+        assert result == {
+            "bot_uuid": "bu-continue-3",
+            "binding_id": 20,
+            "bot_id": "desktop_bot_002c",
+            "agent_code": "ac-continue-003",
+        }
+
+    def test_create_continue_falls_back_when_row_reread_raises(self):
+        """回读抛异常也不得把已成功的创建变成失败。"""
+        service, mocks = _make_service_with_mocks()
+        mocks["passport"].query_agent_passport.return_value = {
+            "agent_code": "ac-continue-004",
+        }
+        mocks["baas"].post_bots_api.return_value = {
+            "bot_uuid": "bu-continue-4", "publish_id": 99,
+        }
+        mocks["baas"].approve_publish.return_value = {"status": "SUCCESS"}
+        mocks["binding_repo"].insert_binding.return_value = 20
+
+        def _read(*args, **kwargs):
+            if _read.calls == 0:
+                _read.calls += 1
+                return None
+            raise RuntimeError("transient db error")
+
+        _read.calls = 0
+        mocks["bot_repo"].get_by_id_and_owner.side_effect = _read
+
+        result = service.create_after_authorization(
+            bot={"bot_id": "desktop_bot_002d", "bot_name": "Continued Bot"},
+            user_id="u001",
+            machine_id="m-002",
+        )
+
+        assert result == {
+            "bot_uuid": "bu-continue-4",
+            "binding_id": 20,
+            "bot_id": "desktop_bot_002d",
+            "agent_code": "ac-continue-004",
+        }
+
     def test_desktop_create_initializes_installations_after_the_local_insert(self):
         service, mocks = _make_service_with_mocks()
         mocks["passport"].query_agent_passport.return_value = {"agent_code": "ac-1"}
@@ -396,6 +511,10 @@ class TestCreate:
         service, mocks = _make_service_with_mocks()
         existing = {
             "bot_id": "desktop_bot_retry",
+            "bot_name": "Retained Bot",
+            "bot_desc": "kept description",
+            "active_engine": "openclaw",
+            "status": "ACTIVE",
             "owner_id": "u001",
             "device_id": "bu-existing",
             "binding_id": 20,
@@ -417,12 +536,15 @@ class TestCreate:
             machine_id="m-002",
         )
 
+        # ext 不得随完成响应透出（内含创建凭据），其余行字段保留。
         assert result == {
+            **{k: v for k, v in existing.items() if k != "ext"},
             "bot_uuid": "bu-existing",
             "binding_id": 20,
             "bot_id": "desktop_bot_retry",
             "agent_code": "ac-existing",
         }
+        assert "ext" not in result
         mocks["skill_set_factory"].initialize_installations.assert_called_once_with(
             bot_id="desktop_bot_retry", owner_id="u001", bot=existing
         )
