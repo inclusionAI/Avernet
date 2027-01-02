@@ -15,6 +15,13 @@ from agentclaw.community.log import get_logger
 
 logger = get_logger()
 
+#: Producer-side sentinel for "the create-init lifecycle cannot resolve the bot
+#: association yet". ``BaasDeviceService.run_create_init_once`` builds the
+#: message from this prefix and ``BaasCreateInitTaskHandler`` matches it to
+#: retry inside the bounded create-publish window instead of marking the
+#: binding terminally FAILED while the create flow is still mid-flight.
+CREATE_INIT_BOT_UNRESOLVED_PREFIX = "bot not found for binding_id="
+
 
 def create_publish_poll_idempotency_key(*, binding_id: int, publish_id: int) -> str:
     """Return the stable key for one live create-publish poll lifecycle."""
