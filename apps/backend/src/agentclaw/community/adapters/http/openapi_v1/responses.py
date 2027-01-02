@@ -114,6 +114,9 @@ from agentclaw.community.adapters.http.openapi_v1.errors_source_credentials impo
     SOURCE_CREDENTIALS_ENVELOPE_ERRORS,
 )
 from agentclaw.community.adapters.http.openapi_v1.errors_service_publish import SERVICE_PUBLISH_ENVELOPE_ERRORS
+from agentclaw.community.adapters.http.openapi_v1.errors_device_connection import (
+    DEVICE_CONNECTION_ENVELOPE_ERRORS,
+)
 from agentclaw.community.adapters.http.openapi_v1.errors_space import SpaceErrorCode, SpacePublicErrorMessage
 from agentclaw.community.adapters.http.openapi_v1.errors_space_skill import SPACE_SKILL_ERROR_CODES, SPACE_SKILL_HTTP_ERRORS
 from agentclaw.community.adapters.http.openapi_v1.task.errors_todo import (
@@ -182,13 +185,6 @@ from agentclaw.community.core.bot_inventory.errors import (
     BotInventoryOperationNotAllowedError,
     BotInventoryPermissionError,
     BotInventoryUpstreamError,
-)
-from agentclaw.community.core.devices.services.device_context import (
-    ConnInfoBuildError,
-    DeviceConnectionUnavailableError,
-    DeviceNotBoundError,
-    DeviceOfflineError,
-    UnknownProviderError,
 )
 from agentclaw.community.core.devices.services.device_filesystem import DevicePathIsNotDirectoryError
 from agentclaw.community.core.cron.errors import (
@@ -358,9 +354,6 @@ from agentclaw.community.core.service_bot.errors import (
     ServicePublicationLockedError,
     ServicePublicationNotFoundError,
     ServicePublicationUnsupportedError,
-)
-from agentclaw.community.core.service_bot.baas_service_errors import (
-    BaasNoActiveDevicesError,
 )
 from agentclaw.community.plugin_api.skill_center_client import (
     SkillCenterMarketSearchError,
@@ -609,40 +602,13 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     **BOT_CREATE_HTTP_ERRORS,
     PassportError: (502, "Authorization service error"),
     AuthRelationshipError: (502, "Authorization relationship service error"),
-    # Engine-config failures. None of these is a BotServiceError, so the base
-    # mapping below does not cover them and they would otherwise escape the
-    # envelope. They are also plain RuntimeError *siblings*, not a hierarchy, so
-    # each documented propagation path out of EngineConfigService needs its own
-    # entry — mapping one does not cover the others.
-    DeviceNotBoundError: (409, "Bot has no active device"),
-    # The binding row names a device provider the resolver does not know: bad
-    # data on our side, never something the caller can correct.
-    UnknownProviderError: (500, "Device binding is misconfigured"),
-    # The provider confirms the downstream device is offline. Keep the
-    # upstream-dependency 502 while distinguishing this lifecycle state.
-    DeviceOfflineError: (502, "Bot device is offline"),
-    # A transient provider connection failure where the device state is
-    # unknown. Still 502 (upstream dependency), but with a distinct message
-    # so callers can tell it apart from a permanent configuration error.
-    DeviceConnectionUnavailableError: (502, "Device connection temporarily unavailable"),
-    # Catch-all for other ConnInfoBuildError subclasses — upstream dependency
-    # problem, hence 502 like the other downstream-service mappings.
-    ConnInfoBuildError: (502, "Device service error"),
-    # BaaS confirmed the bot has no active device — device still coming up, a
-    # self-healing business state (see ``baas_service.get_ws_info_by_bot_uuid``:
-    # NO_ACTIVE_DEVICES is logged at INFO, not ERROR). The BaaS builders and the
-    # connection service already translate this leaf to ``DeviceOfflineError`` /
-    # ``EngineDeviceNotReadyError`` on the routes they own, but it can reach a
-    # handler un-decoded — a read path whose resolver/transport leg raises it
-    # before a translator runs (e.g. ``GET .../sessions/{id}/messages`), which
-    # otherwise escapes ``@envelope_errors`` and lands as a noisy, contract-less
-    # ``[Unhandled exception]`` 500. Registering it here lets the app-level
-    # backstop in ``app.py`` answer the same retryable 409 the connection service
-    # returns for the identical error, instead of crashing — defence in depth,
-    # one table two entry points. 502 ("offline") is wrong: the provider itself
-    # is up, only the device is not active yet, so 409 ("not ready", retryable)
-    # is the honest answer and matches ``EngineDeviceNotReadyError``.
-    BaasNoActiveDevicesError: (409, "Bot device is not ready"),
+    # Engine-config / device-binding / BaaS-device rows live in
+    # ``errors_device_connection`` (split out at the 1000-line module cap) and
+    # are merged back here in the same order — the ``ConnInfoBuildError``
+    # catch-all stays after its subclasses, so the first ``isinstance`` match
+    # still wins the specific answer. See that module for the row-by-row
+    # rationale, including ``BaasNoActiveDevicesError`` → retryable 409.
+    **DEVICE_CONNECTION_ENVELOPE_ERRORS,
     # The passport service answered with nothing at all — upstream problem, not
     # a caller mistake, and not an unhandled crash.
     AuthStatusUnavailableError: (502, "Authorization service error"),
