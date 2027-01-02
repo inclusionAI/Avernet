@@ -46,6 +46,9 @@ beforeEach(async () => {
   app.use('/internal', createInternalEvolveRouter({ db, evolveRepo: repo }));
   app.use('/restricted', createEvolveKnowledgeRouter(db, repo, {
     getViewByIdsForOwner: async (owner: string) => ({ viewableIds: new Set(owner === 'owner' ? ['wf'] : []) }),
+    // Run-scope resolution used by the issue-groups data scoping; the direct
+    // owner here views the whole workflow, anyone else has no run scope.
+    resolveRunViewScope: async (_workflowId: string, user: string) => (user === 'owner' ? 'all' as const : 'deny' as const),
   } as never));
   const createSignedUrl = vi.fn();
   createSignedUrl.mockResolvedValue("https://oss.example.test/signed");
@@ -354,6 +357,51 @@ describe("evolve knowledge endpoints", () => {
     expect(retained.summarySources.map(s => s.flowId)).toEqual(expect.arrayContaining(['run-a', 'run-b']));
     await expect(aggregates.complete('b', jobs[0].id, null, true)).rejects.toThrow();
     expect((await aggregates.list('wf'))[0].summary?.summary).toBe('Network delays');
+  });
+
+  it('suppresses frozen summaries for restricted viewers when snapshot sources escape the group', async () => {
+    // Real run identities: flow_runs.origin_bot_id "botId:ownerId" rows back the
+    // aggregation sources so a Bot-limited scope can attribute them.
+    for (const flow of ['run-a', 'run-b']) {
+      await db.exec("INSERT INTO flow_runs (flow_id, workflow_id, status, started_at, origin_bot_id) VALUES (?, 'wf', 'completed', 1, 'bot-1:owner-b')", [flow]);
+    }
+    const insert = async (id: string, run: string, time: number, findings = true) => {
+      const result = { schemaVersion: 'workflow-evolution-analysis/v1', analysisId: id, facts: [], inferences: [], unknowns: [],
+        diagnoses: findings ? [{ diagnosisId: 'd', flowIds: [run], nodeId: 'fetch', failureSignature: 'timeout · cli · fetch',
+          failureMode: 'timeout', severity: 'high', reasoning: 'network delay', evidenceEventIds: [] }] : [] };
+      await db.exec(`INSERT INTO workflow_evolution_analysis_runs
+        (analysis_id, request_key, scope_type, scope_json, flow_id, workflow_id, status, analysis_version, result_json, requested_at_ms, completed_at_ms)
+        VALUES (?, ?, 'single_run', '{}', ?, 'wf', 'completed', 'v1', ?, ?, ?)`, [id, id, run, JSON.stringify(result), time, time]);
+    };
+    await insert('a', 'run-a', 1);
+    await insert('b', 'run-b', 2);
+    const aggregates = new IssueAggregationRepository(db);
+    const jobs = await aggregates.prepare('b');
+    await db.exec("UPDATE workflow_evolution_analysis_runs SET task_id = 'task', step_id = 'step' WHERE analysis_id = 'b'");
+    vi.spyOn(repo, 'findTask').mockResolvedValue({ bot_id: 'assigned' } as never);
+    vi.spyOn(repo, 'findStep').mockResolvedValue({ task_id: 'task', step_type: 'run_analysis' } as never);
+    const post = (path: string, body: unknown) => fetch(`${baseUrl}/internal${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    expect((await post('/analysis-runs/b/aggregations', { botId: 'assigned' })).status).toBe(200);
+    const summary = { summary: 'Network delays', causes: [{ title: 'Network', conclusion: 'Slow upstream', certainty: 'hypothesis',
+      sourceIds: jobs[0].input.sources.map(s => s.sourceId) }], unknowns: [] };
+    expect((await post(`/analysis-runs/b/aggregations/${jobs[0].id}`, { botId: 'assigned', result: summary })).status).toBe(200);
+    const restrictedScope: { bots: Array<{ botId: string; ownerId: string }> } = { bots: [{ botId: 'bot-1', ownerId: 'owner-b' }] };
+    // The restricted viewer's scope covers every group flow, so the frozen workflow
+    // summary built from exactly those flows is provably safe and stays readable.
+    const beforeShrink = await aggregates.list('wf', ISSUE_AGGREGATION_INPUT_V2, undefined, undefined, restrictedScope as never);
+    expect(beforeShrink[0].summary?.summary).toBe('Network delays');
+    // A later no-findings analysis pulls run-a out of the group. The frozen snapshot
+    // still carries run-a in its inputs: for an unrestricted viewer the legacy
+    // "versionScope absent" behavior keeps the (stale) summary, but a restricted
+    // viewer must not read a snapshot whose sources escape their group.
+    await insert('c', 'run-a', 3, false);
+    const unrestricted = await aggregates.list('wf');
+    expect(unrestricted[0].flowIds).toEqual(['run-b']);
+    expect(unrestricted[0].summary?.summary).toBe('Network delays');
+    const restricted = await aggregates.list('wf', ISSUE_AGGREGATION_INPUT_V2, undefined, undefined, restrictedScope as never);
+    expect(restricted[0].flowIds).toEqual(['run-b']);
+    expect(restricted[0].summary).toBeNull();
+    expect(restricted[0].summarySources).toEqual([]);
   });
   it("normalizes legacy applied suggestions to applied-unverified for clients", async () => {
     const suggestion = await repo.createSuggestion({

@@ -239,6 +239,44 @@ describe("suggestion batch application", () => {
     expect(mismatch.status).toBe(404);
   });
 
+  it("keeps an unattributed run readable for a Bot-restricted viewer but rejects other Bots' runs", async () => {
+    // The beforeEach bot-level grant scopes owner-1 to bot-1. Runs without an
+    // origin Bot (NULL origin: web-triggered / historical) keep the run list's
+    // parity — they stay readable — while a run attributed to another Bot stays
+    // 403 (regression at HEAD d9f7761d regressed the unattributed case to 403).
+    const seedAnalysisRow = async (flowId: string, originBotId: string | null) => {
+      await db.exec(
+        "INSERT INTO flow_runs (flow_id, workflow_id, status, started_at, origin_bot_id) VALUES (?,'wf-1','failed',?,?)",
+        [flowId, Date.now(), originBotId],
+      );
+      const result = {
+        schemaVersion: "workflow-evolution-analysis/v1", analysisId: `AN-${flowId}`,
+        facts: [], inferences: [], unknowns: [],
+        diagnoses: [{ diagnosisId: `DG-${flowId}`, flowIds: [flowId], nodeId: "report",
+          failureSignature: "output-contract:report", failureMode: "output-contract",
+          severity: "high", reasoning: flowId, evidenceEventIds: [] }],
+      };
+      await db.exec(
+        `INSERT INTO workflow_evolution_analysis_runs
+         (analysis_id, request_key, scope_type, scope_json, flow_id, workflow_id, status, analysis_version, result_json, requested_at_ms, completed_at_ms)
+         VALUES (?, ?, 'single_run', '{}', ?, 'wf-1', 'completed', 'workflow-evolution/v1', ?, 1, 2)`,
+        [`AN-${flowId}`, `AN-${flowId}`, flowId, JSON.stringify(result)],
+      );
+    };
+    await seedAnalysisRow("flow-unattributed", null);
+    await seedAnalysisRow("flow-other-bot", "bot-9:owner-9");
+    const unattributed = await fetch(
+      `${baseUrl}/api/evolve/runs/flow-unattributed/analysis-result`,
+      { headers: { "X-User-Id": "owner-1" } },
+    );
+    expect(unattributed.status).toBe(200);
+    const foreign = await fetch(
+      `${baseUrl}/api/evolve/runs/flow-other-bot/analysis-result`,
+      { headers: { "X-User-Id": "owner-1" } },
+    );
+    expect(foreign.status).toBe(403);
+  });
+
   it("dispatches the exact analysis id and does not ask the Bot to post a second report", async () => {
     await db.exec(
       "INSERT INTO flow_runs (flow_id, workflow_id, status, started_at, evolution_analysis_status) VALUES (?, ?, ?, ?, ?)",

@@ -553,7 +553,7 @@ export class WorkflowEvolutionRepository {
     return (await this.findAnalysisRun(analysisId))!;
   }
 
-  async listProjectedDiagnoses(options: { workflowId?: string; flowId?: string; analysisId?: string; query?: string; limit?: number; offset?: number } = {}): Promise<{ rows: Array<Record<string, unknown>>; total: number }> {
+  async listProjectedDiagnoses(options: { workflowId?: string; flowId?: string; analysisId?: string; query?: string; limit?: number; offset?: number; readableFlowIds?: ReadonlySet<string> } = {}): Promise<{ rows: Array<Record<string, unknown>>; total: number }> {
     const clauses = ["status = 'completed'", "result_json IS NOT NULL", "scope_type <> 'issue_aggregate'"];
     const params: unknown[] = [];
     if (options.workflowId) { clauses.push("workflow_id = ?"); params.push(options.workflowId); }
@@ -589,9 +589,18 @@ export class WorkflowEvolutionRepository {
         return [];
       }
     });
-    const filtered = options.query
-      ? projected.filter((item) => JSON.stringify(item).toLowerCase().includes(options.query!.toLowerCase()))
+    // Run visibility applies before the page slice, so an inaccessible row ahead
+    // of a readable one cannot consume its slot (workflow-access.md).
+    const visible = options.readableFlowIds
+      ? projected.filter((item) => {
+        const flows = Array.isArray(item.flow_ids) ? (item.flow_ids as unknown[]).map(String)
+          : item.flow_id ? [String(item.flow_id)] : [];
+        return flows.length > 0 && flows.every((id) => options.readableFlowIds!.has(id));
+      })
       : projected;
+    const filtered = options.query
+      ? visible.filter((item) => JSON.stringify(item).toLowerCase().includes(options.query!.toLowerCase()))
+      : visible;
     const offset = Math.max(options.offset ?? 0, 0);
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
     return { rows: filtered.slice(offset, offset + limit), total: filtered.length };

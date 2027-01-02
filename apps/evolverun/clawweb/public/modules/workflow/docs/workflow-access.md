@@ -13,7 +13,20 @@ The host may inject `Pick<BotDirectory, "listBots">` into
   As in existing browser authorization, edit permission also permits reading the
   workflow. A view-only Bot grant does not permit editing.
 - Inherited run visibility is restricted to the matching Bot IDs. A user's own
-  direct all-Bot grant still permits viewing all runs.
+  direct all-Bot grant still permits viewing all runs. ClawEvolve's run-derived
+  knowledge reads keep the run list's parity: unattributed runs (NULL/empty
+  `origin_bot_id`: web-triggered, historical or un-logged runs) cannot be
+  attributed to any other Bot, so they stay readable to every scope that allows
+  at least one Bot. The raw run-execution-record ACL keeps its separate,
+  stricter fail-closed predicate for unattributed runs.
+- Workflow-level issue aggregation follows the same run scope: a caller whose
+  view scope for the workflow is Bot-restricted only receives groups rebuilt
+  from runs of those Bots, without the frozen full-workflow model summaries
+  (their inputs no longer match the snapshot). Callers with an `all` run scope
+  keep the existing unscoped read.
+- Directory-sourced grants authorize browser view, edit, execute and workflow
+  list checks only for the exact Bot/Owner identities the directory returned;
+  collation aliases of those identities adopt nothing.
 - Explicit bot-runtime checks (`checkPermission`, or checks with a concrete Bot
   ID) retain their existing Bot/Owner authorization and execution-bit semantics.
 
