@@ -672,6 +672,43 @@ def test_transport_timeout_maps_to_504():
     assert _lookup(DeviceAdapterTimeoutError("slow"))[0] == 504
 
 
+def test_baas_no_active_devices_is_graceful_not_unhandled():
+    """A BaaS no-active-device verdict degrades to a retryable 409, not a 500.
+
+    ``BaasNoActiveDevicesError`` is the provider-confirmed "device still coming
+    up" state — a self-healing business state, not a fault. Builders and the
+    connection service translate it on the routes they own, but a read path
+    whose resolver/transport leg raises it before a translator runs (the
+    ``GET .../sessions/{id}/messages`` regression) escaped ``@envelope_errors``
+    and landed as a contract-less ``[Unhandled exception]`` 500. Registering
+    the leaf in ``ENVELOPE_ERRORS`` makes the app-level backstop answer the same
+    retryable 409 the connection service returns for the identical error,
+    wherever the error was raised. See ``app.py``'s "one table, two entry
+    points" backstop and the build site in ``baas_builder``/``connection.py``.
+    """
+    from agentclaw.community.core.service_bot.baas_service_errors import (
+        BaasNoActiveDevicesError,
+    )
+
+    assert _lookup(BaasNoActiveDevicesError(status_code=503)) == (
+        409,
+        "Bot device is not ready",
+    )
+
+    # The same table decides the status the app-level unhandled-exception
+    # backstop returns: a mapped 409 response, never a 500. A bare 500 ("Unhandled
+    # exception") is the failure mode this entry exists to close.
+    from agentclaw.community.adapters.http.openapi_v1.responses import (
+        mapped_error_response,
+    )
+
+    response = mapped_error_response(
+        BaasNoActiveDevicesError(status_code=503), _request()
+    )
+    assert isinstance(response, JSONResponse)
+    assert response.status_code == 409
+
+
 def test_the_two_501s_say_different_things():
     """They answer different questions and must not be merged.
 
