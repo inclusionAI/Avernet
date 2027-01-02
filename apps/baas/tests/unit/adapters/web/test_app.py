@@ -10,6 +10,7 @@ Covers:
 """
 
 import json
+import logging
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -23,11 +24,13 @@ from fastapi.testclient import TestClient
 # real app's tracer middleware, so tracer monkey-patching doesn't interfere.
 # ---------------------------------------------------------------------------
 from secbaas.community.adapters.web.app import (
+    device_creation_exception_handler,
     domain_exception_handler,
     unhandled_exception_handler,
     validation_exception_handler,
 )
 from secbaas.community.api import DomainError
+from secbaas.community.api.device_manage import DeviceCreationError
 from secbaas.community.config import Config
 
 
@@ -636,3 +639,140 @@ class TestRealAppEndpoints:
         assert resp.status_code == 200
         data = resp.json()
         assert data["status"] == "healthy"
+
+
+# ============================================================================
+# DeviceCreationError Exception Handler
+# ============================================================================
+
+
+class _RecordCollector(logging.Handler):
+    """Capture logging records emitted by a targeted logger singleton.
+
+    The ``webserver`` logger is created with ``propagate=False`` by the
+    logger plugin, so pytest's ``caplog`` (root-attached) would miss its
+    records. Attaching this collector directly to the ``logging.getLogger``
+    singleton captures them regardless of propagation.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+
+class TestDeviceCreationExceptionHandler:
+    """Direct unit tests for the module-level DeviceCreationError handler.
+
+    Covers the log-severity contract: expected device-availability states
+    (MACHINE_OFFLINE / MACHINE_NOT_CONNECTED) keep their 5xx HTTP status to
+    clients but log at WARNING (not ERROR) so normal machine lifecycle does
+    not pollute error-level health monitoring; genuine 5xx server faults
+    still log at ERROR with a traceback.
+    """
+
+    @staticmethod
+    def _request_with_path(path: str) -> MagicMock:
+        request = MagicMock()
+        request.url.path = path
+        # No app.config in unit tests → local_debug/diagnostic branch stays off.
+        request.app.state.config = None
+        return request
+
+    @staticmethod
+    def _capture():
+        """Attach a collector to the ``webserver`` logger and lower its level."""
+        weblog = logging.getLogger("webserver")
+        collector = _RecordCollector()
+        prev_level = weblog.level
+        weblog.addHandler(collector)
+        weblog.setLevel(logging.DEBUG)
+        return collector, prev_level, weblog
+
+    @pytest.mark.asyncio
+    async def test_machine_offline_returns_502_but_logs_warning(self):
+        """MACHINE_OFFLINE keeps 502 to clients but logs WARNING, not ERROR."""
+        exc = DeviceCreationError(
+            error_code="MACHINE_OFFLINE",
+            message="Machine m123 is OFFLINE",
+        )
+        request = self._request_with_path("/api/v1/local/machines/m123/info")
+        collector, prev_level, weblog = self._capture()
+
+        try:
+            response = await device_creation_exception_handler(request, exc)
+        finally:
+            weblog.setLevel(prev_level)
+            weblog.removeHandler(collector)
+
+        assert response.status_code == 502
+        parsed = json.loads(response.body.decode())
+        assert parsed["detail"]["error_code"] == "MACHINE_OFFLINE"
+
+        levels = [rec.levelno for rec in collector.records]
+        assert any(rec.levelno == logging.WARNING for rec in collector.records)
+        assert logging.ERROR not in levels, (
+            f"MACHINE_OFFLINE must not log at ERROR; got levels {levels}"
+        )
+
+    @pytest.mark.asyncio
+    async def test_machine_not_connected_logs_warning(self):
+        """MACHINE_NOT_CONNECTED (also an availability state) logs WARNING."""
+        exc = DeviceCreationError(
+            error_code="MACHINE_NOT_CONNECTED",
+            message="Machine m1 WebSocket not connected",
+        )
+        request = self._request_with_path("/api/v1/local/machines/m1/info")
+        collector, prev_level, weblog = self._capture()
+
+        try:
+            response = await device_creation_exception_handler(request, exc)
+        finally:
+            weblog.setLevel(prev_level)
+            weblog.removeHandler(collector)
+
+        assert response.status_code == 502
+        levels = [rec.levelno for rec in collector.records]
+        assert logging.ERROR not in levels
+        assert any(rec.levelno == logging.WARNING for rec in collector.records)
+
+    @pytest.mark.asyncio
+    async def test_genuine_server_fault_still_logs_error(self):
+        """A real 5xx server fault (COMMAND_FAILED) still logs at ERROR."""
+        exc = DeviceCreationError(
+            error_code="COMMAND_FAILED",
+            message="mng command crashed",
+        )
+        request = self._request_with_path("/api/v1/local/machines/m9/info")
+        collector, prev_level, weblog = self._capture()
+
+        try:
+            response = await device_creation_exception_handler(request, exc)
+        finally:
+            weblog.setLevel(prev_level)
+            weblog.removeHandler(collector)
+
+        assert response.status_code == 500
+        assert any(rec.levelno == logging.ERROR for rec in collector.records)
+
+    @pytest.mark.asyncio
+    async def test_4xx_client_error_logs_warning(self):
+        """4xx errors (MACHINE_NOT_FOUND) keep logging at WARNING."""
+        exc = DeviceCreationError(
+            error_code="MACHINE_NOT_FOUND",
+            message="Machine m404 not found in database",
+        )
+        request = self._request_with_path("/api/v1/local/machines/m404/info")
+        collector, prev_level, weblog = self._capture()
+
+        try:
+            response = await device_creation_exception_handler(request, exc)
+        finally:
+            weblog.setLevel(prev_level)
+            weblog.removeHandler(collector)
+
+        assert response.status_code == 404
+        levels = [rec.levelno for rec in collector.records]
+        assert logging.ERROR not in levels

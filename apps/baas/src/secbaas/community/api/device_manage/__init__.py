@@ -83,11 +83,13 @@ from ._encryptable_header_rule import (
     EncryptableOutBoundRule,
 )
 from ._errors import (
+    DEVICE_CREATION_ERROR_AVAILABILITY_CODES,
     DEVICE_CREATION_ERROR_TO_HTTP_STATUS,
     DeviceCreationError,
     DeviceFacadeException,
     DeviceNotActiveException,
     DeviceNotFoundException,
+    device_creation_error_is_availability_state,
     ErrorCode,
     PaasError,
 )
@@ -136,11 +138,13 @@ __all__ = [
     "LocalPaasService",
     "PaasServiceFacade",
     "DeviceStatus",
+    "DEVICE_CREATION_ERROR_AVAILABILITY_CODES",
     "DEVICE_CREATION_ERROR_TO_HTTP_STATUS",
     "DeviceCreationError",
     "DeviceFacadeException",
     "DeviceNotActiveException",
     "DeviceNotFoundException",
+    "device_creation_error_is_availability_state",
     "EncryptableHeaderRule",
     "HeaderOperationRule",
     "EncryptableOutBoundRule",
