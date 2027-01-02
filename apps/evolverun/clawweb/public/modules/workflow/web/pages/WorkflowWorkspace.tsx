@@ -51,7 +51,8 @@ function viewFromSearch(params: URLSearchParams): WorkspaceView {
   return 'overview'
 }
 
-function accessibleView(view: WorkspaceView, isAdmin: boolean, isBenchAdmin: boolean): WorkspaceView {
+function accessibleView(view: WorkspaceView, isAdmin: boolean, isBenchAdmin: boolean, guardianRsiEnabled: boolean): WorkspaceView {
+  if (!guardianRsiEnabled && (view === 'guardian-rsi' || view === 'guardian-rsi-global')) return 'overview'
   if (!isAdmin && view === 'guardian-rsi-global') return 'guardian-rsi'
   if (!isAdmin && view === 'dashboard') return 'diagnosis'
   if (!isAdmin && view === 'todo-admin') return 'workbench'
@@ -70,18 +71,23 @@ function ResolveHostRole({ userId, onVerified }: { userId: string; onVerified: (
   return null
 }
 
-export default function WorkflowWorkspace() {
+interface WorkflowWorkspaceProps {
+  /** Hosts without the Guardian RSI API can omit its navigation and disable deep links. */
+  guardianRsiEnabled?: boolean
+}
+
+export default function WorkflowWorkspace({ guardianRsiEnabled = true }: WorkflowWorkspaceProps) {
   const { user, authState } = useClientUser()
   const [verified, setVerified] = useState<ClientUser | null>(null)
   if (authState === 'loading') return <p role="status" className="p-6 text-sm text-muted-foreground">正在确认登录身份…</p>
   const session = user && user.isAdmin === undefined && verified?.userId === user.userId ? verified : user
   return <>
     {session && session.isAdmin === undefined && <ResolveHostRole key={session.userId} userId={session.userId} onVerified={setVerified} />}
-    <WorkspaceForUser user={session} />
+    <WorkspaceForUser user={session} guardianRsiEnabled={guardianRsiEnabled} />
   </>
 }
 
-function WorkspaceForUser({ user }: { user: ClientUser | null }) {
+function WorkspaceForUser({ user, guardianRsiEnabled }: { user: ClientUser | null; guardianRsiEnabled: boolean }) {
   usePackNavigationGuard()
   const navigate = useNavigate()
   const location = useLocation()
@@ -113,8 +119,8 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
     return workflows.find((workflow) => workflow.workflow_id === (urlSelection ?? selectedId)) ?? workflows[0] ?? null
   }, [workflows, selectedId, urlWorkflowId])
   const workflowId = selectedWorkflow?.workflow_id ?? ''
-  const popContext = useRef({ workflowId, workflows, locationKey: location.key, isAdmin, isBenchAdmin })
-  popContext.current = { workflowId, workflows, locationKey: location.key, isAdmin, isBenchAdmin }
+  const popContext = useRef({ workflowId, workflows, locationKey: location.key, isAdmin, isBenchAdmin, guardianRsiEnabled })
+  popContext.current = { workflowId, workflows, locationKey: location.key, isAdmin, isBenchAdmin, guardianRsiEnabled }
   const popOwner = useRef<symbol | null>(null)
   const releasePopOwner = () => { if (popOwner.current) { releaseWorkflowPop(popOwner.current); popOwner.current = null } }
   const popSource = useRef<{ index: number; key: string; pathname: string; workflowId: string } | null>(null)
@@ -126,7 +132,7 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
   // current tab mounted while an upload is active so cleanup cannot abort it
   // before the listener has a chance to reject and restore the traversal.
   const committedView = useRef(requestedView)
-  const activeView = accessibleView(pendingWorkspacePop && hasAnyPackVersionUpload() ? committedView.current : requestedView, isAdmin, isBenchAdmin)
+  const activeView = accessibleView(pendingWorkspacePop && hasAnyPackVersionUpload() ? committedView.current : requestedView, isAdmin, isBenchAdmin, guardianRsiEnabled)
   useLayoutEffect(() => {
     if (!pendingWorkspacePop) committedView.current = requestedView
   }, [pendingWorkspacePop, requestedView])
@@ -261,7 +267,7 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
       const context = popContext.current
       if (!source || currentIndex === null || currentIndex === source.index || source.pathname !== window.location.pathname) return
       const targetParams = new URLSearchParams(window.location.search)
-      const targetView = accessibleView(viewFromSearch(targetParams), context.isAdmin, context.isBenchAdmin)
+      const targetView = accessibleView(viewFromSearch(targetParams), context.isAdmin, context.isBenchAdmin, context.guardianRsiEnabled)
       // A benchmark deep link is not a workflow switch, even if an old link carries workflowId.
       const isExperimentTarget = targetView === 'compression-experiment'
       const targetId = targetParams.get('workflowId')
@@ -459,7 +465,7 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
   }, [handleCloneCreate, handleCreate])
 
   return <WorkspacePopPendingContext.Provider value={pendingWorkspacePop}><div className="flex h-[calc(100vh-3.5rem)] overflow-hidden bg-slate-50">
-    <Sidebar compact={activeView === 'editor' || activeView === 'compression-experiment'} activeView={activeView} onViewChange={changeView} isAdmin={isAdmin} isBenchAdmin={isBenchAdmin} hasWorkflow={Boolean(selectedWorkflow)} />
+    <Sidebar guardianRsiEnabled={guardianRsiEnabled} compact={activeView === 'editor' || activeView === 'compression-experiment'} activeView={activeView} onViewChange={changeView} isAdmin={isAdmin} isBenchAdmin={isBenchAdmin} hasWorkflow={Boolean(selectedWorkflow)} />
 
     <main className="flex min-w-0 flex-1 flex-col bg-slate-50">
       {transitionError && <p role="alert" className="px-4 py-2 text-sm text-destructive">{transitionError}</p>}
