@@ -320,13 +320,14 @@ async def test_list_dir_maps_not_a_directory_400_to_precise_error(caplog):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status_code", (401, 403))
+@pytest.mark.parametrize("status_code", (401,))
 async def test_list_dir_preserves_auth_and_server_failures(status_code: int):
     """Only a device-level 404 is absence; auth verdicts propagate raw.
 
-    Client verdicts below 500 (401 missing proxy token, 403 upstream refusal)
-    must stay raw and loud — never classified as transient unavailability,
-    mirroring the read_file contract.
+    What stays raw and loud here is the proxy's own token rejection (401) —
+    never classified as transient unavailability, mirroring the read_file
+    contract. The 403 listing refusal and >=500 transient windows are
+    classified instead, each pinned by its own test below.
     """
     from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
 
@@ -387,6 +388,44 @@ async def test_list_dir_classifies_upstream_5xx_as_transient_unavailability(
     assert [
         record for record in caplog.records
         if record.levelname == "WARNING" and "list_dir" in record.getMessage()
+    ]
+
+
+@pytest.mark.asyncio
+async def test_list_dir_classifies_forbidden_403_to_precise_error(caplog):
+    """The engine's list-of-denied-directory verdict (HTTP 403) is a path verdict.
+
+    The engine's file API maps ``PermissionError`` (for instance an
+    OS-unreadable directory) to 403 and the transparent proxy forwards it
+    through unchanged, so it must surface as the domain error — not as a raw
+    transport status that the public table classes into the 502
+    upstream-outage family with an ERROR-grade alarm per request, which is
+    exactly how every workspace file search on such a bot used to land in the
+    online error-monitoring feed.
+    """
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    from agentclaw.community.core.devices.services.device_filesystem import (
+        DevicePathForbiddenError,
+    )
+
+    response = httpx.Response(
+        status_code=403,
+        json={"detail": "权限不足: /ws/config"},
+        request=httpx.Request("POST", "http://fake/api/file/list"),
+    )
+    transport = _make_transport(response=response)
+    fs = BaasDeviceFileSystem(
+        transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p
+    )
+
+    with pytest.raises(DevicePathForbiddenError) as error:
+        await fs.list_dir("/ws/config")
+
+    assert isinstance(error.value, PermissionError)
+    assert "/ws/config" in str(error.value)
+    assert not [
+        record for record in caplog.records
+        if record.levelname == "ERROR" and "list_dir" in record.getMessage()
     ]
 
 
@@ -797,12 +836,21 @@ async def test_read_file_retries_once_on_connect_timeout(no_retry_backoff):
 
 @pytest.mark.asyncio
 async def test_list_dir_status_verdicts_never_retried():
-    """An HTTPStatusError is the device answering: re-asking would re-run a verdict.
+    """A status verdict is the device answering: re-asking would re-run a verdict.
+
+    The 403 "listing denied" verdict is now classified to
+    ``DevicePathForbiddenError`` (see
+    ``test_list_dir_classifies_forbidden_403_to_precise_error``) and the proxy's
+    own 401 token rejection stays raw, but in both cases the verdict must surface
+    on the first response with no retry.
 
     Non-timeout transport errors (connect reset, protocol errors) are equally NOT
     retried — a stalled-but-alive path is exactly what the timeout class covers.
     """
     from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    from agentclaw.community.core.devices.services.device_filesystem import (
+        DevicePathForbiddenError,
+    )
 
     response = httpx.Response(
         status_code=403, content=b"forbidden",
@@ -811,7 +859,7 @@ async def test_list_dir_status_verdicts_never_retried():
     transport = _make_transport(response=response)
     fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
 
-    with pytest.raises(httpx.HTTPStatusError):
+    with pytest.raises(DevicePathForbiddenError):
         await fs.list_dir("/ws")
     assert transport.post.call_count == 1
 

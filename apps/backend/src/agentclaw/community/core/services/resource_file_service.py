@@ -33,9 +33,7 @@ from typing import Any, AsyncIterator, Mapping
 from injector import inject
 
 from agentclaw.community.core.repository.protocols.bot import BotRepository
-from agentclaw.community.core.bot_config_surface.coords import BotConfigCoords
 from agentclaw.community.core.ports.resource_file_port import ListingFailed, ResourceFilePort, WorkspaceEntry
-from agentclaw.community.core.bot_management.services.engine_resolver import resolve_runtime_engine_for_bot
 from agentclaw.community.core.config_compose.teclaw_paths import WORKSPACE_NS
 from agentclaw.community.core.service_bot.baas_service_errors import BaasNoDevicesFoundError
 from agentclaw.community.core.devices.services.device_context import (
@@ -44,10 +42,11 @@ from agentclaw.community.core.devices.services.device_context import (
 )
 from agentclaw.community.core.devices.services.device_context_resolver import DeviceContextResolver
 from agentclaw.community.core.devices.services.device_filesystem import (
-    DeviceFileSystem, FileTooLargeError as DeviceFileTooLargeError, checked_list_dir, checked_read_file,
+    DeviceFileSystem, DevicePathForbiddenError,
+    FileTooLargeError as DeviceFileTooLargeError, checked_list_dir, checked_read_file,
 )
 from agentclaw.community.core.resources.service import (
-    DirectoryDeleteFailed, DirectoryTooLargeError, InvalidResourcePathError, ResourceNotFoundError,
+    DirectoryDeleteFailed, DirectoryTooLargeError, ResourceNotFoundError,
 )
 from agentclaw.community.core.services.directory_download_guards import (
     DIRECTORY_DOWNLOAD_TIME_BUDGET_SECONDS, make_walk_guards,
@@ -55,166 +54,32 @@ from agentclaw.community.core.services.directory_download_guards import (
 from agentclaw.community.core.resources.search_policy import SEARCH_MAX_ENTRIES, search_should_descend
 from agentclaw.community.core.resources.services.file_service import FileNode, admission_refusal
 from agentclaw.community.core.repository.protocols.publishing import BotPublishRepositoryProtocol
-from agentclaw.community.core.workspace.protected_entries import PROTECTED_ROOT_DIRS, PROTECTED_ROOT_FILES
 from agentclaw.community.di.modules.skill_center_module import DeviceFilesystemDispatcher
 from agentclaw.community.log import get_logger
+
+# Workspace path policy + resource addressing live in resource_file_paths (one
+# cohesive concern per module, R9); re-imported here because routers, the apply
+# engine, bot_config_surface and tests import them from this module.
+from agentclaw.community.core.services.resource_file_paths import (  # noqa: F401 — back-compat re-export
+    DIRECTORY_DOWNLOAD_MAX_FILES,
+    DIRECTORY_DOWNLOAD_MAX_FILE_BYTES,
+    DIRECTORY_DOWNLOAD_MAX_TOTAL_BYTES,
+    PYCACHE_DIRNAME,
+    _HIDDEN_BASENAMES,
+    _HIDDEN_DIRNAMES,
+    is_readonly,
+    is_write_forbidden,
+    require_workspace_path,
+    resource_coords_from_record,
+    resource_coords_from_spec,
+    safe_workspace_path,
+)
 
 logger = get_logger()
 
 # Search/archive retain their curated view of local skills; listings expose real workspace hierarchy.
 _SKILLS_LOCAL_RELPATH = "skills/skills-local"
 _POOL_SKILLS_LOCAL_RELPATH = "skills-pool/skills-local"
-# Single source of truth in core/workspace/protected_entries.py; kept for router imports.
-_HIDDEN_BASENAMES = PROTECTED_ROOT_FILES
-_HIDDEN_DIRNAMES = PROTECTED_ROOT_DIRS
-# Archive/download only: skip regenerable __pycache__ (device returns HTTP 403 reading *.pyc).
-PYCACHE_DIRNAME = "__pycache__"
-
-
-def is_readonly(path: str) -> bool:
-    """Whether a file/dir is read-only (cannot delete): dotfiles, or an OpenClaw
-    identity ``.md`` file in the workspace root."""
-    basename = path.rsplit("/", 1)[-1] if "/" in path else path
-    if basename.startswith("."):
-        return True
-    if "/" not in path and basename in _HIDDEN_BASENAMES:
-        return True
-    return False
-
-
-# ── Directory-download caps (the openapi download-dir endpoint) ──────────────
-#: Enforced from the listing's sizes *before* a single byte is read, then
-#: re-counted against the bytes actually streamed — a stale or lying listing
-#: cannot widen them. The per-file number matches the guard
-#: ``ArcaDeviceFileSystem`` enforces under ``enforce_download_limit=True``.
-DIRECTORY_DOWNLOAD_MAX_FILES = 5000
-DIRECTORY_DOWNLOAD_MAX_TOTAL_BYTES = 500 * 1024 * 1024
-DIRECTORY_DOWNLOAD_MAX_FILE_BYTES = 100 * 1024 * 1024
-
-
-def safe_workspace_path(path: str) -> str:
-    """Normalize a caller-supplied workspace-relative path, or reject it.
-
-    Rejects any ``..`` segment outright instead of filtering it out. The console's
-    ``ResourceFileService.upload_file`` drops such segments silently
-    (``core/services/resource_file_service.py:409``) because it has to accept
-    whatever a browser sends for a whole-folder drag-upload; an explicit API has
-    no such caller, and quietly rewriting an address to a *different* valid one is
-    worse than refusing it — the caller is told nothing, and the file lands
-    somewhere they did not name.
-
-    This is the only barrier: neither ``build_workspace_mapper`` (which composes
-    with ``Path.__truediv__``, leaving ``..`` intact) nor the engine's
-    ``_convert_path`` normalizes or asserts containment. Engine-side bounding is
-    tracked in #1002.
-
-    Leading slashes and empty / ``.`` segments are normalized away rather than
-    rejected: they are noise, not an attempt to leave the workspace.
-
-    Lives here rather than in the router that used to own it (as ``_safe_path``)
-    because it is a statement about the workspace, not about HTTP — and because
-    manifest apply enforces the same rule without a request to hang it on.
-    """
-    segments = [s for s in path.split("/") if s and s != "."]
-    if any(s == ".." for s in segments):
-        raise InvalidResourcePathError(f"path escapes the workspace: {path!r}")
-    return "/".join(segments)
-
-
-def require_workspace_path(path: str) -> str:
-    """``safe_workspace_path``, refusing the empty result.
-
-    Every endpoint but the listing addresses one entry, and the workspace root
-    is not one: there is nothing to download, delete or stat about it.
-    """
-    safe = safe_workspace_path(path)
-    if not safe:
-        raise InvalidResourcePathError("path is required")
-    return safe
-
-
-def is_write_forbidden(safe: str) -> bool:
-    """Whether the read-only policy protects this path against creation.
-
-    Applied to **creation** as well as deletion, so that the surface cannot be
-    talked into making something it then refuses to manage: a listing hides
-    dotfiles and the root identity files, and delete refuses them, so an upload
-    or mkdir that accepted one would leave an entry this API can neither show
-    nor remove. Uploading a workspace-root identity file would also overwrite
-    the bot's own configuration through a resource endpoint, which is not what
-    that surface is for.
-
-    Every ancestor is checked, not just the whole path. :func:`is_readonly` looks
-    at the final segment only, so ``.private/file.md`` passes it — the leaf is an
-    ordinary name — while creating it brings a hidden ``.private`` directory into
-    existence along the way. Removing the visible descendant afterwards would
-    then leave a directory this API created and can neither list nor delete.
-
-    Returns a verdict and raises nothing, deliberately. The refusal the public
-    API answers is an ``HTTPException`` with a specific body, and mapping a
-    domain error back onto that body byte-for-byte is harder to be sure of than
-    leaving the ``raise`` where it already is. Core decides; the adapter phrases.
-    """
-    segments = safe.split("/")
-    return any(
-        is_readonly("/".join(segments[: depth + 1]))
-        for depth in range(len(segments))
-    )
-
-
-def resource_coords_from_record(
-    bot_id: str, owner_id: str, bot_repo: BotRepository
-) -> BotConfigCoords:
-    """Where the ``resources`` category writes, for a bot that exists.
-
-    ``ResourceFileService`` addresses a bot's workspace by these three
-    coordinates, and ``DeviceContext`` carries none of them — it holds
-    provider / conn_info / binding only. Mirrors the console router's
-    ``_resolve_params`` (``adapters/http/resources/file_router.py:71``): the
-    entity is the bot owner, and ``engine_type`` defaults to the bot's
-    ``active_engine``. ``entity_type`` is ``"staff"``, matching
-    ``ResourceFileService``'s own default.
-
-    **This performs no ownership guard**, which is a preserved fact rather than
-    an oversight of the move: the router's ``_file_coords`` performed none
-    either, and adding one here would change who the resources endpoints admit.
-    That it differs from ``engine_config``'s equivalent — which does guard — is
-    exactly what putting the five side by side was meant to make visible.
-    """
-    engine_type = resolve_runtime_engine_for_bot(
-        bot_id=bot_id, owner_id=owner_id, override=None, bot_repo=bot_repo
-    )
-    return BotConfigCoords(
-        bot_id=bot_id,
-        owner_id=owner_id,
-        entity_type="staff",
-        entity_id=owner_id,
-        engine_type=engine_type,
-    )
-
-
-def resource_coords_from_spec(
-    bot_id: str, owner_id: str, engine_type: str
-) -> BotConfigCoords:
-    """The same address, for a bot that does not exist yet.
-
-    The engine comes from the create request instead of the bot's
-    ``active_engine``, because in the first phase of the create flow there is no
-    record to read one off. No repository is touched and no ownership is
-    checked: there is nothing yet to own, and whether the caller may create a
-    bot at all is what ``check_create_bot_preflight`` already decides
-    (``core/bot_management/create_flow.py:494``), beside which the manifest is
-    validated.
-
-    No caller until W13 (#1696).
-    """
-    return BotConfigCoords(
-        bot_id=bot_id,
-        owner_id=owner_id,
-        entity_type="staff",
-        entity_id=owner_id,
-        engine_type=engine_type,
-    )
 
 
 class ResourceFileService(ResourceFilePort):
@@ -458,16 +323,33 @@ class ResourceFileService(ResourceFilePort):
             ctx, entity_type=entity_type, entity_id=entity_id, bot_id=bot_id, engine_type=engine_type,
         )
         needle = keyword.casefold()
-        queue = [path]
+        # The queue carries ``(rel, addressed)``: only the caller-supplied
+        # ``path`` is *addressed*; directories discovered by the walk itself
+        # are incidental. The walk is a curated view over the workspace (it
+        # already prunes dot/system trees), so an incidental directory the
+        # engine refuses to list is skipped, not fatal — one OS-unreadable
+        # directory used to abort the whole search as a 502. The addressed
+        # path keeps its verdict and still raises (fail-closed).
+        queue: list[tuple[str, bool]] = [(path, True)]
         visited: set[str] = set()
         matches: list[dict[str, Any]] = []
         scanned_entries = 0
         while queue:
-            current = queue.pop(0)
+            current, addressed = queue.pop(0)
             if current in visited:
                 continue
             visited.add(current)
-            entries = await device_fs.list_dir(self._logical(current)) or []
+            try:
+                entries = await device_fs.list_dir(self._logical(current)) or []
+            except DevicePathForbiddenError:
+                if addressed:
+                    raise
+                logger.warning(
+                    "[ResourceFileService.search_files] skipping unlistable "
+                    "dir bot_id=%s path=%s",
+                    bot_id, current,
+                )
+                continue
             for entry in sorted(entries, key=lambda item: str(item.get("name", ""))):
                 rel = self._rel_path(current, entry)
                 name = str(entry.get("name", ""))
@@ -476,7 +358,7 @@ class ResourceFileService(ResourceFilePort):
                 scanned_entries += 1
                 if bool(entry.get("is_dir", False)):
                     if search_should_descend(rel):
-                        queue.append(rel)
+                        queue.append((rel, False))
                 elif needle in name.casefold():
                     if len(matches) >= limit:
                         return matches, True

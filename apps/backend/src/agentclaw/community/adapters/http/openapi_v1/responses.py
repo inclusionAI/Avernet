@@ -190,7 +190,7 @@ from agentclaw.community.core.devices.services.device_context import (
     DeviceOfflineError,
     UnknownProviderError,
 )
-from agentclaw.community.core.devices.services.device_filesystem import DevicePathIsNotDirectoryError
+from agentclaw.community.core.devices.services.device_filesystem import DevicePathForbiddenError, DevicePathIsNotDirectoryError
 from agentclaw.community.core.cron.errors import (
     CronApiTimeoutError,
     CronRelayError,
@@ -309,7 +309,7 @@ from agentclaw.community.core.skill_center.errors import (
     McpPermissionDeniedError,
     LocalSkillTooLargeError,
 )
-from agentclaw.community.adapters.http.openapi_v1 import errors_skill_center
+from agentclaw.community.adapters.http.openapi_v1 import errors_device, errors_skill_center
 from agentclaw.community.core.services.identity import (
     InvalidIdentityEntityTypeError,
     InvalidIdentityFileTypeError,
@@ -378,7 +378,6 @@ __all__ = [
     "trace_id",
     "unmapped_error_response",
 ]
-
 # The envelope-code constants the pre-split module carried in its own
 # namespace; existing importers (e.g. the task-callback orchestration tests)
 # keep importing them from here, so the split must not drop the re-export.
@@ -896,7 +895,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     ContextCollabVersionConflict: (409, "Context version conflict"),
     ContextCollabValidationError: (422, "Invalid context collab request"),
     ContextCollabParentEventError: (422, "Parent event not found"),
-    DevicePathIsNotDirectoryError: (400, "Path is not a directory"),
+    **errors_device.DEVICE_ENVELOPE_ERRORS,
     # Raw ``httpx`` escapes: upstream HTTP calls no service translated. An
     # ``HTTPStatusError`` answered a non-2xx status; a ``RequestError`` (timeout,
     # dropped connection) never got an answer at all. Either way the caller is

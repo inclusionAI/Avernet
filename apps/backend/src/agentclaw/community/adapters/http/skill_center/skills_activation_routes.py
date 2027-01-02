@@ -36,6 +36,9 @@ from agentclaw.community.core.devices.services.device_context import (
 from agentclaw.community.core.devices.services.device_context_resolver import (
     DeviceContextResolver,
 )
+from agentclaw.community.core.devices.services.device_filesystem import (
+    DevicePathForbiddenError,
+)
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.service_bot.baas_service_errors import (
     BaasNoActiveDevicesError,
@@ -181,6 +184,7 @@ async def get_active_skills(
         httpx.HTTPError,
         ConnInfoBuildError,
         DeviceNotBoundError,
+        DevicePathForbiddenError,
         SandboxRuntimeUnavailableError,
         SandboxFileReadError,
         ConnectionError,

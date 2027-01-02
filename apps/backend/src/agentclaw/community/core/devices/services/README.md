@@ -93,7 +93,8 @@ builder 仅算 conn_info，不做权限判断。BaaS builder 会把边界层结�
 的 HTTP 400 转为该错误；404（非 proxy routing）仍表示缺失并返回 `None`；
 上游 5xx（状态码 >= 500）按上文"timeout、5xx 等暂时连接故障"分类为
 `DeviceConnectionUnavailableError`，与 `read_file` 的同型分类一致。其余
-HTTP 错误（401/403 客户端裁定、proxy routing 404）保留原异常。旧 provider
+HTTP 错误（401 客户端裁定、proxy routing 404）保留原异常；403 的列举裁定
+见下文 `DevicePathForbiddenError` 段。旧 provider
 仍可能把未分类失败折叠为 `None`。
 OpenAPI 资源列表将其映射为 HTTP 400 `path must refer to a directory`；通用
 400 只有经额外探测确认路径为文件时才返回该错误，404 返回空列表。
@@ -105,6 +106,15 @@ openapi 错误映射表按 `DeviceConnectionUnavailableError` 输出 502 "Device
 connection temporarily unavailable"（业务 code 502000 不变），legacy preview
 的 advisory 列表豁免 typed 失败；未走该分类的路径（旧 provider、Teclaw）
 保持原裸异常形态。
+
+`DevicePathForbiddenError`（`PermissionError` 子类，非 `httpx` 错误）表示
+引擎明确拒绝列举该路径。BaaS 文件系统将引擎列表请求的 HTTP 403 转为该错误；
+其他非 403 的 HTTP 错误保留原异常（不按状态码泛化匹配）。消费者契约：仅
+分类的 403 判定视为"列举被拒"；预检等佐证性场景将其吞掉继续走权威读链路
+（`legacy_storage` 大小预检），文件搜索对"遍历中偶然发现"的被拒子目录记
+WARNING 后跳过、对调用方指定（addressed）的搜索根路径 fail-closed 原样抛出。
+OpenAPI 公开表将其映射为固定文案的 HTTP 403 `Path is not accessible`；
+裸 `PermissionError` 与其他来源不明的错误不会映射为 403，保持 500。
 
 Teclaw 的 `delete_file` 与 `delete_tree` 共用 `/api/v1/file/remove`。每轮最多
 尝试 2 次；`httpx.RequestError` 与引擎自身的 5xx（其递归尝试失败，而非拒绝一个

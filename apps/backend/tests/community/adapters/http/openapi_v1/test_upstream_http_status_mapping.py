@@ -193,6 +193,42 @@ def test_catchall_maps_classified_non_directory_verdict_to_400_envelope():
     }
 
 
+def _build_classified_forbidden_verdict_app() -> FastAPI:
+    # The device layer's classified "you may not list this path" verdict (the
+    # engine's HTTP 403) — the 403 sibling of the 400 above. Same prod handler
+    # wiring; the public table must give it a fixed-message 403, never the raw
+    # status that used to land in the 502 "upstream outage" family.
+    from agentclaw.community.adapters.http.app import _unhandled_exception_handler
+    from agentclaw.community.core.devices.services.device_filesystem import (
+        DevicePathForbiddenError,
+    )
+
+    app = FastAPI()
+    app.add_exception_handler(Exception, _unhandled_exception_handler)
+
+    @app.get("/openapi/v1/bots/{bot_id}/resources/search")
+    async def raise_classified_forbidden(bot_id: str):
+        raise DevicePathForbiddenError(
+            "Listing denied by the engine: /workspace/config"
+        )
+
+    return app
+
+
+def test_catchall_maps_classified_forbidden_verdict_to_403_envelope():
+    client = TestClient(
+        _build_classified_forbidden_verdict_app(), raise_server_exceptions=False
+    )
+    resp = client.get("/openapi/v1/bots/b/resources/search")
+    assert resp.status_code == 403
+    assert resp.json() == {
+        "code": 403000,
+        "message": "Path is not accessible",
+        "data": None,
+        "request_id": "",
+    }
+
+
 def test_catchall_does_not_remap_a_bare_not_a_directory_error():
     # Only the device layer's classified verdict is mapped; a bare builtin
     # ``NotADirectoryError`` from anywhere else keeps today's 500 — e.g. the
@@ -205,6 +241,27 @@ def test_catchall_does_not_remap_a_bare_not_a_directory_error():
     @app.get("/openapi/v1/bots/{bot_id}/identity")
     async def raise_builtin(bot_id: str):
         raise NotADirectoryError("agentclaw artifact path is not a directory")
+
+    client = TestClient(app, raise_server_exceptions=False)
+    resp = client.get("/openapi/v1/bots/b/identity")
+    assert resp.status_code == 500
+
+
+def test_catchall_does_not_remap_a_bare_permission_error():
+    # Mirror of the NotADirectoryError negative: ``DevicePathForbiddenError``
+    # is a ``PermissionError`` subclass, but only the device layer's *classified*
+    # engine-403 verdict maps to the fixed-message 403. A bare builtin
+    # ``PermissionError`` from anywhere else keeps today's 500 — mapping every
+    # ``PermissionError`` would silently turn unrelated OS-level denials into
+    # public "path is not accessible" answers.
+    from agentclaw.community.adapters.http.app import _unhandled_exception_handler
+
+    app = FastAPI()
+    app.add_exception_handler(Exception, _unhandled_exception_handler)
+
+    @app.get("/openapi/v1/bots/{bot_id}/identity")
+    async def raise_builtin(bot_id: str):
+        raise PermissionError("os-level read denied: agentclaw artifacts root")
 
     client = TestClient(app, raise_server_exceptions=False)
     resp = client.get("/openapi/v1/bots/b/identity")

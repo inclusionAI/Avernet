@@ -13,6 +13,9 @@ from agentclaw.community.core.devices.services.device_context import (
     DeviceConnectionUnavailableError,
     DeviceOfflineError,
 )
+from agentclaw.community.core.devices.services.device_filesystem import (
+    DevicePathForbiddenError,
+)
 from agentclaw.community.core.service_bot.baas_service_errors import (
     BaasNoActiveDevicesError,
     BaasTransientServiceError,
@@ -128,6 +131,12 @@ class TestActiveSkillsRuntimeRead:
             (BaasNoActiveDevicesError(status_code=503), True),
             (BaasTransientServiceError("private diagnostic"), True),
             (httpx.ReadTimeout("private diagnostic"), True),
+            # The classified engine-403 listing verdict is not an httpx error
+            # (it is a PermissionError subclass), so without its explicit
+            # tuple entry it escaped to the unhandled handler and regressed
+            # this legacy console route from 503 to 500 — same trap the
+            # DevicePathIsNotDirectoryError sibling fix guarded against.
+            (DevicePathForbiddenError("Listing denied by the engine: /workspace/skills"), True),
             (DeviceOfflineError, False),
             (DeviceConnectionUnavailableError, False),
             (ConnInfoBuildError, False),
