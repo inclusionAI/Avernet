@@ -6,7 +6,9 @@ impl CollaborationRuntime {
         if !matches!(run.status, StateMachineRunStatus::Pending | StateMachineRunStatus::Running) { return Ok(()); }
         // Recovery requires the original snapshot even for v1. The legacy
         // foreground fallback to today's Definition is not recovery evidence.
-        let Some(snapshot) = self.definitions.get_run_snapshot(run_id).await? else {
+        // Bypass the in-process cache: a missing persisted snapshot is itself a
+        // recovery signal that a previously observed positive value would hide.
+        let Some(snapshot) = self.definitions.get_run_snapshot_uncached(run_id).await? else {
             if self.converge_missing_startup(&run, bcs_service_api::StateMachineMissingStartupFact::Snapshot, None).await? { return Ok(()); }
             return Err(CollaborationRuntimeError::InvalidRequest("progression recovery requires an immutable snapshot; preparation grace has not expired or state changed".into()));
         };

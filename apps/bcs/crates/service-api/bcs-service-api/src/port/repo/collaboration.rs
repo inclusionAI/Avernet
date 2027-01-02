@@ -229,6 +229,24 @@ pub trait StateMachineDefinitionRepoPort: Send + Sync {
         &self,
         run_id: &str,
     ) -> ServiceResult<Option<StateMachineRunSnapshot>>;
+
+    /// Reads a Run snapshot bypassing any in-process cache.
+    ///
+    /// Recovery and terminal-session completion require the persisted snapshot
+    /// as evidence: the Run's progress can only be reconstructed with the
+    /// original immutable snapshot that was written once at Run creation, and a
+    /// missing/removed row is itself a recovery signal (it routes the Run to the
+    /// missing-snapshot startup-failure path). A positive cache hides that the
+    /// row has disappeared, so those paths must read straight from the store
+    /// instead of trusting a previously observed value.
+    ///
+    /// Stores without a cache delegate here to `get_run_snapshot`.
+    async fn get_run_snapshot_uncached(
+        &self,
+        run_id: &str,
+    ) -> ServiceResult<Option<StateMachineRunSnapshot>> {
+        self.get_run_snapshot(run_id).await
+    }
 }
 
 #[async_trait]

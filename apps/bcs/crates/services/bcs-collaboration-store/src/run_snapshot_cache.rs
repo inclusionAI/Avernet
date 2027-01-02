@@ -107,12 +107,14 @@ impl SharedRunSnapshotCache {
     }
 
     pub(super) fn get(&self, run_id: &str) -> Option<StateMachineRunSnapshot> {
-        let mut cache = self.0.lock().expect("run snapshot cache poisoned");
+        // Recover the inner data even if a prior lock holder panicked, so a
+        // single failure does not poison every subsequent snapshot read.
+        let mut cache = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         cache.get(run_id, Instant::now())
     }
 
     pub(super) fn insert(&self, run_id: String, snapshot: StateMachineRunSnapshot) {
-        let mut cache = self.0.lock().expect("run snapshot cache poisoned");
+        let mut cache = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         cache.insert(run_id, snapshot, Instant::now());
     }
 }
