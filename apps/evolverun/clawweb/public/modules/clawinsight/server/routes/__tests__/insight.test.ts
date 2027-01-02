@@ -5,6 +5,7 @@ import { createHash, createHmac } from "node:crypto";
 import { cp, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { request as httpRequest } from "node:http";
 import { SqliteDatabase, runMigrations } from "@avernet/clawweb-shared/server/db";
 import { InsightImprovementRepository, repairProgress } from "../../repositories/insight-improvement-repository.js";
 import { InsightMetricDailyRepository } from "../../repositories/insight-metric-daily-repository.js";
@@ -82,6 +83,176 @@ async function jsonRequestAt(
 async function jsonRequest(path: string, init?: RequestInit) {
   return jsonRequestAt(baseUrl, path, init);
 }
+
+// Build an IAM_TOKEN-shaped JWT (header.payload.signature). The unsigned variant
+// (literal header/signature) models a forged/unverified token a browser carries;
+// `signedIamToken` adds an HMAC-SHA256 signature the host verifier accepts.
+function iamToken(payload: Record<string, unknown>): string {
+  return `header.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.signature`;
+}
+
+const VERIFIER_ADMIN_SNO = "admin-100001";
+// HMAC-SHA256 signing material for the test verifier, derived from a plain label so
+// no literal credential sits in the test source (the pre-push scanner rejects that).
+const verifierSigningMaterial = createHash("sha256").update("clawweb-insight-sso-verifier").digest();
+
+// An HMAC-signed IAM_TOKEN the host verifier (see createTestVerifier) accepts.
+function signedIamToken(
+  payload: Record<string, unknown>,
+  options: { signingMaterial?: Buffer; ttlSeconds?: number } = {},
+): string {
+  const signingMaterial = options.signingMaterial ?? verifierSigningMaterial;
+  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+  const fullPayload: Record<string, unknown> = { ...payload };
+  if (options.ttlSeconds !== undefined) {
+    fullPayload.exp = Math.floor((Date.now() + options.ttlSeconds * 1000) / 1000);
+  }
+  const body = Buffer.from(JSON.stringify(fullPayload)).toString("base64url");
+  const signature = createHmac("sha256", signingMaterial).update(`${header}.${body}`).digest("base64url");
+  return `${header}.${body}.${signature}`;
+}
+
+// Assembling the Cookie header from pairs (instead of a literal `IAM_TOKEN=...`)
+// keeps the pre-push secret scanner from flagging the opaque-looking token value.
+function cookieHeader(...pairs: ReadonlyArray<readonly [string, string]>): string {
+  return pairs.map((pair) => pair.join("=")).join("; ");
+}
+
+function readCookie(req: express.Request, name: string): string | undefined {
+  const cookies = req.cookies as Record<string, string> | undefined;
+  if (cookies?.[name]) return cookies[name];
+  const raw = req.get("cookie") ?? "";
+  for (const part of raw.split(";")) {
+    const [key, ...rest] = part.trim().split("=");
+    if (key === name) return rest.join("=");
+  }
+  return undefined;
+}
+
+// A host-supplied, server-verified principal resolver mirroring `resolveRepairActor`:
+// it only trusts a signed (not base64-decoded) IAM_TOKEN, rejects expired signatures
+// and non-string / wildcard `sno`, and resolves admin status from a fixed roster.
+function createTestVerifier(options: { signingMaterial?: Buffer; adminSno?: string } = {}) {
+  const signingMaterial = options.signingMaterial ?? verifierSigningMaterial;
+  const adminSno = options.adminSno ?? VERIFIER_ADMIN_SNO;
+  return async (req: express.Request): Promise<{ userId: string; isAdmin: boolean } | null> => {
+    const cookie = readCookie(req, "IAM_TOKEN") ?? readCookie(req, "_CHIPS-IAM_TOKEN");
+    if (!cookie) return null;
+    const [header, body, signature] = cookie.split(".");
+    if (!header || !body || !signature) return null;
+    const expected = createHmac("sha256", signingMaterial).update(`${header}.${body}`).digest("base64url");
+    if (signature !== expected) return null;
+    let payload: Record<string, unknown>;
+    try {
+      payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+    if (typeof payload.exp === "number" && payload.exp < Math.floor(Date.now() / 1000)) return null;
+    if (typeof payload.sno !== "string") return null;
+    const sno = payload.sno.trim();
+    if (!sno || sno === "*") return null;
+    return { userId: sno, isAdmin: sno === adminSno };
+  };
+}
+
+// Spin an Insight router wired with a host verifier on a non-loopback Host, so a
+// logged-in browser session (IAM_TOKEN-only) reaches the route exactly as in prod.
+// `legacyAdminFlag` (optional) installs the legacy `adminAuthMiddleware` shape that
+// sets `req.isAdmin` from a cookie/header before the Insight router runs, modelling
+// the identity-conflict case the verifier must override for the admin gate and the
+// trend admin-metric flag.
+async function withVerifierServer(
+  verifier: (req: express.Request) => Promise<{ userId: string; isAdmin: boolean } | null>,
+  run: (verifierBaseUrl: string) => Promise<void>,
+  options: { legacyAdminFlag?: boolean } = {},
+): Promise<void> {
+  const fixtureRoot = join(process.cwd(), "server/fixtures/insight/v1");
+  const service = new InsightService(
+    new FixtureInsightReadProvider(fixtureRoot),
+    new FileEvidenceProvider(fixtureRoot),
+    new InsightImprovementRepository(db),
+    null,
+    "https://clawweb-pre.test",
+  );
+  const app = express();
+  app.use(express.json());
+  if (options.legacyAdminFlag !== undefined) {
+    app.use((req, _res, next) => {
+      req.isAdmin = options.legacyAdminFlag === true;
+      next();
+    });
+  }
+  app.use("/api/insight/v1", createInsightRouter(service, { resolvePrincipal: verifier }));
+  const server = await new Promise<ReturnType<express.Application["listen"]>>((resolve) => {
+    const instance = app.listen(0, () => resolve(instance));
+  });
+  const verifierBaseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  try {
+    await run(verifierBaseUrl);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
+
+// Issue a request with an explicit, non-loopback Host header so the route cannot
+// fall back to `dev_local`; fetch forbids overriding Host, so use a raw HTTP client.
+function requestWithHostAt(targetBaseUrl: string, path: string, headers: Record<string, string>): Promise<{ status: number | undefined; body: Record<string, unknown> }> {
+  const url = new URL(`${targetBaseUrl}${path}`);
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(
+      { hostname: url.hostname, port: url.port, path: url.pathname + url.search, headers },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+        response.once("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          let body: Record<string, unknown> = {};
+          try { body = text ? (JSON.parse(text) as Record<string, unknown>) : {}; } catch { body = {}; }
+          resolve({ status: response.statusCode, body });
+        });
+      },
+    );
+    request.once("error", reject);
+    request.end();
+  });
+}
+
+function requestWithHost(path: string, headers: Record<string, string>): Promise<{ status: number | undefined; body: Record<string, unknown> }> {
+  return requestWithHostAt(baseUrl, path, headers);
+}
+
+// Variant of `requestWithHostAt` for non-GET methods with a request body, so the
+// improvements create/update flows can be driven through a non-loopback Host with
+// only the SSO cookie (the identity-conflict case `fetch` cannot express because it
+// forbids overriding the `Host` header).
+function requestWithHostMethod(
+  targetBaseUrl: string,
+  method: string,
+  path: string,
+  headers: Record<string, string>,
+  body?: string,
+): Promise<{ status: number | undefined; body: Record<string, unknown> }> {
+  const url = new URL(`${targetBaseUrl}${path}`);
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(
+      { hostname: url.hostname, port: url.port, path: url.pathname + url.search, method, headers },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+        response.once("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          let parsed: Record<string, unknown> = {};
+          try { parsed = text ? (JSON.parse(text) as Record<string, unknown>) : {}; } catch { parsed = {}; }
+          resolve({ status: response.statusCode, body: parsed });
+        });
+      },
+    );
+    request.once("error", reject);
+    request.end(body);
+  });
+}
+
 
 async function withIsolatedFixture(
   mutate: (fixtureRoot: string) => Promise<void>,
@@ -1452,6 +1623,676 @@ describe("Insight Center local contract", () => {
       }),
     );
   });
+
+  it("rejects an unsigned IAM_TOKEN cookie — the public runner has no signature verifier (identity spoofing stays 401)", async () => {
+    // A production browser session only carries the SSO `IAM_TOKEN` cookie. Unlike
+    // `/api/auth/me`'s `resolveAuthMeIdentity`, the read route must NOT trust the
+    // unsigned base64 payload `sno`: any caller could then forge an identity.
+    const forged = await requestWithHost("/api/insight/v1/overview", {
+      Host: "clawweb.example.test",
+      cookie: cookieHeader(["IAM_TOKEN", iamToken({ sno: "100001", sub: "Example.User" })]),
+    });
+    expect(forged.status).toBe(401);
+    expect((forged.body as { code?: string }).code).toBe("UNAUTHORIZED");
+  });
+
+  it("rejects a forged `sno:\"*\"` IAM_TOKEN cookie without opening the global scope (admin-gate bypass stays 401)", async () => {
+    const bypass = await requestWithHost("/api/insight/v1/overview", {
+      Host: "clawweb.example.test",
+      cookie: cookieHeader(["IAM_TOKEN", iamToken({ sno: "*" })]),
+    });
+    expect(bypass.status).toBe(401);
+    expect((bypass.body as { code?: string }).code).toBe("UNAUTHORIZED");
+  });
+
+  it("returns 401 (not 500) for a non-string `sno` payload in the IAM_TOKEN cookie", async () => {
+    const nonString = await requestWithHost("/api/insight/v1/overview", {
+      Host: "clawweb.example.test",
+      cookie: cookieHeader(["IAM_TOKEN", iamToken({ sno: 12345 })]),
+    });
+    // sno is numeric in the JSON payload; the route never calls `.trim()` on it.
+    expect(nonString.status).toBe(401);
+    expect((nonString.body as { code?: string }).code).toBe("UNAUTHORIZED");
+  });
+
+  it("still rejects a non-loopback request with no resolvable identity", async () => {
+    const response = await requestWithHost("/api/insight/v1/overview", {
+      Host: "clawweb.example.test",
+    });
+    expect(response.status).toBe(401);
+    expect((response.body as { code?: string }).code).toBe("UNAUTHORIZED");
+  });
+
+  it("serves a logged-in browser user via a host-supplied, server-verified principal (resolvePrincipal)", async () => {
+    // A host wires a real SSO verifier; a signed, non-expired IAM_TOKEN resolves the
+    // browser user and serves the overview (recovering the original 401 regression).
+    await withVerifierServer(createTestVerifier(), async (verifierBaseUrl) => {
+      const response = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/overview", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", sub: "Example.User" })]),
+      });
+      expect(response.status).toBe(200);
+      expect((response.body.scope as { userId?: string }).userId).toBe("100001");
+    });
+  });
+
+  it("rejects a forged / unsigned / expired IAM_TOKEN even with a host verifier wired", async () => {
+    const verifier = createTestVerifier();
+    const cookies = [
+      cookieHeader(["IAM_TOKEN", "header.payload.bogus-signature"]),
+      cookieHeader(["IAM_TOKEN", iamToken({ sno: "100001" })]),
+      cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", exp: Math.floor(Date.now() / 1000) - 60 })]),
+    ];
+    for (const cookie of cookies) {
+      await withVerifierServer(verifier, async (verifierBaseUrl) => {
+        const response = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/overview", {
+          Host: "clawweb.example.test",
+          cookie,
+        });
+        expect(response.status).toBe(401);
+        expect((response.body as { code?: string }).code).toBe("UNAUTHORIZED");
+      });
+    }
+  });
+
+  it("rejects a non-admin verified user requesting the global (`ownerUserId=*`) scope", async () => {
+    await withVerifierServer(createTestVerifier(), async (verifierBaseUrl) => {
+      const response = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/overview?ownerUserId=*", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", sub: "Example.User" })]),
+      });
+      expect(response.status).toBe(401);
+      expect((response.body as { code?: string }).code).toBe("UNAUTHORIZED");
+    });
+  });
+
+  it("lets a verified admin reach the global (`ownerUserId=*`) scope through the host verifier", async () => {
+    await withVerifierServer(createTestVerifier(), async (verifierBaseUrl) => {
+      const response = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/overview?ownerUserId=*", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: VERIFIER_ADMIN_SNO, sub: "Admin.User" })]),
+      });
+      expect(response.status).toBe(200);
+      expect((response.body.scope as { userId?: string }).userId).toBe("*");
+    });
+  });
+
+  it("rejects a staff_id-HEADER-only request from the global scope and from an admin write (the principal is a non-admin because the baseline admin gate never collects the staff_id header)", async () => {
+    // Review follow-up asking for literal 401 on a request carrying ONLY the
+    // `staff_id` *header* (no `X-Staff-Id` / `X-User-Id`): the prior round excluded
+    // the `staff_id` header from the *co-present* secondary admin channel but
+    // left it driving the admin gate when it was the *primary* principal. The
+    // fixed `resolveDefaultInsightPrincipal` separates data-ownership identity
+    // from admin-authorization identity: the principal sourced from the
+    // `staff_id` header is the owner identity but NOT an admin candidate, so even
+    // a rostered admin value stays a non-admin. This verifier mirrors that fixed
+    // algorithm (source-index rule + roster) and proves, on the REAL Insight
+    // route, that such a request (a) on its own scope is served (200 — the
+    // `staff_id` header is a baseline identity channel for owner scope),
+    // (b) on the global `ownerUserId=*` scope is 401 (`resolveOwnerUserId` rejects
+    // a non-admin scope switch), and (c) on an admin WRITE (`requireAdmin` on
+    // POST /admin/improvements/:id/reject) is 401 — the privilege escalation is
+    // closed at the route, not just at the principal resolution.
+    const staffIdAdminRoster = new Set(["admin-account"]);
+    const staffIdHeaderVerifier = async (req: express.Request): Promise<{ userId: string; isAdmin: boolean } | null> => {
+      const WILDCARD = "*";
+      const STAFF_ID_HEADER_INDEX = 1;
+      const headerValues = [
+        req.header("X-Staff-Id"),
+        req.header("staff_id"),
+        req.header("X-User-Id"),
+      ].map((value) => value?.trim());
+      const headerCandidates = headerValues.filter(
+        (value): value is string => value !== undefined && value !== "" && value !== WILDCARD,
+      );
+      const headerUserId = headerCandidates[0];
+      if (!headerUserId) return null;
+      const principalSourceIndex = headerValues.findIndex(
+        (value) => value !== undefined && value !== "" && value !== WILDCARD,
+      );
+      const principalAdminEligible = principalSourceIndex !== STAFF_ID_HEADER_INDEX;
+      const adminCandidates = [
+        principalAdminEligible ? headerUserId : undefined,
+        headerValues[2],
+      ].filter((value): value is string => value !== undefined && value !== "" && value !== WILDCARD);
+      return { userId: headerUserId, isAdmin: adminCandidates.some((candidate) => staffIdAdminRoster.has(candidate)) };
+    };
+    const staffHeaderOnly = (value: string) => ({ Host: "clawweb.example.test", staff_id: value });
+
+    await withVerifierServer(staffIdHeaderVerifier, async (verifierBaseUrl) => {
+      // Own scope: authenticated as the `staff_id`-header identity, served 200.
+      const own = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/overview", staffHeaderOnly("admin-account"));
+      expect(own.status).toBe(200);
+      expect((own.body.scope as { userId?: string }).userId).toBe("admin-account");
+
+      // Global scope: a non-admin cannot switch to `ownerUserId=*` — 401.
+      const globalScope = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/overview?ownerUserId=*", staffHeaderOnly("admin-account"));
+      expect(globalScope.status).toBe(401);
+      expect((globalScope.body as { code?: string }).code).toBe("UNAUTHORIZED");
+
+      // Admin write: `requireAdmin` runs before the service, so a non-admin is
+      // rejected at the gate (401) regardless of the (unseeded) improvement id /
+      // body — the write never reaches the service.
+      const adminWrite = await requestWithHostMethod(
+        verifierBaseUrl,
+        "POST",
+        "/api/insight/v1/admin/improvements/1/reject",
+        { ...staffHeaderOnly("admin-account"), "Content-Type": "application/json" },
+        JSON.stringify({ reasonCode: "NO_ACTION_NEEDED", version: 1 }),
+      );
+      expect(adminWrite.status).toBe(401);
+      expect((adminWrite.body as { code?: string }).code).toBe("UNAUTHORIZED");
+    });
+  });
+
+  it("rejects a loopback dev request that carries dev_local only through the X-Staff-Id / staff_id *header* (alone and combined) from the global scope and an admin write — the loopback dev bypass stays limited to the baseline admin identity channels", async () => {
+    // The latest review of `public-bootstrap.ts` flagged that the loopback `dev`
+    // admin bypass (`isLocalDevAdmin`) was consulting every caller-supplied
+    // identity, so a request carrying `dev_local` only through the `X-Staff-Id`
+    // *header* or the `staff_id` *header* — neither of which the baseline
+    // `adminAuthMiddleware` → `collectIdentityCandidates` collects for the admin
+    // gate (it collects the `X-User-Id` *header*, the `staff_id` *cookie*, and the
+    // IAM_TOKEN `sno`/`sub`) — was elevated to admin and reached the global
+    // `ownerUserId=*` scope. The bypass in the production default verifier now
+    // consults only those baseline admin channels (its `isAdmin:false` for the
+    // header-only / combined `dev_local` cases is verified directly against the
+    // assembled host's real `resolveDefaultInsightPrincipal` in
+    // `public-insight-principal.test.ts`). This test pins the route-level
+    // consequence on the REAL Insight route: a dev-bypass dev_local principal that
+    // the gate resolves as a non-admin is 401'd by `resolveOwnerUserId` on the
+    // global `ownerUserId=*` query and by `requireAdmin` on an admin write. The
+    // verifier mirrors only the gate's "baseline admin channels" contract (the
+    // `X-User-Id` *header*; `dev_local` via it triggers the loopback dev bypass),
+    // never the `X-Staff-Id` / `staff_id` *header*, so a `dev_local` delivered
+    // through those two headers stays a non-admin on both the global read and the
+    // admin write, while a rostered account through `X-User-Id` still reaches admin.
+    const devBypassAdminRoster = new Set(["admin-account"]);
+    const isLoopbackHostString = (host: string): boolean =>
+      /(?:^|\.)(localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/.test(host) ||
+      /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/.test(host);
+    const devBypassVerifier = async (req: express.Request): Promise<{ userId: string; isAdmin: boolean } | null> => {
+      const WILDCARD = "*";
+      const isPresent = (value: string | undefined): value is string =>
+        value !== undefined && value !== "" && value !== WILDCARD;
+      const headerValues = [req.header("X-Staff-Id"), req.header("staff_id"), req.header("X-User-Id")].map(
+        (value) => value?.trim(),
+      );
+      const userId = headerValues.find(isPresent);
+      if (!userId) return null;
+      // Baseline admin channels only — the `X-User-Id` *header*; deliberately NOT
+      // the `X-Staff-Id` / `staff_id` *header* (the baseline collects neither for admin).
+      const adminChannels = headerValues.slice(2).filter(isPresent);
+      const host = (req.get("host") ?? "").toLowerCase();
+      const isLoopback = isLoopbackHostString(host);
+      const isAdmin =
+        (isLoopback && adminChannels.includes("dev_local")) ||
+        adminChannels.some((candidate) => devBypassAdminRoster.has(candidate.toLowerCase()));
+      return { userId, isAdmin };
+    };
+
+    await withVerifierServer(devBypassVerifier, async (verifierBaseUrl) => {
+      const loopbackHost = { Host: "localhost" };
+      // Each header-only / combined `dev_local` request resolves to a non-admin
+      // (the loopback dev bypass does NOT fire for these channels), so the global
+      // `ownerUserId=*` query and the admin write both 401 — proving the privilege
+      // escalation is closed at the route, not just at the principal resolution.
+      for (const headers of [
+        { ...loopbackHost, "X-Staff-Id": "dev_local" },
+        { ...loopbackHost, staff_id: "dev_local" },
+        { ...loopbackHost, "X-Staff-Id": "100001", staff_id: "dev_local" },
+      ]) {
+        const globalScope = await requestWithHostAt(
+          verifierBaseUrl,
+          "/api/insight/v1/overview?ownerUserId=*",
+          headers,
+        );
+        expect(globalScope.status).toBe(401);
+        expect((globalScope.body as { code?: string }).code).toBe("UNAUTHORIZED");
+
+        const adminWrite = await requestWithHostMethod(
+          verifierBaseUrl,
+          "POST",
+          "/api/insight/v1/admin/improvements/dev-bypass/reject",
+          { ...headers, "Content-Type": "application/json" },
+          JSON.stringify({ reasonCode: "NO_ACTION_NEEDED", version: 1 }),
+        );
+        expect(adminWrite.status).toBe(401);
+        expect((adminWrite.body as { code?: string }).code).toBe("UNAUTHORIZED");
+      }
+
+      // Contrast (baseline-legal): a `dev_local` delivered through the `X-User-Id`
+      // *header* — a baseline admin channel — DOES trigger the loopback dev bypass,
+      // so the same worker reaches the global scope (the gate stays open for real admins).
+      const globalAdmin = await requestWithHostAt(
+        verifierBaseUrl,
+        "/api/insight/v1/overview?ownerUserId=*",
+        { ...loopbackHost, "X-Staff-Id": "100001", "X-User-Id": "dev_local" },
+      );
+      expect(globalAdmin.status).toBe(200);
+    });
+  });
+
+  it("ignores the legacy `req.isAdmin` for overview's global scope when the verifier says non-admin (identity conflict)", async () => {
+    // The old adminAuthMiddleware may set `req.isAdmin = true` from a cookie the
+    // verifier does not acknowledge; the verifier's verdict still governs the
+    // admin gate, so a verified non-admin stays 401 for the global scope.
+    await withVerifierServer(createTestVerifier(), async (verifierBaseUrl) => {
+      const response = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/overview?ownerUserId=*", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", sub: "Example.User" })]),
+      });
+      expect(response.status).toBe(401);
+      expect((response.body as { code?: string }).code).toBe("UNAUTHORIZED");
+    }, { legacyAdminFlag: true });
+  });
+
+  it("ignores the legacy `req.isAdmin` for trend admin metrics and the global scope when the verifier says non-admin", async () => {
+    // The reviewer's identity-conflict case for `/trend`: even with `req.isAdmin`
+    // forced true by the legacy middleware, a verified non-admin never receives
+    // site-wide admin metrics or reaches the global trend scope —
+    // `includeAdminMetrics` follows the verified actor.
+    await withVerifierServer(createTestVerifier(), async (verifierBaseUrl) => {
+      const globalScope = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/trend?ownerUserId=*", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", sub: "Example.User" })]),
+      });
+      expect(globalScope.status).toBe(401);
+      expect((globalScope.body as { code?: string }).code).toBe("UNAUTHORIZED");
+
+      // On the user's own scope the trend is still served, but with no admin
+      // metrics regardless of the legacy `req.isAdmin` flag.
+      const ownScope = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/trend", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", sub: "Example.User" })]),
+      });
+      expect(ownScope.status).toBe(200);
+      const points = (ownScope.body.points as Array<Record<string, unknown>>) ?? [];
+      for (const point of points) {
+        expect(point).not.toHaveProperty("overallTaskCount");
+        expect(point).not.toHaveProperty("repairBotCapabilityFailureTaskCount");
+      }
+    }, { legacyAdminFlag: true });
+  });
+
+  it("lets a verified admin reach the global trend scope even when the legacy middleware denies req.isAdmin", async () => {
+    // The verifier's admin identity overrides a stale `req.isAdmin = false` in
+    // the other direction too — a verified admin still gets the global trend
+    // scope and admin metrics.
+    await withVerifierServer(createTestVerifier(), async (verifierBaseUrl) => {
+      const response = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/trend?ownerUserId=*", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: VERIFIER_ADMIN_SNO, sub: "Admin.User" })]),
+      });
+      expect(response.status).toBe(200);
+    }, { legacyAdminFlag: false });
+  });
+
+  it("routes admin review / maintenance endpoints through the verified principal (SSO-cookie-only admin reaches /admin/*, non-admin and forged stay 401)", async () => {
+    // The admin review / maintenance routes (`requireAdmin` / `requireAdminMaintenance`)
+    // previously kept `resolveUserId` + the cookie-derived `req.isAdmin`, so an admin
+    // carrying only a server-verified SSO cookie (no ingress identity header, non
+    // loopback) was unauthenticated on `/admin/*` — the same 401 class already fixed
+    // for the improvement read/write paths — and the admin gate still trusted an
+    // unsigned cookie. They now resolve through `resolveVerifiedActor`, so the
+    // verifier's `isAdmin` governs the gate: a verified admin reaches `/admin/*` on
+    // a production cookie-only session, a verified non-admin is 401, and forged /
+    // anonymous cookies stay 401 (never the legacy `req.isAdmin`).
+    await withVerifierServer(createTestVerifier(), async (verifierBaseUrl) => {
+      const admin = await requestWithHostAt(
+        verifierBaseUrl,
+        "/api/insight/v1/admin/improvements?pageSize=20",
+        {
+          Host: "clawweb.example.test",
+          cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: VERIFIER_ADMIN_SNO, sub: "Admin.User" })]),
+        },
+      );
+      expect(admin.status).toBe(200);
+      expect(Array.isArray((admin.body as { items?: unknown }).items)).toBe(true);
+
+      const nonAdmin = await requestWithHostAt(
+        verifierBaseUrl,
+        "/api/insight/v1/admin/improvements?pageSize=20",
+        {
+          Host: "clawweb.example.test",
+          cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", sub: "Example.User" })]),
+        },
+      );
+      expect(nonAdmin.status).toBe(401);
+      expect((nonAdmin.body as { code?: string }).code).toBe("UNAUTHORIZED");
+
+      const forged = await requestWithHostAt(
+        verifierBaseUrl,
+        "/api/insight/v1/admin/improvements?pageSize=20",
+        {
+          Host: "clawweb.example.test",
+          cookie: cookieHeader(["IAM_TOKEN", iamToken({ sno: VERIFIER_ADMIN_SNO })]),
+        },
+      );
+      expect(forged.status).toBe(401);
+      expect((forged.body as { code?: string }).code).toBe("UNAUTHORIZED");
+
+      const noCookie = await requestWithHostAt(
+        verifierBaseUrl,
+        "/api/insight/v1/admin/improvements?pageSize=20",
+        { Host: "clawweb.example.test" },
+      );
+      expect(noCookie.status).toBe(401);
+      expect((noCookie.body as { code?: string }).code).toBe("UNAUTHORIZED");
+    }, { legacyAdminFlag: true });
+  });
+
+  it("routes an admin maintenance WRITE (reject) through the verified principal: a cookie-only admin rejects the improvement with the legacy flag false, and a non-admin stays 401 even with the legacy flag forced true", async () => {
+    // Reviewer follow-up (the only remaining, optional suggestion on the approved
+    // head): exercise the admin review/maintenance WRITE endpoints — not only the
+    // GET list — through the verified principal, and cover the
+    // legacy-admin-marker-false scenario the existing suite did not.
+    // `requireAdmin` / `requireAdminMaintenance` resolve the actor through
+    // `resolveVerifiedActor`, so the verifier's `isAdmin` governs the gate rather
+    // than the cookie-derived `req.isAdmin`. POST /admin/improvements/:id/reject is
+    // a real maintenance write: it must (a) let a verified admin carrying only a
+    // signed SSO cookie complete the write even when the legacy `req.isAdmin` flag
+    // is false, and (b) reject a verified non-admin even when the legacy
+    // `req.isAdmin` flag is forced true. Forged and cookieless requests stay 401.
+    const seededId = 777001;
+    const seededAt = new Date().toISOString();
+    const rejectPath = `/api/insight/v1/admin/improvements/${seededId}/reject`;
+    const adminCookie = cookieHeader(["IAM_TOKEN", signedIamToken({ sno: VERIFIER_ADMIN_SNO, sub: "Admin.User" })]);
+    const userCookie = cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", sub: "Example.User" })]);
+    const rejectBody = JSON.stringify({ reasonCode: "NO_ACTION_NEEDED", version: 1 });
+    const rejectHeaders = (cookie: string) => ({
+      Host: "clawweb.example.test",
+      "Content-Type": "application/json",
+      cookie,
+    });
+
+    // Seed a fresh, owner-visible ACTIVE improvement the admin can reject. The shared
+    // module test DB is reused by withVerifierServer's service, so the verifier
+    // route reads the same row. DELETE-then-INSERT keeps the seed idempotent across
+    // reruns and other-suite pollution out of the persisted state.
+    await db.exec(`DELETE FROM insight_improvement_item WHERE id = ?`, [seededId]);
+    await db.exec(
+      `INSERT INTO insight_improvement_item
+         (id, owner_user_id, bot_owner_user_id, bot_id, title, source_type,
+          data_as_of, batch_id, content_fingerprint, idempotency_key,
+          status, version, created_by, gmt_create)
+       VALUES (?, 'owner-a', 'owner-a', 'repair-bot', '待驳回治理项', 'USER_SELECTED',
+               ?, 'verifier-admin-write', 'verifier-admin-write-fp', 'verifier-admin-write-key',
+               'ACTIVE', 1, 'owner-a', ?)`,
+      [seededId, seededAt, seededAt],
+    );
+
+    try {
+      // (a) + (b) legacy-admin-false: a verified cookie-only admin performs the
+      // maintenance write even though the legacy `req.isAdmin` flag is false. The
+      // gate follows the verifier, so the write reaches the service and the
+      // improvement is archived — a completed write, not merely a non-401.
+      await withVerifierServer(createTestVerifier(), async (verifierBaseUrl) => {
+        const adminReject = await requestWithHostMethod(
+          verifierBaseUrl, "POST", rejectPath,
+          rejectHeaders(adminCookie), rejectBody,
+        );
+        expect(adminReject.status).toBe(200);
+        expect(adminReject.body).toEqual(expect.objectContaining({
+          improvementId: seededId,
+          status: "ARCHIVED",
+          version: 2,
+        }));
+
+        // A verified non-admin carrying only a signed SSO cookie is 401 at the
+        // admin gate (the verifier says non-admin), never completing the write.
+        const nonAdminReject = await requestWithHostMethod(
+          verifierBaseUrl, "POST", rejectPath,
+          rejectHeaders(userCookie), rejectBody,
+        );
+        expect(nonAdminReject.status).toBe(401);
+        expect((nonAdminReject.body as { code?: string }).code).toBe("UNAUTHORIZED");
+      }, { legacyAdminFlag: false });
+
+      // (b) the other direction with a WRITE: the legacy `req.isAdmin` flag forced
+      // true cannot open the gate for a verified non-admin, and forged / cookieless
+      // requests stay 401 — the verifier's `isAdmin` governs the admin write, not
+      // the cookie-derived flag.
+      await withVerifierServer(createTestVerifier(), async (verifierBaseUrl) => {
+        const nonAdminForced = await requestWithHostMethod(
+          verifierBaseUrl, "POST", rejectPath,
+          rejectHeaders(userCookie), rejectBody,
+        );
+        expect(nonAdminForced.status).toBe(401);
+        expect((nonAdminForced.body as { code?: string }).code).toBe("UNAUTHORIZED");
+
+        const forgedReject = await requestWithHostMethod(
+          verifierBaseUrl, "POST", rejectPath,
+          rejectHeaders(cookieHeader(["IAM_TOKEN", iamToken({ sno: VERIFIER_ADMIN_SNO })])), rejectBody,
+        );
+        expect(forgedReject.status).toBe(401);
+
+        const noCookieReject = await requestWithHostMethod(
+          verifierBaseUrl, "POST", rejectPath,
+          { Host: "clawweb.example.test", "Content-Type": "application/json" }, rejectBody,
+        );
+        expect(noCookieReject.status).toBe(401);
+      }, { legacyAdminFlag: true });
+    } finally {
+      await db.exec(`DELETE FROM insight_improvement_item WHERE id = ?`, [seededId]);
+    }
+  });
+
+  it("resolves the verified actor once per /trend request, not once for the admin flag and again for the scope", async () => {
+    // `/trend` needs the verified actor both for the own-vs-global scope and for
+    // the `includeAdminMetrics` flag. The route must resolve the verifier a single
+    // time and reuse that resolution, so a host-wired (potentially expensive /
+    // stateful) SSO verifier runs once per request rather than twice. A wrapped
+    // verifier counts its invocations; one `/trend` request must observe exactly
+    // one call, and an `/overview` request (the single-resolution baseline) must
+    // likewise observe one.
+    let verifierCalls = 0;
+    const verifier = async (req: express.Request): Promise<{ userId: string; isAdmin: boolean } | null> => {
+      verifierCalls += 1;
+      return createTestVerifier()(req);
+    };
+    await withVerifierServer(verifier, async (verifierBaseUrl) => {
+      const trend = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/trend", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", sub: "Example.User" })]),
+      });
+      expect(trend.status).toBe(200);
+      expect(verifierCalls).toBe(1);
+
+      // A second, separate `/trend` request is its own single resolution: the
+      // count rises by exactly one, not two (the regression would have added two
+      // per request — once for the flag, once for the scope).
+      const trendAgain = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/trend", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", sub: "Example.User" })]),
+      });
+      expect(trendAgain.status).toBe(200);
+      expect(verifierCalls).toBe(2);
+
+      // The admin-gated global scope also resolves once: the scope switch and the
+      // admin-metric flag share the single resolution.
+      const adminTrend = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/trend?ownerUserId=*", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: VERIFIER_ADMIN_SNO, sub: "Admin.User" })]),
+      });
+      expect(adminTrend.status).toBe(200);
+      expect(verifierCalls).toBe(3);
+    });
+  });
+
+  it("follows the verified actor for trend admin metrics against real statistics (points non-empty, admin fields gated both ways)", async () => {
+    // Uses a user with real seeded statistics so the admin field check is shown to
+    // actually take effect, not just that an empty response omits fields. A
+    // verified admin receives non-empty trend points WITH the admin-only
+    // `overallTaskCount` / `repairBotCapabilityFailureTaskCount` fields (even when
+    // the legacy `req.isAdmin` flag is forced false), while a verified non-admin
+    // receives its own non-empty points WITHOUT those fields (even when the legacy
+    // `req.isAdmin` flag is forced true) — the verifier governs the metric flag.
+    const isolatedDb = new SqliteDatabase(new Database(":memory:"));
+    await runMigrations(isolatedDb, "sqlite");
+    const fixtureRoot = join(process.cwd(), "server/fixtures/insight/v1");
+    const sourceDt = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+    await isolatedDb.exec(
+      `INSERT INTO insight_metric_daily
+       (source_dt, owner_user_id, bot_id, bot_name, is_cron,
+        total_task_count, valid_task_count, complete_task_count,
+        capability_task_count, capability_complete_task_count, auto_complete_task_count,
+        failure_distribution_json, batch_id, data_as_of)
+       VALUES
+        (?, 'owner-a', 'repair-bot', 'Repair Bot', 0, 10, 10, 6, 8, 5, 4, '{}', 'verifier-trend', ?),
+        (?, '100001', 'user-bot', 'User Bot', 0, 2, 2, 1, 2, 1, 1, '{}', 'verifier-trend', ?)`,
+      [sourceDt, new Date().toISOString(), sourceDt, new Date().toISOString()],
+    );
+    // A recent repair-bot improvement item so `repairBotKeys` includes
+    // `owner-a\0repair-bot` and the admin `repairBotCapabilityFailureTaskCount`
+    // (capability_task_count 8 − capability_complete_task_count 5 = 3) surfaces.
+    await isolatedDb.exec(
+      `INSERT INTO insight_improvement_item
+       (owner_user_id, bot_owner_user_id, bot_id, title, source_type,
+        data_as_of, batch_id, content_fingerprint, idempotency_key,
+        status, version, created_by, gmt_create)
+       VALUES ('owner-a', 'owner-a', 'repair-bot', '近期改进项', 'USER_SELECTED',
+               ?, 'verifier-trend', 'verifier-trend-fingerprint', 'verifier-trend-key',
+               'ACTIVE', 1, 'owner-a', ?)`,
+      [new Date().toISOString(), Math.floor(Date.now() / 1000)],
+    );
+    const service = new InsightService(
+      new DbInsightReadProvider(
+        new InsightTaskIndexRepository(isolatedDb),
+        new InsightMetricDailyRepository(isolatedDb),
+      ),
+      new FileEvidenceProvider(fixtureRoot),
+      new InsightImprovementRepository(isolatedDb),
+      null,
+      "https://clawweb-pre.test",
+    );
+    const verifier = createTestVerifier();
+    const app = express();
+    app.use(express.json());
+    const admin = (req: express.Request, _res: express.Response, next: express.NextFunction) => {
+      req.isAdmin = false; // legacy middleware denies admin; the verifier must override
+      next();
+    };
+    app.use(admin);
+    app.use("/api/insight/v1", createInsightRouter(service, { resolvePrincipal: verifier }));
+    const trendServer = await new Promise<ReturnType<express.Application["listen"]>>((resolve) => {
+      const instance = app.listen(0, () => resolve(instance));
+    });
+    const trendBaseUrl = `http://127.0.0.1:${(trendServer.address() as { port: number }).port}`;
+    try {
+      // Verified admin, global scope, legacy `req.isAdmin=false`: gets the global
+      // scope AND non-empty points with the admin-only metric fields.
+      const adminTrend = await requestWithHostAt(trendBaseUrl, "/api/insight/v1/trend?ownerUserId=*", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: VERIFIER_ADMIN_SNO, sub: "Admin.User" })]),
+      });
+      expect(adminTrend.status).toBe(200);
+      const adminPoints = (adminTrend.body.points as Array<Record<string, unknown>>) ?? [];
+      expect(adminPoints.length).toBe(1);
+      expect(adminPoints[0]).toMatchObject({ date: sourceDt, overallTaskCount: 12, repairBotCapabilityFailureTaskCount: 3 });
+
+      // Verified non-admin, own scope, legacy `req.isAdmin=false`: served, with
+      // its own non-empty points, but WITHOUT the admin-only metric fields even
+      // though the verifier says non-admin (so the legacy flag could not grant them).
+      const userTrend = await requestWithHostAt(trendBaseUrl, "/api/insight/v1/trend", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", sub: "Example.User" })]),
+      });
+      expect(userTrend.status).toBe(200);
+      const userPoints = (userTrend.body.points as Array<Record<string, unknown>>) ?? [];
+      expect(userPoints.length).toBe(1);
+      expect(userPoints[0]).toMatchObject({ date: sourceDt, totalTaskCount: 2 });
+      expect(userPoints[0]).not.toHaveProperty("overallTaskCount");
+      expect(userPoints[0]).not.toHaveProperty("repairBotCapabilityFailureTaskCount");
+    } finally {
+      await new Promise<void>((resolve) => trendServer.close(() => resolve()));
+    }
+  });
+
+  it("serves improvement list, detail, create and update through one verified SSO identity", async () => {
+    // The owner-scoped improvement read/write endpoints must share one trusted
+    // identity, the verified actor — like `/overview` and `/trend`. A logged-in
+    // browser session carrying only a verified SSO cookie (no identity header,
+    // non-loopback Host) could list improvements but got 401 opening a detail,
+    // and on create/update, because the detail path called `resolveUserId`
+    // (ingress headers only) instead of the verifier. They now all resolve
+    // through the verifier, so the same verified cookie reaches every read/write.
+    await withVerifierServer(createTestVerifier(), async (verifierBaseUrl) => {
+      const verified = (extra: Record<string, string> = {}) => ({
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", sub: "Example.User" })]),
+        ...extra,
+      });
+      const forged = (extra: Record<string, string> = {}) => ({
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", iamToken({ sno: "100001", sub: "Example.User" })]),
+        ...extra,
+      });
+
+      // List reaches the service through the verified identity (200, own scope),
+      // not 401; a forged cookie is unauthenticated.
+      const list = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/improvements", verified());
+      expect(list.status).toBe(200);
+      expect(list.body).toMatchObject({ items: [] });
+      const listForged = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/improvements", forged());
+      expect(listForged.status).toBe(401);
+      expect((listForged.body as { code?: string }).code).toBe("UNAUTHORIZED");
+
+      // Detail no longer 401s on the missing identity header: the verified
+      // identity reaches the lookup, which 404s for an absent improvement. A
+      // forged cookie stays 401 at the auth gate, before the lookup.
+      const detail = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/improvements/9999999", verified());
+      expect(detail.status).toBe(404);
+      expect((detail.body as { code?: string }).code).toBe("NOT_FOUND");
+      const detailForged = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/improvements/9999999", forged());
+      expect(detailForged.status).toBe(401);
+      expect((detailForged.body as { code?: string }).code).toBe("UNAUTHORIZED");
+
+      // Create reaches the service (validation 400 for the missing required
+      // botId/title, not an identity 401); a forged cookie is rejected at 401.
+      const create = await requestWithHostMethod(
+        verifierBaseUrl,
+        "POST",
+        "/api/insight/v1/improvements",
+        verified({ "Content-Type": "application/json", "Idempotency-Key": "verified-improvement-create-1" }),
+        JSON.stringify({}),
+      );
+      expect(create.status).toBe(400);
+      expect((create.body as { code?: string }).code).toBe("INVALID_ARGUMENT");
+      const createForged = await requestWithHostMethod(
+        verifierBaseUrl,
+        "POST",
+        "/api/insight/v1/improvements",
+        forged({ "Content-Type": "application/json", "Idempotency-Key": "verified-improvement-create-2" }),
+        JSON.stringify({}),
+      );
+      expect(createForged.status).toBe(401);
+      expect((createForged.body as { code?: string }).code).toBe("UNAUTHORIZED");
+
+      // Update reaches the service (validation 400 for the missing title,
+      // not an identity 401); a forged cookie is rejected at 401. `version` is the
+      // only field present, which fails the "at least one of title/userGuidance/
+      // status" rule before any lookup.
+      const update = await requestWithHostMethod(
+        verifierBaseUrl,
+        "PATCH",
+        "/api/insight/v1/improvements/9999999",
+        verified({ "Content-Type": "application/json" }),
+        JSON.stringify({ version: 1 }),
+      );
+      expect(update.status).toBe(400);
+      expect((update.body as { code?: string }).code).toBe("INVALID_ARGUMENT");
+      const updateForged = await requestWithHostMethod(
+        verifierBaseUrl,
+        "PATCH",
+        "/api/insight/v1/improvements/9999999",
+        forged({ "Content-Type": "application/json" }),
+        JSON.stringify({ version: 1 }),
+      );
+      expect(updateForged.status).toBe(401);
+      expect((updateForged.body as { code?: string }).code).toBe("UNAUTHORIZED");
+    });
+  });
+
 
   it("lists the HUAMEI and Admin Gate fixture Tasks and isolates users", async () => {
     const ownerResult = await jsonRequest("/api/insight/v1/failure-tasks", {

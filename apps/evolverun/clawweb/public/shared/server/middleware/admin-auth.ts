@@ -73,8 +73,12 @@ export function collectIdentityCandidates(req: Request): string[] {
   const iamToken = getRequestCookie(req, "IAM_TOKEN") ?? getRequestCookie(req, "_CHIPS-IAM_TOKEN");
   if (iamToken) {
     const payload = decodeJwtPayload(iamToken);
-    if (payload?.sno) candidates.push(payload.sno);
-    if (payload?.sub) candidates.push(payload.sub);
+    // The cookie is request-controlled JSON; `sno`/`sub` may decode to a number or
+    // object instead of a string. A non-string candidate would throw on the
+    // `.toLowerCase()` below, turning a malformed token into a 500 — reject the
+    // candidate instead, so the request stays unauthenticated (401), not a crash.
+    if (typeof payload?.sno === "string" && payload.sno) candidates.push(payload.sno);
+    if (typeof payload?.sub === "string" && payload.sub) candidates.push(payload.sub);
   }
 
   return [...new Set(candidates.map((id) => id.toLowerCase()).filter(Boolean))];

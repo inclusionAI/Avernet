@@ -2,6 +2,7 @@ import { createMonitoringRouter } from "./monitoring.js";
 import type { MonitoringRuntime } from "../services/monitoring/monitoring-runtime.js";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-handler";
+import { getRequestCookie } from "@avernet/clawweb-shared/server/middleware/admin-auth";
 import {
   InsightConflictError,
   InsightNotFoundError,
@@ -49,6 +50,18 @@ type InsightRouterOptions = {
   autoRepairRepo?: InsightAutoRepairRepository | null;
   runtimeRepair?: RuntimeRepairRuntime;
   resolveRepairActor?: (req: Request) => Promise<{ userId: string; isAdmin: boolean } | null>;
+  /**
+   * Host-supplied, server-verified principal resolver for Insight reads/writes.
+   *
+   * Mirrors `resolveRepairActor`: when wired, it is the authoritative identity and
+   * supersedes the unverified headers/cookies a request carries. The public runner
+   * has no IAM signature verifier, so an unsigned `IAM_TOKEN` cookie must NOT be
+   * trusted directly (see `resolveAuthMeIdentity`, which intentionally excludes
+   * unsigned token decoding); internal hosts wire this hook with their own SSO
+   * verification. Without it, a request that only carries the SSO consent cookie is
+   * treated as unauthenticated.
+   */
+  resolvePrincipal?: (req: Request) => Promise<{ userId: string; isAdmin: boolean } | null>;
   governanceRepair?: GovernanceRepair | null;
   ruleEvolutionService?: RuleEvolutionService | null;
 };
@@ -60,27 +73,76 @@ function stringValue(value: unknown): string | undefined {
   return normalized || undefined;
 }
 
+/** Sentinel matching the repo layer's "no owner filter" scope; never a real identity. */
+const WILDCARD_SCOPE_USER_ID = "*";
+
+/** A `currentUserId`/principal id must be a single concrete user, never the wildcard
+ * scope, blank, or a non-string. Rejecting these as an authenticated identity is what
+ * stops a forged `sno:"*"` cookie (or `X-User-Id: *` header) from opening a global,
+ * cross-user scope without passing the admin gate. */
+function isValidUserId(userId: unknown): userId is string {
+  return typeof userId === "string" && userId.trim() !== "" && userId !== WILDCARD_SCOPE_USER_ID;
+}
+
 function resolveUserId(req: Request): string {
-  const cookies = req.cookies as Record<string, string> | undefined;
-  const userId = [
+  // The SSO consent cookie (`IAM_TOKEN` / `_CHIPS-IAM_TOKEN`) is request-controlled
+  // and only base64url-decodable here — its payload is unsigned, so trusting `sno`
+  // directly lets any caller forge an identity or the wildcard scope. Identity is
+  // therefore taken only from ingress-trusted headers / the dev `staff_id` cookie;
+  // a host with a real SSO verifier wires it through `resolvePrincipal` instead.
+  const headerUserId = [
     req.header("X-Staff-Id"),
     req.header("staff_id"),
     req.header("X-User-Id"),
-    cookies?.staff_id,
+    getRequestCookie(req, "staff_id"),
   ].map((value) => value?.trim()).find(Boolean);
-  if (userId) return userId;
+  if (headerUserId && headerUserId !== WILDCARD_SCOPE_USER_ID) return headerUserId;
 
   const host = req.get("host") ?? "";
   if (host.includes("localhost") || host.includes("127.0.0.1")) return "dev_local";
   throw new InsightUnauthorizedError("无法识别当前登录用户");
 }
 
-function resolveOwnerUserId(req: Request): string {
-  const currentUserId = resolveUserId(req);
+/** Resolve the authenticated actor for owner-scoped Insight reads/writes. When a
+ * host wires `resolvePrincipal` it is the single source of identity (its token is
+ * server-verified); otherwise the ingress-trusted headers/dev fallback applies. In
+ * both cases the resolved id is validated so the wildcard scope can never become the
+ * caller's own identity. */
+async function resolveVerifiedActor(
+  req: Request,
+  options: InsightRouterOptions,
+): Promise<{ userId: string; isAdmin: boolean }> {
+  if (options.resolvePrincipal) {
+    const principal = await options.resolvePrincipal(req);
+    if (!principal || !isValidUserId(principal.userId)) throw new InsightUnauthorizedError("无法识别当前登录用户");
+    return { userId: principal.userId, isAdmin: principal.isAdmin === true };
+  }
+  const userId = resolveUserId(req);
+  if (!isValidUserId(userId)) throw new InsightUnauthorizedError("无法识别当前登录用户");
+  return { userId, isAdmin: req.isAdmin === true };
+}
+
+/** Resolve the owner scope from an already-resolved verified actor. A route that
+ * needs both the actor's `isAdmin` and its owner scope (`/trend`, where the admin
+ * flag drives `includeAdminMetrics` and the scope drives the query) calls this
+ * with the single resolved actor instead of dispatching `resolveVerifiedActor`
+ * twice (once for the flag, again through `parseScope` → `resolveOwnerUserId`),
+ * so a host-wired verifier runs once per request rather than twice. Defense in
+ * depth is unchanged: a non-admin can never reach the cross-user global (`"*"`)
+ * scope and switching to any other user still requires a verified admin. */
+function ownerUserIdForActor(
+  actor: { userId: string; isAdmin: boolean },
+  req: Request,
+): string {
+  const { userId: currentUserId, isAdmin } = actor;
   const requestedOwnerUserId = stringValue(req.query.ownerUserId);
   if (!requestedOwnerUserId || requestedOwnerUserId === currentUserId) return currentUserId;
-  if (!req.isAdmin) throw new InsightUnauthorizedError("只有管理员可以切换用户范围");
+  if (!isAdmin) throw new InsightUnauthorizedError("只有管理员可以切换用户范围");
   return requestedOwnerUserId;
+}
+
+async function resolveOwnerUserId(req: Request, options: InsightRouterOptions): Promise<string> {
+  return ownerUserIdForActor(await resolveVerifiedActor(req, options), req);
 }
 
 function parseDate(value: unknown, name: string): string | undefined {
@@ -162,12 +224,23 @@ function parseCompletionStates(value: unknown): CompletionState[] | undefined {
   return values as CompletionState[];
 }
 
-function parseScope(req: Request): InsightQueryScope {
+async function parseScope(req: Request, options: InsightRouterOptions): Promise<InsightQueryScope> {
+  return parseScopeFromActor(await resolveVerifiedActor(req, options), req);
+}
+
+/** Build the query scope from an already-resolved verified actor, so a route that
+ * resolves the actor for its own sake (e.g. `/trend` needs `isAdmin` for
+ * `includeAdminMetrics`) does not trigger a second verifier invocation through
+ * `parseScope` → `resolveOwnerUserId`. */
+function parseScopeFromActor(
+  actor: { userId: string; isAdmin: boolean },
+  req: Request,
+): InsightQueryScope {
   const from = parseDate(req.query.from, "from");
   const to = parseDate(req.query.to, "to");
   if (from && to && from > to) throw new InsightValidationError("from 不能晚于 to");
   return {
-    userId: resolveOwnerUserId(req),
+    userId: ownerUserIdForActor(actor, req),
     botId: stringValue(req.query.botId),
     from,
     to,
@@ -288,16 +361,31 @@ function normalizeCleanupScope(body: Record<string, unknown>): InsightFailureTas
   };
 }
 
-function requireAdminMaintenance(req: Request): string {
-  const actorUserId = resolveUserId(req);
-  if (!req.isAdmin) throw new InsightUnauthorizedError("只有管理员可以清理失败任务数据");
-  return actorUserId;
+/** Resolve the actor for an admin review / maintenance route and enforce the
+ * admin gate on the **verified** principal. Owner-scoped reads/writes already
+ * resolve through `resolveVerifiedActor`; these admin-only routes previously
+ * still called `resolveUserId` + the cookie-derived `req.isAdmin`, so an admin
+ * carrying only a server-verified SSO cookie (no ingress identity header) was
+ * unauthenticated on `/admin/*` (a 401 the same class of bug as the improvement
+ * detail path), and the admin gate still trusted unsigned-cookie `req.isAdmin`.
+ * Routing them through `resolveVerifiedActor` keeps the single identity
+ * contract across every Insight endpoint: the verifier's `isAdmin` governs the
+ * gate, and the default startup path (no verifier wired) keeps its identical
+ * `resolveUserId` + `req.isAdmin === true` behavior. */
+async function requireAdminMaintenance(req: Request, options: InsightRouterOptions): Promise<string> {
+  const actor = await resolveVerifiedActor(req, options);
+  if (!actor.isAdmin) throw new InsightUnauthorizedError("只有管理员可以清理失败任务数据");
+  return actor.userId;
 }
 
-function requireAdmin(req: Request, message = "只有管理员可以执行该操作"): string {
-  const actorUserId = resolveUserId(req);
-  if (!req.isAdmin) throw new InsightUnauthorizedError(message);
-  return actorUserId;
+async function requireAdmin(
+  req: Request,
+  options: InsightRouterOptions,
+  message = "只有管理员可以执行该操作",
+): Promise<string> {
+  const actor = await resolveVerifiedActor(req, options);
+  if (!actor.isAdmin) throw new InsightUnauthorizedError(message);
+  return actor.userId;
 }
 
 function authorizeAgent(req: Request, options: InsightRouterOptions, scope: string): string {
@@ -658,14 +746,14 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.post("/admin/failure-tasks/cleanup/preview", asyncHandler(async (req, res) => {
-    requireAdminMaintenance(req);
+    await requireAdminMaintenance(req, options);
     const scope = normalizeCleanupScope(bodyRecord(req));
     const result = await requireInternalWriter(options).previewCleanup(scope);
     res.json({ success: true, data: { ...result, botIds: scope.botIds ?? null, sourceDt: scope.sourceDt ?? null } });
   }));
 
   router.post("/admin/failure-tasks/cleanup/execute", asyncHandler(async (req, res) => {
-    const actorUserId = requireAdminMaintenance(req);
+    const actorUserId = await requireAdminMaintenance(req, options);
     const scope = normalizeCleanupScope(bodyRecord(req));
     const result = await requireInternalWriter(options).cleanup(scope);
     console.info(
@@ -962,17 +1050,25 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.get("/overview", asyncHandler(async (req, res) => {
-    res.json(await requireService(service).getOverview(parseScope(req)));
+    res.json(await requireService(service).getOverview(await parseScope(req, options)));
   }));
 
   router.get("/trend", asyncHandler(async (req, res) => {
-    res.json(await requireService(service).getTrend(parseScope(req), {
-      includeAdminMetrics: req.isAdmin === true,
+    // Admin trend metrics follow the *verified* actor, not the `req.isAdmin` flag
+    // that `adminAuthMiddleware` derives from cookies/headers. That middleware can
+    // grant admin via a cookie the host verifier does not acknowledge, so a
+    // verified non-admin must never receive site-wide metrics even when
+    // `req.isAdmin` is true (and vice-versa). The actor is resolved once and shared
+    // with the scope (`parseScopeFromActor`), so a host-wired verifier runs once
+    // per request rather than once for the flag and again for the scope.
+    const actor = await resolveVerifiedActor(req, options);
+    res.json(await requireService(service).getTrend(parseScopeFromActor(actor, req), {
+      includeAdminMetrics: actor.isAdmin,
     }));
   }));
 
   router.get("/failure-tasks", asyncHandler(async (req, res) => {
-    const scope = parseScope(req);
+    const scope = await parseScope(req, options);
     res.json(await requireService(service).listFailureTasks({
       ...scope,
       failureClass: stringValue(req.query.failureClass),
@@ -983,7 +1079,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.get("/failure-tasks/:sessionId/tasks/:taskIndex", asyncHandler(async (req, res) => {
-    const userId = resolveOwnerUserId(req);
+    const userId = await resolveOwnerUserId(req, options);
     const sessionId = stringValue(req.params.sessionId);
     if (!sessionId) throw new InsightValidationError("sessionId 不能为空");
     res.json(await requireService(service).getFailureTaskDetail(
@@ -995,7 +1091,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.get("/failure-tasks/:sessionId/tasks/:taskIndex/timeline", asyncHandler(async (req, res) => {
-    const userId = resolveOwnerUserId(req);
+    const userId = await resolveOwnerUserId(req, options);
     const sessionId = stringValue(req.params.sessionId);
     if (!sessionId) throw new InsightValidationError("sessionId 不能为空");
     res.json(await requireService(service).getTimeline(
@@ -1013,16 +1109,25 @@ export function createInsightRouter(service: InsightService | null, options: Ins
     ));
   }));
 
+  // Owner-scoped improvement reads/writes share the same trusted identity as
+  // `/overview` and `/trend`: the verified actor (`resolvePrincipal` when a host
+  // wires it, otherwise the ingress-trusted headers / dev fallback). Listing uses
+  // `resolveOwnerUserId`, but create / detail / handoff / handled / reject /
+  // self-repair-handoff / update previously called `resolveUserId` directly, so a
+  // logged-in browser session carrying only the verified SSO cookie (no identity
+  // header) could list improvements yet got 401 opening a detail — or on
+  // create/update — because the detail path ignored the verifier. Resolving all of
+  // them through `resolveVerifiedActor` keeps the read/write identity consistent.
   router.post("/improvements", asyncHandler(async (req, res) => {
-    const actorUserId = resolveUserId(req);
+    const { userId: actorUserId, isAdmin } = await resolveVerifiedActor(req, options);
     const body = bodyRecord(req);
     const requestedOwnerUserId = normalizeString(body.ownerUserId, "ownerUserId", { max: 128 });
-    if (requestedOwnerUserId && requestedOwnerUserId !== actorUserId && !req.isAdmin) {
+    if (requestedOwnerUserId && requestedOwnerUserId !== actorUserId && !isAdmin) {
       throw new InsightUnauthorizedError("只有管理员可以为其他用户创建改进项");
     }
     const ownerUserId = requestedOwnerUserId || actorUserId;
     const requestedSourceUserId = normalizeString(body.sourceOwnerUserId, "sourceOwnerUserId", { max: 128 });
-    if (requestedSourceUserId && requestedSourceUserId !== actorUserId && !req.isAdmin) {
+    if (requestedSourceUserId && requestedSourceUserId !== actorUserId && !isAdmin) {
       throw new InsightUnauthorizedError("只有管理员可以使用其他用户的失败任务创建改进项");
     }
     const sourceUserId = requestedSourceUserId || ownerUserId;
@@ -1034,13 +1139,13 @@ export function createInsightRouter(service: InsightService | null, options: Ins
       actorUserId,
       ownerUserId,
       sourceUserId,
-      sourceType: req.isAdmin && (requestedOwnerUserId || requestedSourceUserId) ? "ADMIN_SELECTED" : "USER_SELECTED",
+      sourceType: isAdmin && (requestedOwnerUserId || requestedSourceUserId) ? "ADMIN_SELECTED" : "USER_SELECTED",
     }, idempotencyKey, body);
     res.status(result.created ? 201 : 200).json(result.improvement);
   }));
 
   router.post("/improvements/batch", asyncHandler(async (req, res) => {
-    const actorUserId = resolveUserId(req);
+    const { userId: actorUserId, isAdmin } = await resolveVerifiedActor(req, options);
     const body = bodyRecord(req);
     if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 50) {
       throw new InsightValidationError("items 必须包含 1 到 50 个改进项");
@@ -1052,12 +1157,12 @@ export function createInsightRouter(service: InsightService | null, options: Ins
     const items = body.items.map((raw, index) => {
       const item = asRecord(raw, `items[${index}]`);
       const requestedOwnerUserId = normalizeString(item.ownerUserId, `items[${index}].ownerUserId`, { max: 128 });
-      if (requestedOwnerUserId && requestedOwnerUserId !== actorUserId && !req.isAdmin) {
+      if (requestedOwnerUserId && requestedOwnerUserId !== actorUserId && !isAdmin) {
         throw new InsightUnauthorizedError("只有管理员可以为其他用户创建改进项");
       }
       const ownerUserId = requestedOwnerUserId || actorUserId;
       const requestedSourceUserId = normalizeString(item.sourceOwnerUserId, `items[${index}].sourceOwnerUserId`, { max: 128 });
-      if (requestedSourceUserId && requestedSourceUserId !== actorUserId && !req.isAdmin) {
+      if (requestedSourceUserId && requestedSourceUserId !== actorUserId && !isAdmin) {
         throw new InsightUnauthorizedError("只有管理员可以使用其他用户的失败任务创建改进项");
       }
       const sourceUserId = requestedSourceUserId || ownerUserId;
@@ -1066,7 +1171,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
           actorUserId,
           ownerUserId,
           sourceUserId,
-          sourceType: req.isAdmin && (requestedOwnerUserId || requestedSourceUserId)
+          sourceType: isAdmin && (requestedOwnerUserId || requestedSourceUserId)
             ? "ADMIN_SELECTED" as const
             : "USER_SELECTED" as const,
         },
@@ -1079,7 +1184,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.get("/admin/improvements", asyncHandler(async (req, res) => {
-    requireAdmin(req, "只有管理员可以查看全部改进项");
+    await requireAdmin(req, options, "只有管理员可以查看全部改进项");
     res.json(await requireService(service).listAdminImprovements({
       ownerUserId: stringValue(req.query.ownerUserId),
       botId: stringValue(req.query.botId),
@@ -1092,14 +1197,14 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.get("/admin/improvements/:improvementId", asyncHandler(async (req, res) => {
-    requireAdmin(req, "只有管理员可以查看全部改进项详情");
+    await requireAdmin(req, options, "只有管理员可以查看全部改进项详情");
     res.json(await requireService(service).getAdminImprovement(
       parseImprovementId(req.params.improvementId),
     ));
   }));
 
   router.get("/admin/governance/rule-evolution", asyncHandler(async (req, res) => {
-    requireAdmin(req, "只有管理员可以查看规则进化建议");
+    await requireAdmin(req, options, "只有管理员可以查看规则进化建议");
     if (!options.ruleEvolutionService) throw new InsightDataNotReadyError("规则进化服务不可用");
     const status = stringValue(req.query.status)?.toUpperCase();
     if (status && !["PENDING", "APPROVED", "REJECTED"].includes(status)) {
@@ -1109,7 +1214,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.post("/admin/governance/rule-evolution/:proposalId/review", asyncHandler(async (req, res) => {
-    const actorUserId = requireAdmin(req, "只有管理员可以审核规则进化建议");
+    const actorUserId = await requireAdmin(req, options, "只有管理员可以审核规则进化建议");
     if (!options.ruleEvolutionService) throw new InsightDataNotReadyError("规则进化服务不可用");
     const result = await options.ruleEvolutionService.review(
       actorUserId,
@@ -1120,7 +1225,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.post("/admin/improvements/:improvementId/review", asyncHandler(async (req, res) => {
-    const actorUserId = requireAdmin(req, "只有管理员可以审核治理 Action");
+    const actorUserId = await requireAdmin(req, options, "只有管理员可以审核治理 Action");
     const body = bodyRecord(req);
     const insightService = requireService(service);
     const decision = String(body.decision ?? "").trim().toUpperCase();
@@ -1240,7 +1345,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.post("/admin/improvements/:improvementId/force-resolved", asyncHandler(async (req, res) => {
-    const actorUserId = requireAdmin(req, "只有管理员可以强制推进改进项验收");
+    const actorUserId = await requireAdmin(req, options, "只有管理员可以强制推进改进项验收");
     const body = bodyRecord(req);
     res.json({ improvement: await requireService(service).recordForcedVerificationResult({
       ...body,
@@ -1251,7 +1356,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.post("/admin/improvements/:improvementId/handled", asyncHandler(async (req, res) => {
-    const actorUserId = requireAdmin(req, "只有管理员可以推进改进项验收");
+    const actorUserId = await requireAdmin(req, options, "只有管理员可以推进改进项验收");
     res.json(await requireService(service).markAdminImprovementHandled(
       actorUserId,
       parseImprovementId(req.params.improvementId),
@@ -1260,7 +1365,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.post("/admin/improvements/:improvementId/reject", asyncHandler(async (req, res) => {
-    const actorUserId = requireAdmin(req, "只有管理员可以驳回改进项");
+    const actorUserId = await requireAdmin(req, options, "只有管理员可以驳回改进项");
     res.json(await requireService(service).rejectAdminImprovement(
       actorUserId,
       parseImprovementId(req.params.improvementId),
@@ -1269,7 +1374,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.post("/admin/improvements/:improvementId/reopen", asyncHandler(async (req, res) => {
-    const actorUserId = requireAdmin(req, "只有管理员可以恢复改进项");
+    const actorUserId = await requireAdmin(req, options, "只有管理员可以恢复改进项");
     res.json(await requireService(service).reopenAdminImprovement(
       actorUserId,
       parseImprovementId(req.params.improvementId),
@@ -1332,7 +1437,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.get("/improvements", asyncHandler(async (req, res) => {
-    const result = await requireService(service).listImprovements(resolveOwnerUserId(req), {
+    const result = await requireService(service).listImprovements(await resolveOwnerUserId(req, options), {
       botId: stringValue(req.query.botId),
       status: stringValue(req.query.status),
       cursor: stringValue(req.query.cursor),
@@ -1343,21 +1448,21 @@ export function createInsightRouter(service: InsightService | null, options: Ins
 
   router.get("/improvements/:improvementId", asyncHandler(async (req, res) => {
     res.json(await requireService(service).getImprovement(
-      resolveUserId(req),
+      (await resolveVerifiedActor(req, options)).userId,
       parseImprovementId(req.params.improvementId),
     ));
   }));
 
   router.get("/improvements/:improvementId/handoff", asyncHandler(async (req, res) => {
     res.json(await requireService(service).getImprovementHandoff(
-      resolveUserId(req),
+      (await resolveVerifiedActor(req, options)).userId,
       parseImprovementId(req.params.improvementId),
     ));
   }));
 
   router.post("/improvements/:improvementId/handled", asyncHandler(async (req, res) => {
     res.json(await requireService(service).markImprovementHandled(
-      resolveUserId(req),
+      (await resolveVerifiedActor(req, options)).userId,
       parseImprovementId(req.params.improvementId),
       bodyRecord(req),
     ));
@@ -1365,7 +1470,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
 
   router.post("/improvements/:improvementId/reject", asyncHandler(async (req, res) => {
     res.json(await requireService(service).rejectImprovement(
-      resolveUserId(req),
+      (await resolveVerifiedActor(req, options)).userId,
       parseImprovementId(req.params.improvementId),
       bodyRecord(req),
     ));
@@ -1373,7 +1478,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
 
   router.post("/improvements/:improvementId/self-repair-handoff", asyncHandler(async (req, res) => {
     res.json(await requireService(service).recordSelfRepairHandoff(
-      resolveUserId(req),
+      (await resolveVerifiedActor(req, options)).userId,
       parseImprovementId(req.params.improvementId),
       bodyRecord(req),
     ));
@@ -1381,7 +1486,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
 
   router.patch("/improvements/:improvementId", asyncHandler(async (req, res) => {
     res.json(await requireService(service).updateImprovement(
-      resolveUserId(req),
+      (await resolveVerifiedActor(req, options)).userId,
       parseImprovementId(req.params.improvementId),
       bodyRecord(req),
     ));
