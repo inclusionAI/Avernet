@@ -26,6 +26,9 @@ from secbaas.community.core.service.paas import (
     DeviceCreationError,
     LocalPaasService,
 )
+from secbaas.community.core.service.paas._command_error import (
+    _extract_command_error,
+)
 from secbaas.community.core.service.paas._local_paas_service import _normalize_message
 from secbaas.community.core.service.paas.desktop.instance_router._exceptions import (
     ForwardHTTPError,
@@ -1934,6 +1937,223 @@ class TestGetMachineInfoErrors:
         assert "machine-001" in exc_info.value.message
         assert exc_info.value.context is not None
         assert exc_info.value.context["action"] == "get_machine_info"
+
+
+class TestMngDynamicDictErrorEnvelope:
+    """Classify mng daemon dict-shaped dynamic error envelopes.
+
+    Incident evidence (prod, 2026-12-24): the mng daemon answers with
+    ``{"status": "error", "data": None, "error": {"message": "Failed to get
+    device token: ... daemon not running ..."}}``. The ``error`` field is a
+    dict, not a taxonomy code string; putting it straight into
+    ``DeviceCreationError.error_code`` missed ``DEVICE_CREATION_ERROR_TO_HTTP_STATUS``
+    (unmapped -> 500) and dropped the daemon's actionable message.
+    """
+
+    DAEMON_ERROR_MESSAGE = (
+        "Failed to get device token: daemon not running: "
+        "cannot read lic.port file (os error 2)"
+    )
+
+    def _dict_error_envelope(self) -> dict:
+        return {
+            "status": "error",
+            "data": None,
+            "error": {"message": self.DAEMON_ERROR_MESSAGE},
+        }
+
+    @pytest.mark.asyncio
+    async def test_get_machine_info_dict_error_envelope_classified(
+        self, local_paas_service, mock_repository, mock_connection_manager
+    ):
+        """get_machine_info: dict-shaped mng dynamic error -> DEVICE_UNAVAILABLE + preserved message."""
+        mock_record = MagicMock()
+        mock_record.connected_server_instance = "test-instance"
+        mock_repository.get_by_machine_id.return_value = mock_record
+
+        mock_connection_manager.send_command.return_value = self._dict_error_envelope()
+
+        with pytest.raises(DeviceCreationError) as exc_info:
+            await local_paas_service.get_machine_info("machine-001")
+
+        assert exc_info.value.error_code == "DEVICE_UNAVAILABLE"
+        assert self.DAEMON_ERROR_MESSAGE in exc_info.value.message
+
+    @pytest.mark.asyncio
+    async def test_get_machine_res_dirs_dict_error_envelope_classified(
+        self, local_paas_service, mock_repository, mock_connection_manager
+    ):
+        """get_machine_res_dirs: same mng envelope channel -> same classification."""
+        mock_record = MagicMock()
+        mock_record.connected_server_instance = "test-instance"
+        mock_repository.get_by_machine_id.return_value = mock_record
+
+        mock_connection_manager.send_command.return_value = self._dict_error_envelope()
+
+        with pytest.raises(DeviceCreationError) as exc_info:
+            await local_paas_service.get_machine_res_dirs(
+                machine_id="machine-001", dir="~/Desktop"
+            )
+
+        assert exc_info.value.error_code == "DEVICE_UNAVAILABLE"
+        assert self.DAEMON_ERROR_MESSAGE in exc_info.value.message
+
+    @pytest.mark.asyncio
+    async def test_get_machine_info_dict_error_without_message_falls_back(
+        self, local_paas_service, mock_repository, mock_connection_manager
+    ):
+        """Dict error without a 'message' key falls back to the envelope message field."""
+        mock_record = MagicMock()
+        mock_record.connected_server_instance = "test-instance"
+        mock_repository.get_by_machine_id.return_value = mock_record
+
+        mock_connection_manager.send_command.return_value = {
+            "status": "error",
+            "error": {"detail": "something failed"},
+            "message": "envelope level message",
+        }
+
+        with pytest.raises(DeviceCreationError) as exc_info:
+            await local_paas_service.get_machine_info("machine-001")
+
+        assert exc_info.value.error_code == "DEVICE_UNAVAILABLE"
+        assert "envelope level message" in exc_info.value.message
+
+    @pytest.mark.asyncio
+    async def test_get_machine_info_string_error_code_passes_through_unchanged(
+        self, local_paas_service, mock_repository, mock_connection_manager
+    ):
+        """Negative counterexample: a string taxonomy code is preserved verbatim."""
+        mock_record = MagicMock()
+        mock_record.connected_server_instance = "test-instance"
+        mock_repository.get_by_machine_id.return_value = mock_record
+
+        mock_connection_manager.send_command.return_value = {
+            "status": "error",
+            "error": "QUERY_FAILED",
+            "message": "Query failed",
+        }
+
+        with pytest.raises(DeviceCreationError) as exc_info:
+            await local_paas_service.get_machine_info("machine-001")
+
+        assert exc_info.value.error_code == "QUERY_FAILED"
+        assert "Query failed" in exc_info.value.message
+
+    @pytest.mark.asyncio
+    async def test_relay_dict_error_envelope_classified(
+        self, local_paas_service, mock_repository, mock_connection_manager
+    ):
+        """open_ws_relay routing path: dict-shaped mng dynamic error -> DEVICE_UNAVAILABLE."""
+        mock_record = MagicMock()
+        mock_record.connected_server_instance = "test-instance"
+        mock_record.status = "ONLINE"
+        mock_repository.get_by_machine_id.return_value = mock_record
+
+        mock_connection_manager.send_command.return_value = self._dict_error_envelope()
+
+        with pytest.raises(DeviceCreationError) as exc_info:
+            await local_paas_service._resolve_ws_conn_info_relay(
+                paas_device_id="abc123--machine-001--user-001",
+                port=8080,
+                path="/api/openclaw/ws",
+            )
+
+        assert exc_info.value.error_code == "DEVICE_UNAVAILABLE"
+        assert self.DAEMON_ERROR_MESSAGE in exc_info.value.message
+
+    @pytest.mark.asyncio
+    async def test_uds_forward_dict_error_envelope_classified(
+        self,
+        local_credentials,
+        mock_repository,
+        mock_connection_manager,
+        mock_instance_router,
+    ):
+        """Cross-worker UDS forward: dict-shaped mng dynamic error -> DEVICE_UNAVAILABLE.
+
+        The dispatched envelope is returned verbatim (enriched with routing
+        diagnostics), so the dict error reaches ``_route_command``'s
+        classification branch; it must not leak into ``error_code``.
+        """
+        mock_record = MagicMock()
+        mock_record.connected_server_instance = "test-instance"
+        mock_record.status = "ONLINE"
+        mock_repository.get_by_machine_id.return_value = mock_record
+
+        mock_connection_manager.is_connected.return_value = False
+
+        mock_worker_router = MagicMock()
+        mock_route_info = {"worker_pid": 99999, "socket_path": "/tmp/worker.sock"}
+        mock_worker_router.get_route_for_machine.return_value = mock_route_info
+        mock_worker_router.forward_to_worker = AsyncMock()
+        mock_worker_router.forward_to_worker.return_value = self._dict_error_envelope()
+
+        service = LocalPaasService(
+            credentials=local_credentials,
+            repository=mock_repository,
+            connection_manager=mock_connection_manager,
+            instance_router=mock_instance_router,
+            server_ip="test-instance",
+            desktop_sandbox_plugin=MagicMock(),
+            secret_plugin=MagicMock(),
+            callback_handler=_build_callback_handler(),
+            env="test",
+            worker_router=mock_worker_router,
+        )
+
+        with pytest.raises(DeviceCreationError) as exc_info:
+            await service._route_command(
+                machine_id="machine-001",
+                command={"action": "get_machine_info", "params": {}},
+                target_instance="test-instance",
+            )
+
+        assert exc_info.value.error_code == "DEVICE_UNAVAILABLE"
+        assert self.DAEMON_ERROR_MESSAGE in exc_info.value.message
+        # Routing diagnostics still reach the context the caller expects.
+        assert exc_info.value.context["target_worker_pid"] == 99999
+
+    def test_extract_command_error_string_code_passthrough(self):
+        """Helper: string taxonomy code passes through with normalized message."""
+        code, message = _extract_command_error(
+            {"status": "error", "error": "WORKER_OFFLINE", "message": "down"},
+            default_code="MACHINE_NOT_CONNECTED",
+            default_message="fallback",
+        )
+        assert code == "WORKER_OFFLINE"
+        assert message == "down"
+
+    def test_extract_command_error_missing_error_uses_default_code(self):
+        """Helper: missing/empty error keeps the caller-supplied default code."""
+        code, message = _extract_command_error(
+            {"status": "error", "message": "no code"},
+            default_code="QUERY_FAILED",
+            default_message="fallback",
+        )
+        assert code == "QUERY_FAILED"
+        assert message == "no code"
+
+
+class TestDeviceCreationErrorHttpStatusMapping:
+    """Pin the error-code -> HTTP-status mapping used by the exception handler."""
+
+    def test_device_unavailable_maps_to_502(self):
+        """Dict-shaped mng dynamic errors classify into the machine-side 502 family."""
+        from secbaas.community.api.device_manage import (
+            DEVICE_CREATION_ERROR_TO_HTTP_STATUS,
+        )
+
+        assert DEVICE_CREATION_ERROR_TO_HTTP_STATUS["DEVICE_UNAVAILABLE"] == 502
+
+    def test_query_failed_stays_500(self):
+        """Existing string-code mapping is unchanged (no mapping drift)."""
+        from secbaas.community.api.device_manage import (
+            DEVICE_CREATION_ERROR_TO_HTTP_STATUS,
+        )
+
+        assert DEVICE_CREATION_ERROR_TO_HTTP_STATUS["QUERY_FAILED"] == 500
+        assert DEVICE_CREATION_ERROR_TO_HTTP_STATUS["WORKER_OFFLINE"] == 502
 
 
 class TestGetDefaultLocalTemplateId:
