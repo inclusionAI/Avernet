@@ -335,3 +335,62 @@ def test_capability_refusal_501_logs_at_warning_not_error(caplog, exc, status, e
     assert record.exc_info is not None
     assert f"[Public {status}]" in record.getMessage()
 
+
+# A provider-confirmed device-unavailability state surfaces as a 5xx on the
+# public surface (mapped upstream-dependency 502 in ENVELOPE_ERRORS), but it is
+# a deterministic, expected, self-healing lifecycle of the downstream device,
+# not a server malfunction. Grading it error fed the CDO alarm/ticket pipeline
+# one ``[Public 502] DeviceOfflineError`` line per request (the
+# agentclaw_-_1042 / agentclaw_-_598 clusters), the same way a 501 capability
+# refusal does — so it joins the 4xx/device-unavailable warning branch here, not
+# at each route. Mirrors the 2026-11-26 engine-config classification and the
+# legacy file_router / channel 503 precedent. The traceback still ships.
+from agentclaw.community.core.devices.services.device_context import (  # noqa: E402
+    DeviceConnectionUnavailableError,
+    DeviceOfflineError,
+)
+
+
+def test_is_public_server_error_excludes_device_unavailable_states():
+    assert is_public_server_error(DeviceOfflineError("offline"), 502) is False
+    assert is_public_server_error(DeviceOfflineError("offline"), 503) is False
+    assert is_public_server_error(
+        DeviceConnectionUnavailableError("transient"), 502
+    ) is False
+    assert is_public_server_error(
+        DeviceConnectionUnavailableError("transient"), 503
+    ) is False
+    # 4xx stays 4xx-modelled (warning), independent of the carve-out.
+    assert is_public_server_error(DeviceOfflineError("offline"), 404) is False
+    # An unmapped 5xx (no carve-out) keeps the error grading, so this is not a
+    # blanket "device-ish exceptions never alarm" carve-out.
+    assert is_public_server_error(ValueError("boom"), 502) is True
+
+
+@pytest.mark.parametrize(
+    ("exc", "status"),
+    [
+        (DeviceOfflineError("device offline"), 502),
+        (DeviceOfflineError("device offline"), 503),
+        (DeviceConnectionUnavailableError("transient provider failure"), 502),
+        (DeviceConnectionUnavailableError("transient provider failure"), 503),
+    ],
+)
+def test_device_unavailable_logs_at_warning_not_error(caplog, exc, status):
+    # The resources read surface (``/openapi/v1/bots/{bot_id}/resources`` and
+    # ``/resources/preview``) maps these states to a 5xx envelope; the carve-out
+    # keeps the wire contract (status + fixed message) while dropping the level
+    # so the self-healing state no longer feeds the ONLINE_ERROR pipeline.
+    request = _request(
+        method="GET", path="/openapi/v1/bots/20260407_jmg31orw/resources/preview"
+    )
+    with caplog.at_level(logging.DEBUG):
+        log_public_error(request, exc, status=status, params={"bot_id": "20260407_jmg31orw"})
+
+    record = caplog.records[-1]
+    assert record.levelno == logging.WARNING
+    assert record.exc_info is not None
+    assert f"[Public {status}]" in record.getMessage()
+    assert type(exc).__name__ in record.getMessage()
+
+
