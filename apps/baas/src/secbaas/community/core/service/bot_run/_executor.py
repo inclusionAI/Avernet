@@ -49,7 +49,7 @@ from ._bot_run_utils import (
     resolve_bot_id,
 )
 from ._bot_service_selector import BotServiceSelector
-from ._chat_errors import exception_ws_error_code
+from ._chat_errors import exception_ws_error_code, is_rate_limit_error
 from ._eval_env_headers import (
     eval_session_lock_name,
     queued_eval_binding_replaced,
@@ -438,6 +438,17 @@ class BotRunRequestExecutor:
             if exception_ws_error_code(e) == "BOT_RUN_ABORTED":
                 logger.info(
                     "[BotRunExecutor] run aborted by caller run_id=%s: %s",
+                    run.run_id,
+                    e,
+                )
+            elif is_rate_limit_error(e):
+                # 模型/会话限流是预期且可重试的限流终态：record_run_failure 仍会落
+                # RATE_LIMIT 终态，这里仅把日志从 ERROR 降为 WARNING 并改用独立的
+                # run rate-limited 口径，避免把可重试限流记成 [BotRunExecutor]
+                # failed 运行失败、进而被线上错误监控误报为大量 BotRunExecutor
+                # 运行失败噪音（与上方 BOT_RUN_ABORTED 的降级同源）。
+                logger.warning(
+                    "[BotRunExecutor] run rate-limited run_id=%s: %s",
                     run.run_id,
                     e,
                 )

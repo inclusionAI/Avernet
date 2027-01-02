@@ -12,6 +12,7 @@ from secbaas.community.api.bot_runtime import (
     BotBindingInfo,
     BotChatContext,
     BotChatExecutionError,
+    BotRateLimitError,
     BotServiceError,
 )
 from secbaas.community.core.service.bot_run._chat_failure import (
@@ -34,6 +35,14 @@ def _caller_abort_error() -> BotServiceError:
         "Failed to send message: aborted",
         chat_error_code=BOT_RUN_ABORTED_ERROR_CODE,
         aborted=True,
+    )
+
+
+def _rate_limit_error() -> BotServiceError:
+    """LLM/会话限流终态：预期可重试，落 RATE_LIMIT 终态、不得记为运行失败。"""
+    return BotRateLimitError(
+        "本次模型调用失败，请更换模型或稍后重试。",
+        error_code="LLM_CALL_RATE_LIMIT_EXCEEDED",
     )
 
 
@@ -205,6 +214,45 @@ class TestTaskMessageDispatcherSend:
         mock_run_repo.update_error.assert_not_called()
 
     @pytest.mark.asyncio
+    async def test_dispatch_send_rate_limit_logged_warning_not_error(
+        self, mock_bot_service, mock_run_repo, arca_binding, context, caplog
+    ):
+        """LLM/会话限流是预期可重试终态：保留 RATE_LIMIT 终态，不记 ERROR 失败。"""
+        mock_bot_service.send_message.side_effect = _rate_limit_error()
+        dispatcher = TaskMessageDispatcher(run_repository=mock_run_repo, task_pool=None)
+        with caplog.at_level(logging.INFO):
+            await dispatcher.dispatch_send(
+                bot_service=mock_bot_service,
+                run_id="run-rl",
+                session_id="sess-001",
+                message="hello",
+                binding_info=arca_binding,
+                context=context,
+                timeout=30.0,
+            )
+            await asyncio.sleep(0)
+
+        error_lines = [
+            record.getMessage()
+            for record in caplog.records
+            if record.levelno >= logging.ERROR
+        ]
+        assert not [m for m in error_lines if "Send message failed" in m], caplog.text
+        warns = [
+            record.getMessage()
+            for record in caplog.records
+            if record.levelno == logging.WARNING
+        ]
+        assert any("Run rate-limited" in m and "run-rl" in m for m in warns), caplog.text
+        mock_run_repo.update_rate_limit.assert_called_once_with(
+            run_id="run-rl",
+            error="本次模型调用失败，请更换模型或稍后重试。",
+            error_code="LLM_CALL_RATE_LIMIT_EXCEEDED",
+        )
+        mock_run_repo.update_error.assert_not_called()
+        mock_run_repo.update_aborted.assert_not_called()
+
+    @pytest.mark.asyncio
     async def test_dispatch_send_wait_result_false(
         self, mock_bot_service, mock_run_repo, arca_binding, context
     ):
@@ -352,6 +400,44 @@ class TestTaskMessageDispatcherInject:
         mock_run_repo.update_aborted.assert_called_once_with(
             "run-abort-inj", "Failed to send message: aborted"
         )
+
+    @pytest.mark.asyncio
+    async def test_dispatch_inject_rate_limit_logged_warning_not_error(
+        self, mock_bot_service, mock_run_repo, arca_binding, context, caplog
+    ):
+        """inject 限流同型站点：保留 RATE_LIMIT 终态，不记 ERROR 失败。"""
+        mock_bot_service.inject_message.side_effect = _rate_limit_error()
+        dispatcher = TaskMessageDispatcher(run_repository=mock_run_repo, task_pool=None)
+        with caplog.at_level(logging.INFO):
+            await dispatcher.dispatch_inject(
+                bot_service=mock_bot_service,
+                run_id="run-rl-inj",
+                session_id="sess-001",
+                message="system instruction",
+                binding_info=arca_binding,
+                context=context,
+            )
+            await asyncio.sleep(0)
+
+        error_lines = [
+            record.getMessage()
+            for record in caplog.records
+            if record.levelno >= logging.ERROR
+        ]
+        assert not [m for m in error_lines if "Inject message failed" in m], caplog.text
+        warns = [
+            record.getMessage()
+            for record in caplog.records
+            if record.levelno == logging.WARNING
+        ]
+        assert any("Run rate-limited" in m and "run-rl-inj" in m for m in warns), caplog.text
+        mock_run_repo.update_rate_limit.assert_called_once_with(
+            run_id="run-rl-inj",
+            error="本次模型调用失败，请更换模型或稍后重试。",
+            error_code="LLM_CALL_RATE_LIMIT_EXCEEDED",
+        )
+        mock_run_repo.update_error.assert_not_called()
+        mock_run_repo.update_aborted.assert_not_called()
 
 
 class TestTaskMessageDispatcherSendStream:
