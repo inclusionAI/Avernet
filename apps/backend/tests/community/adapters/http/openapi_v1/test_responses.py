@@ -25,6 +25,7 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
     page,
 )
 from agentclaw.community.core.devices.services.device_context import (
+    BotRuntimeUnavailableError,
     ConnInfoBuildError,
     DeviceConnectionUnavailableError,
     DeviceOfflineError,
@@ -131,6 +132,55 @@ async def test_envelope_errors_maps_todo_cancel_forbidden_to_403():
     assert body["code"] == 403000
     assert body["message"] == "Forbidden"
     assert body["data"] is None
+
+
+@pytest.mark.asyncio
+async def test_bot_runtime_unavailable_error_returns_409_not_502():
+    """BaaS bot record gone (released/expired/unpublished) is an expected
+    lifecycle state of the addressed bot, not an upstream outage: it answers
+    409 the poll can act on, like DeviceNotBoundError, and does not surface as
+    a production 5xx. The leaf must beat its DeviceOfflineError base (502)
+    in the insertion-ordered isinstance lookup.
+    """
+    import json
+
+    @envelope_errors
+    async def handler(request: Request):
+        raise BotRuntimeUnavailableError(
+            "Bot not found on BaaS for binding=1390508 "
+            "(bot released, expired or unpublished)"
+        )
+
+    resp = await handler(request=_request())
+    assert isinstance(resp, JSONResponse)
+    assert resp.status_code == 409
+    body = json.loads(bytes(resp.body))
+    assert body["message"] == "Bot runtime is not available"
+    assert body["data"] is None
+
+
+@pytest.mark.asyncio
+async def test_bot_runtime_unavailable_is_still_a_device_offline_error():
+    """Negative twin of the 409 mapping: internal ``except DeviceOfflineError``
+    handlers must keep catching the new leaf, and the *base* class alone still
+    answers 502 — transient device-outage semantics are unchanged.
+    """
+    import json
+
+    assert issubclass(BotRuntimeUnavailableError, DeviceOfflineError)
+    try:
+        raise BotRuntimeUnavailableError("gone")
+    except DeviceOfflineError:
+        pass  # internal degrade paths keep working
+
+    @envelope_errors
+    async def handler(request: Request):
+        raise DeviceOfflineError("No active device for binding=1390508")
+
+    resp = await handler(request=_request())
+    assert resp.status_code == 502
+    body = json.loads(bytes(resp.body))
+    assert body["message"] == "Bot device is offline"
 
 
 @pytest.mark.asyncio

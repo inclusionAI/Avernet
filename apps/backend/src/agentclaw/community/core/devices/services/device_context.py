@@ -70,6 +70,18 @@ class DeviceOfflineError(ConnInfoBuildError):
     """The provider confirms that the current device is offline."""
 
 
+class BotRuntimeUnavailableError(DeviceOfflineError):
+    """The provider has no bot record at all (released, expired or unpublished).
+
+    Unlike a transient offline device this is an expected lifecycle state of the
+    resource the caller is addressing, so the public surface answers 409 (see
+    ``ENVELOPE_ERRORS`` in ``adapters/http/openapi_v1/responses.py``) instead
+    of counting it as an upstream 502 outage. Remains a ``DeviceOfflineError``
+    subclass so every internal ``except DeviceOfflineError`` handler keeps
+    treating the binding as not currently dialable.
+    """
+
+
 # Structured device-offline markers carried in BaaS error envelopes
 # (``detail.error`` / ``detail.error_code``). Their presence proves the target
 # device cannot answer, so retrying within a transient startup window only

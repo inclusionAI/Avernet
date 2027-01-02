@@ -7,6 +7,7 @@ from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.devices import DeviceBindingRepository
 from agentclaw.community.core.devices.repository.record import DeviceBindingRecord
 from agentclaw.community.core.devices.services.device_context import (
+    BotRuntimeUnavailableError,
     ConnInfoBuildError,
     DeviceConnectionUnavailableError,
     DeviceOfflineError,
@@ -75,7 +76,10 @@ class BaasConnInfoBuilder:
             # BaaS 侧 bot 记录已不存在(发布被回收/过期/未发布),属预期业务态:
             # 对齐 NO_ACTIVE_DEVICES 的降级语义,让 cron 列表等调用方按
             # "device offline" 而非通用 ConnInfoBuildError 处置。
-            raise DeviceOfflineError(
+            # 用 ``BotRuntimeUnavailableError`` 子类而非基类,公开面按
+            # 生命周期状态映射 409(同 ``DeviceNotBoundError``),不再计入
+            # 上游 502 故障;内部 ``except DeviceOfflineError`` 分支不受影响。
+            raise BotRuntimeUnavailableError(
                 f"Bot not found on BaaS for binding={binding.id} "
                 f"(bot released, expired or unpublished)"
             ) from error
