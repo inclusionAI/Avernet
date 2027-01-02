@@ -5566,3 +5566,117 @@ async def test_retry_audit_actor_is_separate_from_execution_owner():
         "audit_operator_id"
     ] == "admin-actor"
     assert queue.enqueue.call_args.args[1]["operator"] == "execution-owner"
+
+
+# --- progress-view ledger fallback + poll self-heal ------------------------
+
+
+def _ledger_row(row_id, *, stage, kind, baas_publish_id, state="completed"):
+    return PublishOperationRecord(
+        id=row_id,
+        publish_id=18164,
+        operation_kind=kind,
+        stage=stage,
+        attempt=1,
+        state=state,
+        request_id=f"pub_18164_{kind}_{stage}_a1_x{row_id}x",
+        bot_uuid="BOT-x",
+        baas_publish_id=baas_publish_id,
+        operator="u1",
+    )
+
+
+def test_latest_attempt_workflow_fences_status_kinds_and_null_ids():
+    # Only FAILED/RELEASED records may consult the ledger; among their rows only
+    # deploy attempts (first_release/upgrade/rollback_deploy) count and rows
+    # without a recorded workflow id are skipped. The newest deploy row (by
+    # ledger id — creation order == issue order) wins. The restart and scale
+    # rows carry HIGHER ledger ids than every deploy row, so the fences are
+    # load-bearing: dropping any one of them changes the answer.
+    operation_repo = Mock()
+    operation_repo.list_by_publish_id.return_value = [
+        _ledger_row(None, stage=PublishStage.ONLINE.value, kind=str(PublishOperationKind.UPGRADE), baas_publish_id=999_999),
+        _ledger_row(50_001, stage=PublishStage.ONLINE.value, kind=str(PublishOperationKind.RESTART), baas_publish_id=999_998),
+        _ledger_row(50_002, stage=PublishStage.ONLINE.value, kind=str(PublishOperationKind.SCALE), baas_publish_id=999_997),
+        _ledger_row(34_738, stage=PublishStage.VERIFY.value, kind=str(PublishOperationKind.UPGRADE), baas_publish_id=123_540),
+        _ledger_row(34_761, stage=PublishStage.ONLINE.value, kind=str(PublishOperationKind.UPGRADE), baas_publish_id=125_800),
+        _ledger_row(36_556, stage=PublishStage.ONLINE.value, kind=str(PublishOperationKind.UPGRADE), baas_publish_id=128_271),
+        _ledger_row(40_000, stage=PublishStage.ONLINE.value, kind=str(PublishOperationKind.ROLLBACK_DEPLOY), baas_publish_id=None),
+    ]
+    svc = _pf(Mock(), Mock(), Mock(), Mock(), _arca_router(Mock()), publish_operation_repo=operation_repo)
+
+    assert (
+        svc.latest_attempt_workflow(
+            18164, PublishStage.ONLINE, PublishStatus.FAILED.value
+        )
+        == 128_271
+    )
+    assert (
+        svc.latest_attempt_workflow(
+            18164, PublishStage.VERIFY, PublishStatus.FAILED.value
+        )
+        == 123_540
+    )
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        PublishStatus.VALIDATING.value,
+        PublishStatus.VALIDATE_PUB.value,
+        PublishStatus.ONLINE_PUB.value,
+        PublishStatus.BUILDING.value,
+        PublishStatus.BUILT.value,
+        PublishStatus.SUCCESS.value,
+    ],
+)
+def test_latest_attempt_workflow_refuses_non_lost_stage_statuses(status):
+    # Failed-issue/rollback windows beyond FAILED/RELEASED (the reset guard's
+    # republish states among them) must keep resolving from ext only.
+    operation_repo = Mock()
+    operation_repo.list_by_publish_id.return_value = [
+        _ledger_row(34_738, stage=PublishStage.VERIFY.value, kind=str(PublishOperationKind.UPGRADE), baas_publish_id=123_540),
+    ]
+    svc = _pf(Mock(), Mock(), Mock(), Mock(), _arca_router(Mock()), publish_operation_repo=operation_repo)
+
+    assert (
+        svc.latest_attempt_workflow(18164, PublishStage.VERIFY, status) is None
+    )
+    operation_repo.list_by_publish_id.assert_not_called()
+
+
+def test_latest_attempt_workflow_returns_none_when_ledger_has_no_usable_row():
+    operation_repo = Mock()
+    operation_repo.list_by_publish_id.return_value = []
+    svc = _pf(Mock(), Mock(), Mock(), Mock(), _arca_router(Mock()), publish_operation_repo=operation_repo)
+
+    assert (
+        svc.latest_attempt_workflow(
+            18164, PublishStage.ONLINE, PublishStatus.FAILED.value
+        )
+        is None
+    )
+
+
+def test_reenqueue_progress_poll_enqueues_the_durable_poll_task():
+    queue = Mock()
+    svc = _pf(Mock(), Mock(), Mock(), Mock(), _arca_router(Mock()), task_queue_service=queue)
+
+    svc.reenqueue_progress_poll(9)
+
+    assert queue.enqueue.call_args.args[0] == PROGRESS_POLL_TASK
+    assert queue.enqueue.call_args.args[1] == {"publish_id": 9}
+
+
+def test_reenqueue_progress_poll_swallows_queue_failure():
+    # The self-heal enqueue is best-effort: the poll repairs the record after
+    # the read, never part of the read's own result, so a queue outage during
+    # a progress read must degrade to heal-on-next-read instead of failing an
+    # otherwise complete snapshot with a 500.
+    queue = Mock()
+    queue.enqueue.side_effect = RuntimeError("queue backend unavailable")
+    svc = _pf(Mock(), Mock(), Mock(), Mock(), _arca_router(Mock()), task_queue_service=queue)
+
+    svc.reenqueue_progress_poll(9)  # must not raise
+
+    queue.enqueue.assert_called_once()

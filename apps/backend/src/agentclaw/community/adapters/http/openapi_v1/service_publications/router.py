@@ -198,12 +198,16 @@ async def get_publish_progress(
         ServicePublicationFacadeProtocol
     ),
 ) -> Envelope[dict[str, Any]]:
-    """Read-only batched publish progress for one service-Bot publication.
+    """Batched publish progress snapshot for one service-Bot publication.
 
     Returns the BaaS publish-workflow progress (overall progress, per-stage and
-    per-batch device breakdown, failed/skipped devices). Does not advance the
-    publication. Only publications with a BaaS publish workflow (the online
-    release, or the verify pre-publish) carry progress; others raise 409.
+    per-batch device breakdown, failed/skipped devices). The response snapshot
+    is not advanced inline; a publication still parked in a publish wait state
+    whose workflow is already terminal re-arms the durable progress poll, which
+    advances the record asynchronously. Only publications with a BaaS publish
+    workflow (the online release, the verify pre-publish, or the operation
+    ledger's newest deploy attempt for a stage-lost record) carry progress;
+    others raise 409.
     """
     progress = facade.get_publish_progress(
         bot_id,
