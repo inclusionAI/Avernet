@@ -1,0 +1,37 @@
+apps/frontend-nextgen/src/pages/RsiWorkbench/Catalog.tsx
+  s_c083788866ea93::t_284da46005221f 2,97
+apps/frontend-nextgen/src/pages/RsiWorkbench/Choice.tsx
+  s_c083788866ea93::t_ad6b62652097f4 1-61
+apps/frontend-nextgen/src/pages/RsiWorkbench/Datasets.tsx
+  s_c083788866ea93::t_778f35aa267911 5,36-38,44-46,49,73-78,83-85,89,91,98,100,109-110,118,252,276,278,280
+apps/frontend-nextgen/src/pages/RsiWorkbench/Detail.tsx
+  s_c083788866ea93::t_bcb060528422a8 2,6,18-19,21-23,25,43-44,49-50,55,62,113,121,140,190,201,216,231,253-255,269,276,346-347,355-357
+apps/frontend-nextgen/src/pages/RsiWorkbench/Editor.tsx
+  s_c083788866ea93::t_a3cde801277ce7 2,6,49-51,54-57,216,248-253,255-265,271,294-295,297-298,301,303-304,306,311,313,317-318,321,325,330,334,339,341,343,366
+apps/frontend-nextgen/src/pages/RsiWorkbench/api.ts
+  s_c083788866ea93::t_ea291b22ededd8 6,8,19-24,28
+apps/frontend-nextgen/src/pages/RsiWorkbench/index.tsx
+  s_c083788866ea93::t_9a5dcb502d5749 19,94-98,144,234,301-302,304-305,309-312,314-315,317-318,332,334,336
+apps/frontend-nextgen/src/pages/RsiWorkbench/workbench.css
+  s_c083788866ea93::t_19accce163e499 431,676-693
+apps/frontend-nextgen/src/services/rsi/workbench.ts
+  s_c083788866ea93::t_1e60c9ab75a9d6 118,123
+apps/frontend-nextgen/test/pages/RsiWorkbench.test.tsx
+  s_c083788866ea93::t_ada3cdbde87e89 25-35,154-156,221,316-317,328-329,339,344-346,351-359,362-363,374-451
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "9668097385b97e55150018d3aca7b8d5dff8822f",
+  "prompts": {},
+  "sessions": {
+    "s_c083788866ea93": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b367-84a4-70b1-ae39-35aa3744e276",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}
