@@ -1,6 +1,7 @@
+import { isRsiEnabled } from '@/services/rsi/enabled';
 import { getCapabilities } from '@/capabilities';
 import type { LucideIcon } from 'lucide-react';
-import { Bot, Compass, FlaskConical, MessagesSquare, ShieldCheck, Users, Zap } from 'lucide-react';
+import { Bot, Dna, Compass, FlaskConical, MessagesSquare, ShieldCheck, Users, Zap } from 'lucide-react';
 import { getRouteMeta, type RouteSection } from './routeMeta';
 
 /** 产品侧栏只展示协作与 Bot 两个固定分组。 */
@@ -122,6 +123,17 @@ export function getMergedNavigationItems(): NavigationItem[] {
   for (const id of ['task-escort', 'evolution-factory']) {
     const index = grouped.bot.findIndex((item) => item.id === id);
     if (index >= 0) grouped.bot.push(...grouped.bot.splice(index, 1));
+  }
+  if (isRsiEnabled()) {
+    grouped.bot.push({
+      id: 'rsi',
+      path: '/rsi',
+      label: 'RSI自主进化',
+      icon: Dna,
+      section: 'bot',
+      placement: 'last',
+      description: '发起进化，比较实验并审核候选',
+    });
   }
   return [grouped.collab, grouped.bot].flatMap((items) => [
     ...items.filter((item) => item.placement !== 'last'),

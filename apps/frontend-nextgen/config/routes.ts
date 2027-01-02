@@ -59,6 +59,7 @@ export const routes = [
       { path: '/lab/todos/:todoId', component: '@/pages/Lab/Todos/TodoDetailPage' },
       { path: '/lab/todos', component: '@/pages/Lab/Todos' },
       { path: '/lab/tasks', component: '@/pages/Lab/Tasks' },
+      { path: '/rsi', component: '@/pages/RsiWorkbench' },
       { path: '/evolution-factory', component: '@/pages/EvolutionFactory' },
       { path: '/evolution-factory/task-escort', component: '@/pages/TaskEscort' },
       { path: '/evolution-factory/new', component: '@/pages/EvolutionFactory/CreateTask' },

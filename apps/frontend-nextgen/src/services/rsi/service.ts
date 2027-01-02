@@ -4,12 +4,7 @@ import type { BackendApiEnvelope } from '@/services/backendApi/types';
 import { useIdentityStore } from '@/stores/identityStore';
 import type { RsiScope } from '@/types/rsi';
 
-/** Browser entry visibility only; Backend authorizes each operation. */
-export function isRsiEnabled(): boolean {
-  const runtime = typeof window === 'undefined' ? undefined
-    : (window as { AVERNET_RUNTIME_CONFIG?: { RSI_ENABLED?: unknown } }).AVERNET_RUNTIME_CONFIG;
-  return runtime?.RSI_ENABLED === true;
-}
+export { isRsiEnabled } from './enabled';
 
 export interface RsiBinding {
   id: string;
