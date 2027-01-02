@@ -30,6 +30,7 @@ from secbaas.community.tracer import get_tracer_plugin
 
 from ._chat_errors import ChatRequestError as ChatRequestError
 from ._chat_errors import RequestNotSentError
+from ._chat_errors import WebSocketCleanCloseError as WebSocketCleanCloseError
 from ._interaction_protocol import (
     EngineInteractionResolveExchange,
     build_interaction_resolve_request,
@@ -406,10 +407,7 @@ class BotWebSocketClient:
             # 通知所有等待中的请求，透传原始异常
             for req_id, future in self._pending_requests.items():
                 if not future.done():
-                    future.set_exception(
-                        close_exc
-                        or RuntimeError("WebSocket connection closed unexpectedly")
-                    )
+                    future.set_exception(close_exc or WebSocketCleanCloseError())
             self._pending_requests.clear()
             # 通知上层连接断开（事件驱动，替代轮询），
             # 携带根因异常摘要使上游错误信息可自解释（正常关闭时无 error）

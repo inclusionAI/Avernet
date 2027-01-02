@@ -26,12 +26,32 @@ from ._ws_failure import ack_error_code
 
 logger = get_logger("core-bot-run")
 
+# 消息字符串保留旧观察签名（线上日志检索与既有断言依赖该文本）
+_LEGACY_CLOSED_UNEXPECTEDLY_MESSAGE = "WebSocket connection closed unexpectedly"
+
+
+class WebSocketCleanCloseError(RuntimeError):
+    """连接在其上有请求挂起时被对端干净关闭。
+
+    recv_loop 以 ConnectionClosedOK 正常收尾且存在未决请求时，用本类型
+    置位挂起 future（原为裸 RuntimeError）。设备发布/重启会短暂撕除
+    代理桥，使建连 connect 握手请求恰好命中该窗口。子类化 RuntimeError
+    保持既有 catch 面兼容，默认消息保留线上可观察的旧签名不变。
+    注意命名语义：该类型覆盖「任何挂起请求」被干净关闭的情形，不限于
+    建连握手（连接池只在自身的建连尝试内按此签名重试）。
+    """
+
+    def __init__(self, message: str = _LEGACY_CLOSED_UNEXPECTEDLY_MESSAGE) -> None:
+        super().__init__(message)
+
+
 __all__ = [
     "ChatRequestError",
     "NotConnectedError",
     "RATE_LIMIT_ERROR_CODES",
     "RateLimitChatRequestError",
     "RequestNotSentError",
+    "WebSocketCleanCloseError",
     "build_chat_request_error",
     "chat_request_error_chunk",
     "chat_request_error_failure",

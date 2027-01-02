@@ -68,6 +68,9 @@ class ConfigKey(StrEnum):
     CHAT_CLIENT_POOL_SESSION_KEY_TIMEOUT = "chat_client_pool.session_key_timeout"
     CHAT_CLIENT_POOL_MAX_RETRIES = "chat_client_pool.max_retries"
     CHAT_CLIENT_POOL_RETRY_BASE_BACKOFF = "chat_client_pool.retry_base_backoff"
+    CHAT_CLIENT_POOL_HANDSHAKE_RETRY_BUDGET_SECONDS = (
+        "chat_client_pool.handshake_retry_budget_seconds"
+    )
     # BotRunner task concurrency
     BOT_RUNNER_SOFTMAX = "bot_runner.softmax"
     BOT_RUNNER_PER_KEY_MAX = "bot_runner.per_key_max"
@@ -375,6 +378,8 @@ class ChatClientPoolConfig(ConfigSchema):
     session_key_timeout: float = Field(default=30.0, gt=0)  # 秒
     max_retries: int = Field(default=1, ge=0)  # 0 = 不重试
     retry_base_backoff: float = Field(default=0.5, gt=0)  # 秒
+    # 建连握手被干净关闭的重试预算（秒），ge=0：0=关闭重试保留一次性行为
+    handshake_retry_budget_seconds: float = Field(default=180.0, ge=0)
 
 
 class BotRunnerConfig(ConfigSchema):

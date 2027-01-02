@@ -147,7 +147,8 @@ def test_transports_cannot_access_conversation_owner(module):
 
 
 @pytest.mark.parametrize(
-    "module", ["_async_chat_client_transport", "_async_chat_client_pool"]
+    "module",
+    ["_async_chat_client_transport", "_async_chat_client_pool", "_handshake_retry"],
 )
 def test_contract_and_pool_do_not_select_concrete_transports(module):
     tree = ast.parse((_BOT_RUN / f"{module}.py").read_text())
@@ -167,3 +168,10 @@ def test_contract_and_pool_do_not_select_concrete_transports(module):
                 assert not forbidden.intersection(alias.name.split("."))
         elif isinstance(node, ast.Name):
             assert node.id not in {"build_chat_transport", "AsyncChatTransportOwner"}
+
+
+def test_handshake_retry_module_binds_in_bot_run_package():
+    """The runtime retry helper must resolve to the module the boundary rules survey."""
+    from secbaas.community.core.service.bot_run import _handshake_retry
+
+    assert Path(_handshake_retry.__file__).resolve().parent == _BOT_RUN.resolve()

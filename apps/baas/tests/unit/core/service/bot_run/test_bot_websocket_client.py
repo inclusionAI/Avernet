@@ -1451,3 +1451,30 @@ class TestRecvLoopDisconnectPayload:
 
         callback.assert_called_once_with("disconnect", {})
         assert client._connected is False
+
+    @pytest.mark.asyncio
+    async def test_pending_request_gets_typed_error_on_normal_close(self, client):
+        """干净关闭时挂起 future 置位 typed 错误；消息字符串保留旧签名。
+
+        覆盖原裸 RuntimeError 改为 WebSocketCleanCloseError 的置位分支：
+        子类化保证 isinstance(err, RuntimeError) 兼容存量 catch 面，
+        线上日志检索依赖的消息文本不随类型收紧而改变。
+        """
+        from secbaas.community.core.service.bot_run._chat_errors import (
+            _LEGACY_CLOSED_UNEXPECTEDLY_MESSAGE,
+            WebSocketCleanCloseError,
+        )
+
+        loop = asyncio.get_running_loop()
+        future: asyncio.Future = loop.create_future()
+        client._pending_requests["req-1"] = future
+        client._ws = _FailingWS(websockets.ConnectionClosedOK(None, None))
+
+        await client._recv_loop()
+
+        assert future.done()
+        exc = future.exception()
+        assert isinstance(exc, WebSocketCleanCloseError)
+        assert isinstance(exc, RuntimeError)  # 子类化：存量 catch 面兼容
+        assert str(exc) == _LEGACY_CLOSED_UNEXPECTEDLY_MESSAGE
+        assert client._pending_requests == {}

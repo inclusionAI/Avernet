@@ -330,6 +330,9 @@ class CoreServiceContainer(containers.DeclarativeContainer):
         session_key_timeout=config.chat_client_pool.session_key_timeout,
         max_retries=config.chat_client_pool.max_retries,
         retry_base_backoff=config.chat_client_pool.retry_base_backoff,
+        handshake_retry_budget_seconds=(
+            config.chat_client_pool.handshake_retry_budget_seconds
+        ),
         system_config_service=system_config_service,
         interaction_service=bot_interaction_service,
     )

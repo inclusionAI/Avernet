@@ -30,6 +30,7 @@ from ._async_chat_client_transport import (
     ChatTransportFactory,
     normalize_chat_transport_mode,
 )
+from ._handshake_retry import connect_with_handshake_retry
 
 logger = get_logger("core-bot-run")
 
@@ -74,6 +75,7 @@ class AsyncChatClientPool:
         session_key_timeout: float = 30.0,
         max_retries: int = 1,
         retry_base_backoff: float = 0.5,
+        handshake_retry_budget_seconds: float = 180.0,
         system_config_service: SystemConfigManageService | None = None,
         interaction_service: BotInteractionService | None = None,
     ) -> None:
@@ -87,6 +89,8 @@ class AsyncChatClientPool:
             session_key_timeout: 已弃用的兼容参数（不再下发给 AsyncChatClient）
             max_retries: WS 断连后自动重连次数，0 表示不重试
             retry_base_backoff: 重连退避基数（秒）
+            handshake_retry_budget_seconds: 建连握手被对端干净关闭（设备
+                发布/重启瞬态窗口）的有界等待重试预算（秒），0=不重试
             system_config_service: 系统配置服务，用于创建连接时读取运行开关
             interaction_service: 交互持久化与应答服务；仅在交互开关启用时注入连接
         """
@@ -97,6 +101,7 @@ class AsyncChatClientPool:
         self._session_key_timeout = session_key_timeout
         self._max_retries = max_retries
         self._retry_base_backoff = retry_base_backoff
+        self._handshake_retry_budget_seconds = handshake_retry_budget_seconds
         self._system_config_service = system_config_service
         self._interaction_service = interaction_service
         # 敏感日志豁免片段缓存：(loaded_at, keys)；-inf 表示未加载
@@ -233,28 +238,13 @@ class AsyncChatClientPool:
                 self._max_conns_per_sandbox,
                 len(self._clients.get(sandbox_id, [])),
             )
-            ignore_case = self._read_ignore_case(self._system_config_service)
-            transport = self._transport_factory(
-                uri=uri,
+            new_client = await connect_with_handshake_retry(
+                self._connect_attempt(uri, current_mode, token_minter),
                 headers=headers,
-                mode=normalize_chat_transport_mode(current_mode),
-                ignore_case=ignore_case,
-                proxypass_token_minter=token_minter,
+                budget_seconds=self._handshake_retry_budget_seconds,
+                sandbox_id=sandbox_id,
+                token_minter=token_minter,
             )
-            new_client = AsyncChatClient(
-                transport=transport,
-                max_retries=self._max_retries,
-                retry_base_backoff=self._retry_base_backoff,
-                ignore_case=ignore_case,
-                interaction_service=self._interaction_service
-                if self._enable_process_interaction(self._system_config_service)
-                else None,
-                sensitive_bypass_keys_loader=partial(
-                    self._load_sensitive_bypass_keys,
-                    self._system_config_service,
-                ),
-            )
-            await new_client.connect()
 
             entry = _ConnEntry(client=new_client, a2a_mode=current_mode)
             if sandbox_id not in self._clients:
@@ -312,6 +302,42 @@ class AsyncChatClientPool:
                     )
                     asyncio.ensure_future(self._safe_close(client))
                     return
+
+    def _connect_attempt(
+        self,
+        uri: str,
+        current_mode: str,
+        token_minter: Callable[[], Awaitable[str]] | None,
+    ) -> Callable[[dict[str, str] | None], Awaitable[AsyncChatClient]]:
+        """单次建连尝试：构造 transport + client 并 connect（干净关闭
+        签名由 _handshake_retry 按预算重试，失败候选由传输层关闭）。"""
+
+        async def attempt(headers: dict[str, str] | None) -> AsyncChatClient:
+            ignore_case = self._read_ignore_case(self._system_config_service)
+            transport = self._transport_factory(
+                uri=uri,
+                headers=headers,
+                mode=normalize_chat_transport_mode(current_mode),
+                ignore_case=ignore_case,
+                proxypass_token_minter=token_minter,
+            )
+            new_client = AsyncChatClient(
+                transport=transport,
+                max_retries=self._max_retries,
+                retry_base_backoff=self._retry_base_backoff,
+                ignore_case=ignore_case,
+                interaction_service=self._interaction_service
+                if self._enable_process_interaction(self._system_config_service)
+                else None,
+                sensitive_bypass_keys_loader=partial(
+                    self._load_sensitive_bypass_keys,
+                    self._system_config_service,
+                ),
+            )
+            await new_client.connect()
+            return new_client
+
+        return attempt
 
     # ── 内部实现 ──────────────────────────────────────────────────────────
 

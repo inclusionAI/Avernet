@@ -77,6 +77,7 @@ user_config:
     session_key_timeout: 30.0        # 同 sessionKey 等待超时（秒）
     max_retries: 1                   # WS 断连重试次数（0=不重试）
     retry_base_backoff: 0.5          # 重试退避基数（秒）
+    handshake_retry_budget_seconds: 180.0  # 建连握手被干净关闭的重试预算（秒，0=不重试）
 
   # BotRunner 任务并发池配置
   bot_runner:
