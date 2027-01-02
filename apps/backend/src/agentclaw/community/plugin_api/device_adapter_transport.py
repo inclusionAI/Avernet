@@ -56,6 +56,20 @@ class DeviceAdapterHTTPStatusError(ValueError):
         )
 
 
+class DeviceAdapterNotReadyError(ValueError):
+    """The provider positively identified the device as not servable now.
+
+    Raised when the transport's connection resolution receives a trusted,
+    structured "no active devices / device offline" verdict from the provider
+    (e.g. BaaS answers 404/503 ``NO_ACTIVE_DEVICES`` while the bot's device is
+    still coming up). That is a self-healing business state, not an upstream
+    fault: the caller's answer is the retryable "device not ready" one, not a
+    5xx. Still a ``ValueError`` subclass so the transports' documented
+    broad-catch contract keeps holding for callers that have not adopted the
+    typed error.
+    """
+
+
 @dataclass(frozen=True)
 class DeviceAdapterStreamResponse:
     """A lazily consumed adapter response with deterministic cleanup."""
@@ -103,6 +117,11 @@ class DeviceAdapterTransport(Plugin, Protocol):
             DeviceAdapterEndpointNotFoundError: The runtime has no such endpoint.
             DeviceAdapterHTTPStatusError: The runtime returned another HTTP error
                 (other than 404 or 504).
+            DeviceAdapterNotReadyError: The provider positively identified the
+                device as not servable now (a trusted "no active devices"
+                verdict — a retryable business state, not an upstream fault;
+                still a ``ValueError``, so callers that have not adopted the
+                typed error keep the documented broad-catch behaviour).
             DeviceAdapterTimeoutError: When the request times out (via an explicit
                 ``timeout``, the transport's default timeout, or HTTP 504 Gateway
                 Timeout from the adapter).

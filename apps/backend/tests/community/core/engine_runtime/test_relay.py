@@ -596,6 +596,24 @@ async def test_other_statuses_become_upstream_errors(status):
 
 
 @pytest.mark.asyncio
+async def test_provider_not_ready_verdict_is_the_retryable_answer():
+    """A trusted provider "no active devices" verdict is not an upstream fault.
+
+    BaaS answers 404/503 NO_ACTIVE_DEVICES during a bot's boot/recycle
+    window — a self-healing business state. The transport's
+    ``DeviceAdapterNotReadyError`` must reach the not-ready answer (409,
+    retryable), never the generic upstream-fault 502 an ERROR-level
+    ``[Public 502]`` alarm fired on before (cf. ``_require_active_binding``,
+    the same contract on our side of the boundary).
+    """
+    transport = _Transport(raises=DeviceAdapterNotReadyError("no active device"))
+    with pytest.raises(EngineDeviceNotReadyError):
+        await _relay(transport=transport).call(
+            bot_id=BOT, owner_id=OWNER, stage="draft", method="GET", path="/api/sessions"
+        )
+
+
+@pytest.mark.asyncio
 async def test_timeout_propagates_unwrapped():
     """504 is already the right public answer; wrapping would lose it."""
     transport = _Transport(raises=DeviceAdapterTimeoutError("too slow"))
