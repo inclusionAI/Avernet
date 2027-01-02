@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -24,7 +25,7 @@ use bcs_service_api::application::v1::ApplicationError;
 use bcs_user_directory_api::{UserDirectoryPlugin, UserDirectoryProfile};
 use bcs_service_api::{
     ActorKind, BotControlPlaneCoreService, BotControlPlanePatch, BotInternalAttributes,
-    BotRegistryCoreService, EnsureOwnerEdgesResult, FriendCheckInStrategy,
+    BotRegistryCoreService, ChannelBindingCleanupPort, EnsureOwnerEdgesResult, FriendCheckInStrategy,
     InternalBotAttributesService, PatchBotInternalAttributes, ProviderBotBindingRepoPort,
     ProviderBotCoreService, ProviderCoreService, ProviderCredential, ProviderCredentialRepoPort,
     ProviderRecord, ProviderRepoPort, RelationCoreService, RelationEdge,
@@ -44,8 +45,50 @@ struct TestApp {
     relation: Arc<RecordingRelationCoreService>,
     control_plane: Arc<BotControlPlaneCore>,
     internal_bot_attributes: Arc<RecordingInternalBotAttributesService>,
+    channel_binding_cleanup: Arc<StatefulChannelBindingCleanupPort>,
     visibility_sync: Option<Arc<RecordingVisibilitySyncPort>>,
     _temp_dir: TempDir,
+}
+
+#[derive(Default)]
+struct StatefulChannelBindingCleanupPort {
+    bindings_by_bot: tokio::sync::Mutex<HashMap<String, Vec<String>>>,
+}
+
+impl StatefulChannelBindingCleanupPort {
+    async fn seed(&self, bot_id: &str, binding_ids: &[&str]) {
+        self.bindings_by_bot.lock().await.insert(
+            bot_id.to_string(),
+            binding_ids.iter().map(|id| (*id).to_string()).collect(),
+        );
+    }
+
+    async fn remaining(&self, bot_id: &str) -> Vec<String> {
+        self.bindings_by_bot
+            .lock()
+            .await
+            .get(bot_id)
+            .cloned()
+            .unwrap_or_default()
+    }
+}
+
+#[async_trait]
+impl ChannelBindingCleanupPort for StatefulChannelBindingCleanupPort {
+    async fn delete_bindings_for_group(&self, _group_id: &str) -> ServiceResult<u64> {
+        Ok(0)
+    }
+
+    async fn delete_bindings_for_bot(&self, bot_id: &str) -> ServiceResult<u64> {
+        let removed = self
+            .bindings_by_bot
+            .lock()
+            .await
+            .remove(bot_id)
+            .map(|items| items.len() as u64)
+            .unwrap_or(0);
+        Ok(removed)
+    }
 }
 
 #[derive(Default)]
@@ -206,12 +249,14 @@ fn test_app_with_options(
     let provider_core: Arc<dyn ProviderCoreService> = provider_core_impl.clone();
     let provider_bot_core: Arc<dyn ProviderBotCoreService> = provider_core_impl.clone();
     let relation = Arc::new(RecordingRelationCoreService::default());
+    let channel_binding_cleanup = Arc::new(StatefulChannelBindingCleanupPort::default());
     let mut provider_management = ProviderManagement::new(
         provider_core.clone(),
         provider_bot_core.clone(),
         registry_service.clone(),
         relation.clone(),
-    );
+    )
+    .with_channel_binding_cleanup(channel_binding_cleanup.clone());
     if let Some(user_directory) = user_directory {
         provider_management = provider_management.with_user_directory(user_directory);
     }
@@ -243,6 +288,7 @@ fn test_app_with_options(
         relation,
         control_plane,
         internal_bot_attributes,
+        channel_binding_cleanup,
         visibility_sync,
         _temp_dir: temp_dir,
     }
@@ -593,3 +639,5 @@ mod attributes;
 mod management;
 #[path = "provider_routes_contract/caller_caps.rs"]
 mod caller_caps;
+#[path = "provider_routes_contract/channel_bindings_cleanup.rs"]
+mod channel_bindings_cleanup;

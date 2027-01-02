@@ -18,6 +18,7 @@ import httpx
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.bot_management.avatar import validate_avatar_storage
 from agentclaw.community.core.bot_management.bcn_engine_capabilities import resolve_bcn_a2a_supported
+from agentclaw.community.core.bot_management.bcn_identity import channel_cleanup_identity_ids
 from agentclaw.community.core.desktop_bot.errors import (
     DesktopBotOrphanError,
     DesktopBotServiceError,
@@ -241,6 +242,69 @@ class DesktopBotService(DesktopBotServiceProtocol):
                 "bot_id=%s owner_id=%s active_engine=%s error_type=%s",
                 bot_id, user_id, active_engine, type(error).__name__,
             )
+
+    def _cleanup_deleted_bot_bcn_and_channels(
+        self,
+        *,
+        bot: dict[str, Any],
+        bot_id: str,
+        user_id: str,
+        entity_id: str | None,
+    ) -> None:
+        """Symmetry with ``_register_bot_to_bcn``: clean BCN provider/bindings and local channels."""
+        desktop_bot_snapshot = {
+            **bot,
+            "bot_id": bot_id,
+            "owner_id": user_id,
+            "entity_id": bot.get("entity_id") or entity_id,
+        }
+        try:
+            service = self._bot_service_provider()
+        except Exception as error:
+            logger.error(
+                "[DesktopBotService.delete] event=bcn_cleanup_service_unavailable "
+                "bot_id=%s user_id=%s error_type=%s error=%s",
+                bot_id,
+                user_id,
+                type(error).__name__,
+                error,
+            )
+            return
+
+        try:
+            service._sync_provider_bot_delete_to_bcn(
+                bot_id, user_id, bot=desktop_bot_snapshot
+            )
+        except Exception as error:
+            logger.error(
+                "[DesktopBotService.delete] event=bcn_delete_sync_failed "
+                "bot_id=%s user_id=%s error_type=%s error=%s",
+                bot_id,
+                user_id,
+                type(error).__name__,
+                error,
+            )
+
+        if bot_id != "default":
+            try:
+                resource_owner_id = str(entity_id or user_id)
+                extra_identities = (entity_id,) if entity_id else ()
+                service._cleanup_bot_associated_data(
+                    bot_id,
+                    resource_owner_id,
+                    channel_identity_ids=channel_cleanup_identity_ids(
+                        desktop_bot_snapshot, user_id, extra_identities
+                    ),
+                )
+            except Exception as error:
+                logger.warning(
+                    "[DesktopBotService.delete] event=local_channel_cleanup_failed "
+                    "bot_id=%s user_id=%s error_type=%s error=%s",
+                    bot_id,
+                    user_id,
+                    type(error).__name__,
+                    error,
+                )
 
     # ── list & status check ──────────────────────────────────────────────
 
@@ -1196,23 +1260,41 @@ class DesktopBotService(DesktopBotServiceProtocol):
             )
 
         # 本地数据清理 — 始终执行
+        local_bot_deleted = False
         try:
             self._binding_repo.release_binding(
                 binding_id=binding.id,
                 release_reason="Desktop bot deleted",
                 released_by=user_id,
             )
-            self._bot_repo.soft_delete_by_owner(
-                bot_id=bot_id,
-                owner_id=binding.entity_id,
+            local_bot_deleted = bool(
+                self._bot_repo.soft_delete_by_owner(
+                    bot_id=bot_id,
+                    owner_id=binding.entity_id,
+                )
             )
             logger.info(
-                "[DesktopBotService.delete] bot_id=%s binding_id=%s",
-                bot_id, binding.id,
+                "[DesktopBotService.delete] bot_id=%s binding_id=%s local_bot_deleted=%s",
+                bot_id, binding.id, local_bot_deleted,
             )
         except Exception as e:
             logger.warning(
                 "[DesktopBotService.delete] local update failed: %s", e,
+            )
+
+        if local_bot_deleted:
+            self._cleanup_deleted_bot_bcn_and_channels(
+                bot=bot,
+                bot_id=bot_id,
+                user_id=user_id,
+                entity_id=binding.entity_id,
+            )
+        else:
+            logger.warning(
+                "[DesktopBotService.delete] event=bcn_and_channel_cleanup_skipped "
+                "reason=local_soft_delete_not_confirmed bot_id=%s user_id=%s",
+                bot_id,
+                user_id,
             )
 
         return {

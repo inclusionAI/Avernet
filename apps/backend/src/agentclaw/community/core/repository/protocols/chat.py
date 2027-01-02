@@ -354,6 +354,20 @@ class ChannelRepository(Protocol):
         """Logical delete a channel record by id (set deleted=1)."""
         ...
 
+    @abstractmethod
+    def delete_by_bot_id(
+        self,
+        *,
+        bind_bot_id: str,
+        identity_ids: list[str],
+    ) -> int:
+        """Logical delete active channel records bound to a Bot (set deleted=1).
+
+        Scoped strictly by ``bind_bot_id``, non-empty ``identity_ids``,
+        ``deleted == 0`` and current environment. Returns rows updated.
+        """
+        ...
+
 
 @runtime_checkable
 class OpenBotChatRepositoryProtocol(Protocol):

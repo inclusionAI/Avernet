@@ -198,3 +198,37 @@ class ChannelRepository(
                 },
                 synchronize_session=False,
             )
+
+    def delete_by_bot_id(
+        self,
+        *,
+        bind_bot_id: str,
+        identity_ids: list[str],
+    ) -> int:
+        if not bind_bot_id or not bind_bot_id.strip():
+            raise ValueError("bind_bot_id cannot be empty")
+        scoped_identities = list(
+            dict.fromkeys(item.strip() for item in identity_ids if item and item.strip())
+        )
+        if not scoped_identities:
+            raise ValueError("identity_ids cannot be empty")
+        # Logical delete (deleted=1) — single atomic UPDATE scoped strictly to
+        # bind_bot_id + identity_ids + current env + deleted=0.
+        with self._db.orm_session() as db:
+            updated = (
+                db.query(self._ChannelConfig)
+                .filter(
+                    self._ChannelConfig.bind_bot_id == bind_bot_id,
+                    self._ChannelConfig.identity_id.in_(scoped_identities),
+                    self._ChannelConfig.deleted == 0,
+                    self._ChannelConfig.env == get_current_env(),
+                )
+                .update(
+                    {
+                        self._ChannelConfig.deleted: 1,
+                        self._ChannelConfig.gmt_modified: func.now(),
+                    },
+                    synchronize_session=False,
+                )
+            )
+            return int(updated or 0)

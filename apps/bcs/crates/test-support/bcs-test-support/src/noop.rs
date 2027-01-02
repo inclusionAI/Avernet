@@ -449,6 +449,13 @@ impl ProviderManagementService for NoopProviderManagementService {
         Err(service_not_configured("provider management service"))
     }
 
+    async fn delete_provider_bot_channel_bindings(
+        &self,
+        _command: DeleteProviderBotChannelBindingsCommand,
+    ) -> ServiceResult<DeleteProviderBotChannelBindingsOutcome> {
+        Err(service_not_configured("provider management service"))
+    }
+
     async fn update_provider_bot(
         &self,
         _command: UpdateProviderBotCommand,

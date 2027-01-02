@@ -15,7 +15,8 @@ use bcs_service_api::application::v1::{
     PatchBotInternalAttributes, UserVisibility,
 };
 use bcs_service_api::{
-    ActorKind, ActorStatus, BotUseCaseError, CoordinationMode, DeleteProviderBotCommand,
+    ActorKind, ActorStatus, BotUseCaseError, CoordinationMode,
+    DeleteProviderBotChannelBindingsCommand, DeleteProviderBotCommand,
     ProviderAuthMode,
     ProviderBotBinding, ProviderBotRosterItem,
     ProviderBotTaskModesFilter, ProviderCoordinationConfig, ProviderOrganizationManagementConfig,
@@ -295,6 +296,31 @@ pub async fn delete_provider_bot(
         outcome.deleted,
         message,
     ))
+}
+
+pub async fn delete_provider_bot_channel_bindings(
+    State(state): State<HttpAppState>,
+    Path((provider_id, provider_bot_ref)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ProviderRouteError> {
+    let provider_admin_token = bearer_token(&headers)?;
+    let allow_unbound_owner_suffixed_bot = state.allowed_switch_provider_ids.contains(&provider_id);
+    let outcome = state
+        .services
+        .provider_management
+        .delete_provider_bot_channel_bindings(DeleteProviderBotChannelBindingsCommand {
+            provider_id,
+            provider_admin_token,
+            provider_bot_ref,
+            allow_unbound_owner_suffixed_bot,
+        })
+        .await
+        .map_err(provider_error)?;
+    Ok(Json(json!({
+        "provider_id": outcome.provider_id,
+        "provider_bot_ref": outcome.provider_bot_ref,
+        "deleted_count": outcome.deleted_count,
+    })))
 }
 
 fn delete_provider_bot_response(
