@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Enforce the structural rules that Backend and BaaS ADRs share.
+"""Enforce the shared Backend/BaaS ADR rules and root ADR index coverage.
 
 The app ADR READMEs describe a fixed filename pattern, seven ordered sections,
 a status and applies-to vocabulary, a 120-line limit, a curated index and the
 next available number. Those facts are derived from the ADR files, so this
 gate compares them with the filesystem instead of relying on reviewers to
-notice drift.
+notice drift. Root repository ADRs under docs/adr/ must be listed in the root
+ADR README, and the root README's relative links must resolve.
 """
 
 import re
@@ -33,6 +34,11 @@ NEXT_NUMBER = re.compile(
 MD_LINK = re.compile(
     r"(?<!\\)\]\(\s*(?:<([^>\n]+)>|((?:\\.|[^\s()\\]|\([^()\n]*\))+))"
 )
+HTML_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
+INDEX_LINE = re.compile(r"^\s{0,3}(?:[-*+]\s|\d+\.\s|\|)")
+REF_DEF = re.compile(r"^\s{0,3}\[([^\]]+)\]:\s*(?:<([^>\n]+)>|(\S+))")
+REF_USE = re.compile(r"(?<!!)\[([^\]]+)\]\[([^\]]*)\]")
+IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 INLINE_CODE = re.compile(r"`+([^`]+)`+")
 SEPARATOR_CELL = re.compile(r"^:?-{3,}:?$")
 
@@ -189,6 +195,25 @@ def strip_inline_code(line):
     return INLINE_CODE.sub(lambda match: " " * len(match.group(0)), line)
 
 
+def strip_html_comments(text):
+    return HTML_COMMENT.sub(
+        lambda match: "\n" * match.group(0).count("\n"), text
+    )
+
+
+def iter_text_links(lines):
+    for number, line in iter_unfenced_lines(lines):
+        for match in MD_LINK.finditer(strip_inline_code(line)):
+            raw = match.group(1) or match.group(2)
+            target = relative_target(raw)
+            if target:
+                yield number, raw, target
+
+
+def normalized_label(label):
+    return " ".join(label.strip().lower().split())
+
+
 def next_number_claims(lines):
     text = "\n".join(
         strip_inline_code(line) for _, line in iter_unfenced_lines(lines)
@@ -220,15 +245,10 @@ def collision_text(lines):
 def check_readme_links(readme, text):
     errors = []
     name = readme.relative_to(ROOT).as_posix()
-    lines = text.splitlines()
-    for number, line in iter_unfenced_lines(lines):
-        for match in MD_LINK.finditer(strip_inline_code(line)):
-            raw = match.group(1) or match.group(2)
-            target = relative_target(raw)
-            if not target:
-                continue
-            if not (readme.parent / target).resolve().exists():
-                errors.append(f"{name}:{number}: missing relative link: {raw}")
+    lines = strip_html_comments(text).splitlines()
+    for number, raw, target in iter_text_links(lines):
+        if not (readme.parent / target).resolve().exists():
+            errors.append(f"{name}:{number}: missing relative link: {raw}")
     return errors
 
 
@@ -382,6 +402,72 @@ def check_readme(readme, entries):
     return errors
 
 
+def check_root_adr_index_coverage():
+    # Only the root README must index every canonical root ADR; app READMEs
+    # are curated pointers to decisions relevant to that app.
+    adr_dir = (ROOT / "docs" / "adr").resolve()
+    if not adr_dir.is_dir():
+        return []
+    errors = []
+    root_readme = adr_dir / "README.md"
+    if not root_readme.is_file():
+        errors.append("docs/adr/README.md: missing ADR README index")
+    root_adrs = []
+    for path in sorted(adr_dir.glob("*.md")):
+        name = path.name
+        if name == "README.md":
+            continue
+        if name.endswith(".zh-CN.md"):
+            if not FILENAME.match(name[: -len(".zh-CN.md")] + ".md"):
+                errors.append(
+                    f"docs/adr/{name}: translation filename must be "
+                    "<NNNN-kebab-title>.zh-CN.md"
+                )
+            continue
+        if not FILENAME.match(name):
+            errors.append(
+                f"docs/adr/{name}: filename must be NNNN-kebab-title.md"
+            )
+            continue
+        root_adrs.append(name)
+    indexed = set()
+    if root_readme.is_file():
+        lines = strip_html_comments(
+            root_readme.read_text(encoding="utf-8")
+        ).splitlines()
+        visible = list(iter_unfenced_lines(lines))
+        refs = {}
+        for _, line in visible:
+            match = REF_DEF.match(line)
+            if not match:
+                continue
+            target = relative_target(match.group(2) or match.group(3))
+            if target:
+                refs[normalized_label(match.group(1))] = target
+        for _, line in visible:
+            if not INDEX_LINE.match(line):
+                continue
+            text = IMAGE.sub("", strip_inline_code(line))
+            targets = []
+            for match in MD_LINK.finditer(text):
+                target = relative_target(match.group(1) or match.group(2))
+                if target:
+                    targets.append(target)
+            for match in REF_USE.finditer(text):
+                label = normalized_label(match.group(2) or match.group(1))
+                if label in refs:
+                    targets.append(refs[label])
+            for target in targets:
+                resolved = (root_readme.parent / target).resolve()
+                if resolved.parent == adr_dir and resolved.is_file():
+                    indexed.add(resolved.name)
+    errors.extend(
+        f"docs/adr/{filename}: root ADR is not linked from docs/adr/README.md"
+        for filename in root_adrs
+        if filename not in indexed
+    )
+    return errors
+
 def check_adr(path, lines):
     errors = []
     name = path.relative_to(ROOT).as_posix()
@@ -480,14 +566,22 @@ def main():
             )
         if numbers:
             next_numbers.append(f"{app} next {max(numbers) + 1:04d}")
+    root_readme = ROOT / "docs" / "adr" / "README.md"
+    if root_readme.is_file():
+        errors.extend(
+            check_readme_links(
+                root_readme, root_readme.read_text(encoding="utf-8")
+            )
+        )
+    errors.extend(check_root_adr_index_coverage())
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
     suffix = f"; {', '.join(next_numbers)}" if next_numbers else ""
     print(
         "Checked "
-        f"{checked} ADRs (filename, sections, vocabulary, size, README index)"
-        f"{suffix}."
+        f"{checked} app ADRs (filename, sections, vocabulary, size, README index), "
+        f"root ADR index coverage{suffix}."
     )
     return 0
 

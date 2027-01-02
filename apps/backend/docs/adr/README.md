@@ -33,6 +33,10 @@ These decisions remain at repository scope. Check each decision’s status and s
 - [0021-evolution-control-plane-in-apps-evolution](../../../../docs/adr/0021-evolution-control-plane-in-apps-evolution.md)
 - [0022-apply-engine-desired-state-and-observed-drift](../../../../docs/adr/0022-apply-engine-desired-state-and-observed-drift.md)
 - [0023-bot-mcp-config-lifecycle](../../../../docs/adr/0023-bot-mcp-config-lifecycle.md)
+- [0026-unify-apply-capability-planning](../../../../docs/adr/0026-unify-apply-capability-planning.md)
+- [0027-bot-publication-risk-is-the-application-state](../../../../docs/adr/0027-bot-publication-risk-is-the-application-state.md)
+- [0027-cli-capability-orthogonal-to-passport-grant](../../../../docs/adr/0027-cli-capability-orthogonal-to-passport-grant.md)
+- [0029-backend-control-isolated-evolution-execution](../../../../docs/adr/0029-backend-control-isolated-evolution-execution.md)
 
 ## Related app decisions
 

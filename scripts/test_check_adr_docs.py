@@ -103,7 +103,7 @@ class CheckAdrDocsTest(unittest.TestCase):
         self.write_index()
         result = self.run_gate()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Checked 1 ADRs", result.stdout)
+        self.assertIn("Checked 1 app ADRs", result.stdout)
 
     def test_missing_section_fails(self):
         self.write(
@@ -263,7 +263,7 @@ class CheckAdrDocsTest(unittest.TestCase):
         )
         result = self.run_gate()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Checked 1 ADRs", result.stdout)
+        self.assertIn("Checked 1 app ADRs", result.stdout)
 
     def test_next_number_is_reported(self):
         self.write("apps/baas/docs/adr/0001-durable-decision.md", VALID)
@@ -544,7 +544,8 @@ class CheckAdrDocsTest(unittest.TestCase):
             "apps/baas/docs/adr/README.md",
             VALID_README
             + "\n```\n[missing](missing-fenced.md)\n```\n"
-            + "`[missing](missing-inline.md)`\n",
+            + "`[missing](missing-inline.md)`\n"
+            + "<!-- [missing](missing-commented.md) -->\n",
         )
         self.write("apps/baas/docs/adr/0001-durable-decision.md", VALID)
         result = self.run_gate()
@@ -741,6 +742,166 @@ class CheckAdrDocsTest(unittest.TestCase):
             "apps/baas/docs/adr/README.md: missing ADR README index",
             result.stderr,
         )
+
+    def test_unlinked_root_adr_fails(self):
+        self.write("docs/adr/0026-root-decision.md", "# Root decision\n")
+        self.write("docs/adr/README.md", "# Architecture decisions\n")
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "docs/adr/0026-root-decision.md: root ADR is not linked from "
+            "docs/adr/README.md",
+            result.stderr,
+        )
+
+    def test_root_adr_directory_without_readme_fails(self):
+        self.write("docs/adr/0026-root-decision.md", "# Root decision\n")
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "docs/adr/README.md: missing ADR README index",
+            result.stderr,
+        )
+
+    def test_fenced_or_inline_root_adr_link_does_not_count(self):
+        self.write("docs/adr/0026-root-decision.md", "# Root decision\n")
+        self.write(
+            "docs/adr/README.md",
+            "# Architecture decisions\n\n"
+            "```md\n"
+            "- [Root decision](0026-root-decision.md)\n"
+            "```\n"
+            "`[Root decision](0026-root-decision.md)`\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "docs/adr/0026-root-decision.md: root ADR is not linked from "
+            "docs/adr/README.md",
+            result.stderr,
+        )
+
+    def test_root_adr_linked_from_root_readme_passes(self):
+        self.write("docs/adr/0026-root-decision.md", "# Root decision\n")
+        self.write(
+            "docs/adr/README.md",
+            "# Architecture decisions\n\n"
+            "- [Root decision](0026-root-decision.md)\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_root_adr_linked_only_from_app_readme_fails(self):
+        self.write("docs/adr/0026-root-decision.md", "# Root decision\n")
+        self.write("docs/adr/README.md", "# Architecture decisions\n")
+        self.write(
+            "apps/backend/docs/adr/README.md",
+            "# Backend decisions\n\n"
+            "- [Root decision](../../../../docs/adr/0026-root-decision.md)\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "docs/adr/0026-root-decision.md: root ADR is not linked from "
+            "docs/adr/README.md",
+            result.stderr,
+        )
+
+    def test_prose_and_commented_root_adr_links_do_not_count(self):
+        self.write("docs/adr/0026-root-decision.md", "# Root decision\n")
+        self.write(
+            "docs/adr/README.md",
+            "# Architecture decisions\n\n"
+            "See [Root decision](0026-root-decision.md) for context.\n\n"
+            "<!--\n"
+            "- [Root decision](0026-root-decision.md)\n"
+            "-->\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "docs/adr/0026-root-decision.md: root ADR is not linked from "
+            "docs/adr/README.md",
+            result.stderr,
+        )
+
+    def test_reference_style_root_adr_link_passes(self):
+        self.write("docs/adr/0026-root-decision.md", "# Root decision\n")
+        self.write(
+            "docs/adr/README.md",
+            "# Architecture decisions\n\n"
+            "- [Root decision][root]\n\n"
+            "[root]: 0026-root-decision.md\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_reference_style_image_root_adr_link_does_not_count(self):
+        self.write("docs/adr/0026-root-decision.md", "# Root decision\n")
+        self.write(
+            "docs/adr/README.md",
+            "# Architecture decisions\n\n"
+            "- ![Root decision][root]\n\n"
+            "[root]: 0026-root-decision.md\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "docs/adr/0026-root-decision.md: root ADR is not linked from "
+            "docs/adr/README.md",
+            result.stderr,
+        )
+
+    def test_malformed_root_adr_filename_fails(self):
+        self.write("docs/adr/0026_Bad_Name.md", "# Root decision\n")
+        self.write("docs/adr/README.md", "# Architecture decisions\n")
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "docs/adr/0026_Bad_Name.md: filename must be NNNN-kebab-title.md",
+            result.stderr,
+        )
+
+    def test_malformed_root_translation_filename_fails(self):
+        self.write(
+            "docs/adr/0026_Bad_Name.zh-CN.md", "# Root decision\n"
+        )
+        self.write("docs/adr/README.md", "# Architecture decisions\n")
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "docs/adr/0026_Bad_Name.zh-CN.md: translation filename must be "
+            "<NNNN-kebab-title>.zh-CN.md",
+            result.stderr,
+        )
+
+    def test_root_readme_broken_link_fails(self):
+        self.write(
+            "docs/adr/README.md",
+            "# Architecture decisions\n\n"
+            "- [Missing](0026-missing-decision.md)\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "docs/adr/README.md:3: missing relative link: "
+            "0026-missing-decision.md",
+            result.stderr,
+        )
+
+    def test_root_adr_translation_is_not_required_in_index(self):
+        self.write("docs/adr/0019-root-decision.md", "# Root decision\n")
+        self.write(
+            "docs/adr/0019-root-decision.zh-CN.md", "# Root decision\n"
+        )
+        self.write(
+            "docs/adr/README.md",
+            "# Architecture decisions\n\n"
+            "- [Root decision](0019-root-decision.md)\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("zh-CN", result.stderr)
 
 
 if __name__ == "__main__":
