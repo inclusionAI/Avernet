@@ -13,84 +13,86 @@
 //! stale. Only positive (`Some`) results are cached — a missing snapshot is not
 //! cached because the row may be written later (e.g. when `create_rerun` copies
 //! the source snapshot into the child run id), and error/parse-failure paths are
-//! never cached. Memory is bounded by a capacity cap (approximate LRU by last
-//! access) plus a TTL, so terminal or abandoned Runs age out without any
-//! explicit invalidation hook; multiple store instances each keep their own
-//! cache and stay consistent for the same reason.
+//! never cached. Memory is bounded by a small least-recently-accessed window
+//! over the active hot set (see `RUN_SNAPSHOT_CACHE_CAPACITY`): stale or simply
+//! less-active Runs age out by recency without any explicit
+//! invalidation hook, and multiple store instances each keep their own cache and
+//! stay consistent for the same reason. There is intentionally no TTL: an
+//! immutable positive value is always correct to retain, and the LRU window is
+//! the sole memory bound that must hold.
 
-use std::{
-    collections::HashMap,
-    sync::Mutex,
-    time::{Duration, Instant},
-};
+use std::{collections::HashMap, sync::Mutex};
 
 use bcs_service_api::port::repo::StateMachineRunSnapshot;
 
-/// Upper bound on the number of recently-active Runs whose deserialized
-/// snapshot is retained in memory. Active Runs dominate cache hits; this caps
-/// the worst-case memory footprint for long-lived/idle stores.
-const RUN_SNAPSHOT_CACHE_CAPACITY: usize = 256;
-
-/// Upper bound on how long an idle snapshot stays cached. Completed Runs stop
-/// being read, so their entries decay via TTL/access recency without an
-/// explicit terminal-invalidation hook.
-const RUN_SNAPSHOT_CACHE_TTL: Duration = Duration::from_secs(30 * 60);
+/// Upper bound on the number of Runs whose deserialized snapshot stays cached.
+///
+/// The snapshot payload is immutable once written, so the cache stays correct
+/// for every retained Run; this cap is a small LRU window over the hot set
+/// rather than a large per-run buffer. Hot Runs (re-read every step) dominate
+/// the lookup this cache targets, so a modest window keeps them resident while
+/// bounding the worst-case footprint well below the GB-scale of an unbounded
+/// count: a single deserialized snapshot carries the state-machine definition
+/// plus an optional multi-megabyte execution plan, so `CAP * max_snapshot`
+/// stays a controlled, predictable budget. Terminal or abandoned Runs drop
+/// out by recency once enough newer Runs arrive.
+const RUN_SNAPSHOT_CACHE_CAPACITY: usize = 32;
 
 #[derive(Clone)]
 struct CachedRunSnapshot {
     snapshot: StateMachineRunSnapshot,
-    last_access: Instant,
+    last_access: u64,
 }
 
-/// Bounded, TTL-guarded positive cache for `StateMachineRunSnapshot` keyed by
-/// run id (the `env` dimension lives on the owning store, so it is implicit).
+/// Bounded, least-recently-accessed cache for `StateMachineRunSnapshot`, keyed
+/// by run id (the `env` dimension lives on the owning store, so it is
+/// implicit). `last_access` is a process-monotonic counter incremented on
+/// every `get`/`insert`, which is cheaper and sufficient for LRU than a clock.
 #[derive(Default)]
 pub(super) struct RunSnapshotCache {
     entries: HashMap<String, CachedRunSnapshot>,
+    monotonic: u64,
 }
 
 impl RunSnapshotCache {
-    /// Returns a cached snapshot if present and not stale; bumps last-access
-    /// for approximated LRU eviction.
-    pub(super) fn get(&mut self, run_id: &str, now: Instant) -> Option<StateMachineRunSnapshot> {
+    /// Returns a cached snapshot if present, bumping its access time for LRU
+    /// eviction. Only positive results are kept (missing/error reads are never
+    /// inserted by the caller), so a missing row is never cached and stays
+    /// visible to the uncached recovery path.
+    pub(super) fn get(&mut self, run_id: &str) -> Option<StateMachineRunSnapshot> {
         let entry = self.entries.get_mut(run_id)?;
-        if now.duration_since(entry.last_access) > RUN_SNAPSHOT_CACHE_TTL {
-            self.entries.remove(run_id);
-            return None;
-        }
-        entry.last_access = now;
+        self.monotonic = self.monotonic.wrapping_add(1);
+        entry.last_access = self.monotonic;
         Some(entry.snapshot.clone())
     }
 
-    /// Caches a freshly loaded positive snapshot, evicting if over capacity.
+    /// Caches a freshly loaded positive snapshot, evicting the
+    /// least-recently-accessed entries first while the cache is at capacity.
     /// Missing/error results are deliberately not cached by the caller.
-    pub(super) fn insert(&mut self, run_id: String, snapshot: StateMachineRunSnapshot, now: Instant) {
-        if self.entries.len() >= RUN_SNAPSHOT_CACHE_CAPACITY {
-            self.evict(now);
-        }
+    pub(super) fn insert(&mut self, run_id: String, snapshot: StateMachineRunSnapshot) {
+        self.evict_to_capacity();
+        self.monotonic = self.monotonic.wrapping_add(1);
         self.entries.insert(
             run_id,
-            CachedRunSnapshot { snapshot, last_access: now },
+            CachedRunSnapshot { snapshot, last_access: self.monotonic },
         );
     }
 
-    fn evict(&mut self, now: Instant) {
-        // Drop TTL-expired entries first; if still at/over the cap, evict the
-        // least-recently-accessed entry until there is room for one more insert.
-        self.entries
-            .retain(|_, entry| now.duration_since(entry.last_access) <= RUN_SNAPSHOT_CACHE_TTL);
+    /// Drops least-recently-accessed entries until the cache is below capacity.
+    /// Run on every insert so the bound is enforced continuously, not only once
+    /// the cache far exceeds the cap; under-cap inserts are a single cheap
+    /// comparison.
+    fn evict_to_capacity(&mut self) {
         while self.entries.len() >= RUN_SNAPSHOT_CACHE_CAPACITY {
-            let lru_key = self
+            let Some(lru_key) = self
                 .entries
                 .iter()
                 .min_by_key(|(_, entry)| entry.last_access)
-                .map(|(key, _)| key.clone());
-            match lru_key {
-                Some(key) => {
-                    self.entries.remove(&key);
-                }
-                None => break,
-            }
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            self.entries.remove(&lru_key);
         }
     }
 }
@@ -107,15 +109,17 @@ impl SharedRunSnapshotCache {
     }
 
     pub(super) fn get(&self, run_id: &str) -> Option<StateMachineRunSnapshot> {
-        // Recover the inner data even if a prior lock holder panicked, so a
-        // single failure does not poison every subsequent snapshot read.
-        let mut cache = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        cache.get(run_id, Instant::now())
+        self.locked().get(run_id)
     }
 
     pub(super) fn insert(&self, run_id: String, snapshot: StateMachineRunSnapshot) {
-        let mut cache = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        cache.insert(run_id, snapshot, Instant::now());
+        self.locked().insert(run_id, snapshot)
+    }
+
+    /// Acquire the lock, recovering the inner data even if a prior lock holder
+    /// panicked, so a single failure does not poison every subsequent snapshot
+    /// read.
+    fn locked(&self) -> std::sync::MutexGuard<'_, RunSnapshotCache> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
-
