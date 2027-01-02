@@ -125,6 +125,7 @@ mod tests {
                 forwarded_headers: vec![(PRINCIPAL_HEADER.into(), token)],
             }),
             applicant_name: None, target_bot_name: None, applicant_user_id: None,
+            identity: None,
         }
     }
 

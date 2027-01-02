@@ -18,6 +18,31 @@ pub enum FriendConnectNotificationKind {
     RemovedByOwner,
 }
 
+/// A Human identity resolved for a friend-connect notification.
+///
+/// `user_id` is the staff id the product shows next to a display name
+/// (for example "199671"); `name` is the resolved nick name when the user
+/// directory answered. The card must stay readable even when the directory
+/// is unavailable, so callers fall back to the bare `user_id`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FriendConnectParty {
+    pub user_id: String,
+    pub name: Option<String>,
+}
+
+/// Extra Human identities attached to a friend-connect command.
+///
+/// The applicant Bot's Owner is what lets an approver tell a Bot/assignment
+/// relay from its operator. The target Bot's Owner is the approval authority
+/// and must be visible on the card before an approve/reject decision.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FriendConnectIdentity {
+    /// Owner of the applicant Bot. `None` for a Human applicant.
+    pub applicant_owner: Option<FriendConnectParty>,
+    /// Owner of the target Bot.
+    pub target_bot_owner: Option<FriendConnectParty>,
+}
+
 /// Outbound command for friend-connect notifications.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FriendConnectNotificationCommand {
@@ -45,6 +70,10 @@ pub struct FriendConnectNotificationCommand {
     /// the Bot applicant always travels separately in
     /// `applicant_actor_id` / `biz_data.applicant_actor_id`.
     pub applicant_user_id: Option<String>,
+    /// Human identities resolved by the caller (applicant Bot Owner and
+    /// target Bot Owner). `None` keeps the historical payload shape and the
+    /// adapter then renders ids/names it already has.
+    pub identity: Option<FriendConnectIdentity>,
 }
 
 #[async_trait]

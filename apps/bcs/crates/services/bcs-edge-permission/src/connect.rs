@@ -22,7 +22,8 @@ use bcs_service_api::application::connect::{
 };
 use bcs_service_api::port::{
     FriendAuthSyncAction, FriendAuthSyncCommand, FriendAuthSyncPort,
-    FriendConnectNotificationCommand, FriendConnectNotificationKind,
+    FriendConnectIdentity, FriendConnectNotificationCommand, FriendConnectNotificationKind,
+    FriendConnectParty,
     FriendConnectNotificationPort,
 };
 use bcs_service_api::RequestAuthHeaders;
@@ -473,6 +474,22 @@ impl DbConnectService {
         // back to None (the adapter then renders the actor id) on any miss.
         let applicant_name = self.resolve_actor_display_name(applicant_actor_id).await;
         let target_bot_name = self.resolve_actor_display_name(target_bot_id).await;
+        // The approver must be able to tell "the human" from "their Bot" and
+        // see who owns the Bot being added. Resolve both Owners here while the
+        // service still holds the authority/user-directory ports; the adapter
+        // only formats what it is given.
+        let identity = if kind == FriendConnectNotificationKind::ApprovalRequested {
+            Some(FriendConnectIdentity {
+                applicant_owner: if actor_kind_of(applicant_actor_id) == ActorKind::Bot {
+                    self.resolve_bot_owner_party(applicant_actor_id).await
+                } else {
+                    None
+                },
+                target_bot_owner: self.resolve_bot_owner_party(target_bot_id).await,
+            })
+        } else {
+            None
+        };
         let command = FriendConnectNotificationCommand {
             kind,
             env: self.env.clone(),
@@ -485,6 +502,7 @@ impl DbConnectService {
             applicant_name,
             target_bot_name,
             applicant_user_id: None,
+            identity,
         };
         if authenticated_legacy_bot {
             self.friend_connect_notification.notify_legacy_bot_request(command).await
@@ -519,6 +537,53 @@ impl DbConnectService {
                     Some(name)
                 }
             }
+        }
+    }
+
+    /// Resolve a Bot's current Owner as a display party (staff id + nick name).
+    ///
+    /// Uses the same authority-first/`created_by`-fallback order as
+    /// [`Self::target_notification_recipients`]; any read miss degrades to
+    /// `None` so a profile lookup must never block a friend notification.
+    async fn resolve_bot_owner_party(&self, bot_id: &str) -> Option<FriendConnectParty> {
+        let owner_actor_id = self.resolve_bot_owner_actor_id(bot_id).await?;
+        let user_id = owner_actor_id
+            .strip_prefix("human_")
+            .unwrap_or(&owner_actor_id)
+            .to_string();
+        if user_id.is_empty() {
+            return None;
+        }
+        let name = self.resolve_actor_display_name(&owner_actor_id).await;
+        Some(FriendConnectParty { user_id, name })
+    }
+
+    async fn resolve_bot_owner_actor_id(&self, bot_id: &str) -> Option<String> {
+        if let Some(authority) = &self.authority {
+            match authority.ownership(bot_id).await {
+                Ok(view) if !view.owner_actor_id.is_empty() => {
+                    return Some(view.owner_actor_id);
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    warn!(
+                        bot_id = %bot_id,
+                        env = %self.env,
+                        error = %error,
+                        "authority ownership read failed; falling back to created_by for friend notification identity"
+                    );
+                }
+            }
+        }
+        let created_by = self.bot_config.get(bot_id, &self.env).await?.created_by?;
+        let trimmed = created_by.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        if trimmed.starts_with("human_") {
+            Some(trimmed.to_string())
+        } else {
+            Some(format!("human_{trimmed}"))
         }
     }
 

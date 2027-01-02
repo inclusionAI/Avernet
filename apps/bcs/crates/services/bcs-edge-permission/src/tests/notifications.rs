@@ -85,6 +85,14 @@ use super::*;
         assert_eq!(events[0].applicant_name.as_deref(), Some("李四"));
         assert_eq!(events[0].target_bot_name.as_deref(), Some("本地代码专家"));
         assert_eq!(events[0].recipient_user_ids, vec!["85020".to_string()]);
+        let identity = events[0].identity.as_ref().expect("identity resolved");
+        assert!(
+            identity.applicant_owner.is_none(),
+            "a Human applicant has no applicant-Bot Owner"
+        );
+        let target_owner = identity.target_bot_owner.as_ref().expect("target owner");
+        assert_eq!(target_owner.user_id, "85020");
+        assert_eq!(target_owner.name.as_deref(), Some("李四"));
     }
     #[tokio::test]
     async fn friend_connect_notification_falls_back_when_user_directory_absent() {
@@ -135,6 +143,22 @@ use super::*;
         assert_eq!(events[0].target_bot_id, "x:target");
         // Approver/recipient = the target bot's owner.
         assert_eq!(events[0].recipient_user_ids, vec!["85020".to_string()]);
+        let identity = events[0].identity.as_ref().expect("identity resolved");
+        assert_eq!(
+            identity
+                .applicant_owner
+                .as_ref()
+                .map(|owner| owner.user_id.as_str()),
+            Some("152819"),
+            "a Bot applicant carries its Owner for the approval card"
+        );
+        assert_eq!(
+            identity
+                .target_bot_owner
+                .as_ref()
+                .map(|owner| owner.user_id.as_str()),
+            Some("85020")
+        );
     }
     /// Notification transport that always fails, standing in for a backend
     /// work-order API rejection (for example a 401 from the intake endpoint).
