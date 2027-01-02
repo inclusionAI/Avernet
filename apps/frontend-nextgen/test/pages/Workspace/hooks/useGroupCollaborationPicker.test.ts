@@ -70,6 +70,258 @@ it('loads more friends with the next offset', async () => {
   expect(result.current.friendsHasMore).toBe(false);
 });
 
+it('requests a pending friend page only once when loadMore fires twice before render', async () => {
+  let finish!: (value: unknown) => void;
+  const pending = new Promise((resolve) => {
+    finish = resolve;
+  });
+  cs.listFriends
+    .mockResolvedValueOnce(page([{ id: 'a', name: 'Alpha' }], 51, 0, true))
+    .mockReturnValue(pending);
+
+  const { result } = renderHook(() => useGroupCollaborationPicker('actor-1', true));
+  await waitFor(() => expect(result.current.friendsHasMore).toBe(true));
+  act(() => {
+    result.current.loadMore();
+    result.current.loadMore();
+  });
+  expect(result.current.isLoadingMore).toBe(true);
+  await act(async () => {
+    finish(page([{ id: 'b', name: 'Beta' }], 51, 50, false));
+    await pending;
+  });
+
+  expect(result.current.friends.map((bot) => bot.id)).toEqual(['a', 'b']);
+  expect(result.current.isLoadingMore).toBe(false);
+  expect(cs.listFriends).toHaveBeenCalledTimes(2);
+});
+
+it('restarts an interrupted first page but keeps completed pages on reopen', async () => {
+  let finishOld!: (value: unknown) => void;
+  const oldPage = new Promise((resolve) => {
+    finishOld = resolve;
+  });
+  cs.listFriends
+    .mockReturnValueOnce(oldPage)
+    .mockResolvedValueOnce(page([{ id: 'a', name: 'Alpha' }], 51, 0, true))
+    .mockResolvedValueOnce(page([{ id: 'b', name: 'Beta' }], 51, 50, false));
+
+  const { result, rerender } = renderHook((open) => useGroupCollaborationPicker('actor-1', open), {
+    initialProps: true,
+  });
+  expect(result.current.isLoadingFriends).toBe(true);
+  rerender(false);
+  rerender(true);
+  expect(cs.listFriends).toHaveBeenNthCalledWith(2, 'actor-1', {
+    offset: 0,
+    limit: 50,
+    detailSource: 'collaboration',
+  });
+  await waitFor(() => expect(result.current.friendsHasMore).toBe(true));
+  act(() => result.current.loadMore());
+  await waitFor(() => expect(result.current.friends).toHaveLength(2));
+
+  await act(async () => {
+    finishOld(page([{ id: 'old', name: 'Old' }], 1, 0, false));
+    await oldPage;
+  });
+  rerender(false);
+  rerender(true);
+  expect(cs.listFriends).toHaveBeenCalledTimes(3);
+  expect(result.current.friends.map((item) => item.id)).toEqual(['a', 'b']);
+  expect(result.current.isLoadingFriends).toBe(false);
+  expect(result.current.friendsHasMore).toBe(false);
+});
+
+it('retries the failed friend page without discarding earlier pages', async () => {
+  cs.listFriends
+    .mockResolvedValueOnce(page([{ id: 'a', name: 'Alpha' }], 101, 0, true))
+    .mockResolvedValueOnce(page([{ id: 'b', name: 'Beta' }], 101, 50, true))
+    .mockResolvedValueOnce({ ok: false, error: { friendlyMessage: 'Friend error' } })
+    .mockResolvedValueOnce(page([{ id: 'c', name: 'Gamma' }], 101, 100, false));
+
+  const { result } = renderHook(() => useGroupCollaborationPicker('actor-1', true));
+  await waitFor(() => expect(result.current.friendsHasMore).toBe(true));
+  act(() => result.current.loadMore());
+  await waitFor(() => expect(result.current.friends).toHaveLength(2));
+  act(() => result.current.loadMore());
+  await waitFor(() => expect(result.current.error).toBe('Friend error'));
+  act(() => result.current.loadMore());
+  expect(cs.listFriends).toHaveBeenCalledTimes(3);
+
+  act(() => result.current.retry());
+  await waitFor(() => expect(result.current.friendsHasMore).toBe(false));
+  expect(cs.listFriends).toHaveBeenNthCalledWith(4, 'actor-1', {
+    offset: 100,
+    limit: 50,
+    detailSource: 'collaboration',
+  });
+  expect(result.current.friends.map((bot) => bot.id)).toEqual(['a', 'b', 'c']);
+  expect(result.current.error).toBeUndefined();
+});
+
+it('keeps paged friends when retrying a managed bot request', async () => {
+  cs.listFriends
+    .mockResolvedValue(page([{ id: 'a', name: 'Alpha' }], 51, 0, true))
+    .mockResolvedValueOnce(page([{ id: 'a', name: 'Alpha' }], 51, 0, true))
+    .mockResolvedValueOnce(page([{ id: 'b', name: 'Beta' }], 51, 50, false));
+  cs.listMine
+    .mockResolvedValueOnce({ ok: false, error: { friendlyMessage: 'Mine error' } })
+    .mockResolvedValueOnce(page([{ id: 'm', name: 'Mine' }], 1, 0, false));
+
+  const { result } = renderHook(() => useGroupCollaborationPicker('actor-1', true, true));
+  await waitFor(() => expect(result.current.friendsHasMore).toBe(true));
+  act(() => result.current.loadMore());
+  await waitFor(() => expect(result.current.friends).toHaveLength(2));
+  act(() => result.current.setTab('mine'));
+  await waitFor(() => expect(result.current.error).toBe('Mine error'));
+  act(() => result.current.retry());
+  await waitFor(() => expect(result.current.mine).toHaveLength(1));
+  expect(cs.listFriends).toHaveBeenCalledTimes(2);
+  expect(result.current.friends.map((bot) => bot.id)).toEqual(['a', 'b']);
+  expect(result.current.error).toBeUndefined();
+});
+
+it('clears the friend page when the identity falls back to me', async () => {
+  cs.listFriends.mockResolvedValue(page([{ id: 'a', name: 'Alpha' }], 51, 0, true));
+  const { result, rerender } = renderHook((actor) => useGroupCollaborationPicker(actor, true), {
+    initialProps: 'actor-1',
+  });
+  await waitFor(() => expect(result.current.friendsHasMore).toBe(true));
+  rerender('me');
+  expect(result.current.friends).toEqual([]);
+  expect(result.current.friendsHasMore).toBe(false);
+  expect(cs.listFriends).toHaveBeenCalledTimes(1);
+  rerender('actor-1');
+  await waitFor(() => expect(result.current.friendsHasMore).toBe(true));
+  expect(cs.listFriends).toHaveBeenCalledTimes(2);
+});
+
+it('retries offset zero if the new actor failed to load the first page', async () => {
+  cs.listFriends
+    .mockResolvedValueOnce(page([{ id: 'a', name: 'Alpha' }], 51, 0, true))
+    .mockResolvedValueOnce({ ok: false, error: { friendlyMessage: 'Friend error' } })
+    .mockResolvedValueOnce(page([{ id: 'b', name: 'Beta' }], 1, 0, false));
+
+  const { result, rerender } = renderHook((actor) => useGroupCollaborationPicker(actor, true), {
+    initialProps: 'actor-1',
+  });
+  await waitFor(() => expect(result.current.friendsHasMore).toBe(true));
+  rerender('actor-2');
+  await waitFor(() => expect(result.current.error).toBe('Friend error'));
+  expect(result.current.friends).toEqual([]);
+  act(() => result.current.retry());
+  await waitFor(() => expect(result.current.friends[0]?.id).toBe('b'));
+  expect(cs.listFriends).toHaveBeenNthCalledWith(3, 'actor-2', {
+    offset: 0,
+    limit: 50,
+    detailSource: 'collaboration',
+  });
+  expect(result.current.error).toBeUndefined();
+});
+
+it.each(['success', 'failure'])('ignores a late friend page %s after reopening for another actor', async (outcome) => {
+  let finishOld!: (value: unknown) => void;
+  let finishNew!: (value: unknown) => void;
+  const oldPage = new Promise((resolve) => {
+    finishOld = resolve;
+  });
+  const newPage = new Promise((resolve) => {
+    finishNew = resolve;
+  });
+  cs.listFriends
+    .mockResolvedValueOnce(page([{ id: 'a', name: 'Alpha' }], 51, 0, true))
+    .mockReturnValueOnce(oldPage)
+    .mockResolvedValueOnce(page([{ id: 'b', name: 'Beta' }], 51, 0, true))
+    .mockReturnValueOnce(newPage);
+
+  const { result, rerender } = renderHook(
+    ({ actor, open }) => useGroupCollaborationPicker(actor, open),
+    { initialProps: { actor: 'actor-1', open: true } },
+  );
+  await waitFor(() => expect(result.current.friendsHasMore).toBe(true));
+  act(() => result.current.loadMore());
+  rerender({ actor: 'actor-1', open: false });
+  rerender({ actor: 'actor-2', open: false });
+  rerender({ actor: 'actor-2', open: true });
+  await waitFor(() => expect(result.current.friends[0]?.id).toBe('b'));
+  act(() => result.current.loadMore());
+
+  await act(async () => {
+    finishOld(
+      outcome === 'success'
+        ? page([{ id: 'old', name: 'Old' }], 51, 50, false)
+        : { ok: false, error: { friendlyMessage: 'Old error' } },
+    );
+    await oldPage;
+  });
+  expect(result.current.friends.map((item) => item.id)).toEqual(['b']);
+  expect(result.current.error).toBeUndefined();
+  expect(result.current.friendsHasMore).toBe(true);
+  expect(result.current.isLoadingMore).toBe(true);
+  expect(cs.listFriends).toHaveBeenNthCalledWith(4, 'actor-2', {
+    offset: 50,
+    limit: 50,
+    detailSource: 'collaboration',
+  });
+
+  await act(async () => {
+    finishNew(page([{ id: 'new', name: 'New' }], 51, 50, false));
+    await newPage;
+  });
+  expect(result.current.friends.map((item) => item.id)).toEqual(['b', 'new']);
+  expect(result.current.friendsHasMore).toBe(false);
+  expect(result.current.isLoadingMore).toBe(false);
+});
+
+it.each(['success', 'failure'])('keeps a late friend page %s local to the friends tab', async (outcome) => {
+  let finishFriends!: (value: unknown) => void;
+  let finishMine!: (value: unknown) => void;
+  const friendPage = new Promise((resolve) => {
+    finishFriends = resolve;
+  });
+  const minePage = new Promise((resolve) => {
+    finishMine = resolve;
+  });
+  cs.listFriends
+    .mockResolvedValueOnce(page([{ id: 'f1', name: 'Friend' }], 51, 0, true))
+    .mockReturnValueOnce(friendPage);
+  cs.listMine
+    .mockResolvedValueOnce(page([{ id: 'm1', name: 'Mine' }], 51, 0, true))
+    .mockReturnValueOnce(minePage);
+
+  const { result } = renderHook(() => useGroupCollaborationPicker('actor-1', true, true));
+  await waitFor(() => expect(result.current.friendsHasMore).toBe(true));
+  act(() => result.current.loadMore());
+  act(() => result.current.setTab('mine'));
+  await waitFor(() => expect(result.current.mineHasMore).toBe(true));
+  expect(result.current.isLoadingMore).toBe(false);
+  act(() => result.current.loadMore());
+  expect(cs.listMine).toHaveBeenCalledTimes(2);
+
+  await act(async () => {
+    finishFriends(
+      outcome === 'success'
+        ? page([{ id: 'f2', name: 'Other' }], 51, 50, false)
+        : { ok: false, error: { friendlyMessage: 'Friend error' } },
+    );
+    await friendPage;
+  });
+  expect(result.current.error).toBeUndefined();
+  expect(result.current.isLoadingMore).toBe(true);
+  await act(async () => {
+    finishMine(page([{ id: 'm2', name: 'Also mine' }], 51, 50, false));
+    await minePage;
+  });
+  expect(result.current.mine.map((item) => item.id)).toEqual(['m1', 'm2']);
+  expect(result.current.isLoadingMore).toBe(false);
+
+  act(() => result.current.setTab('friends'));
+  expect(result.current.error).toBe(outcome === 'success' ? undefined : 'Friend error');
+  expect(result.current.friends.map((item) => item.id)).toEqual(outcome === 'success' ? ['f1', 'f2'] : ['f1']);
+  expect(cs.listFriends).toHaveBeenCalledTimes(2);
+});
+
 it('loads more candidates with the current search term', async () => {
   cs.listFriends.mockResolvedValue(page([], 0, 0, false));
   cs.listCandidates

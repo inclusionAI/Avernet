@@ -86,6 +86,8 @@ export function GroupParticipantPicker({
     : picker.tab === 'mine'
     ? picker.isLoadingMine
     : picker.isLoadingCandidates;
+  // 已有成员或本地搜索可能过滤掉整页，此时列表没有滚动事件。
+  const canLoadMoreFriends = picker.tab === 'friends' && picker.friendsHasMore;
   const selectedBots = selectedOptions.filter((bot) => selectedIds.includes(bot.id));
   const additionalBots = additionalRoutingOptions.filter(
     (bot) => !selectedIds.includes(bot.id) && routing?.states[bot.id]?.status !== 'non_service',
@@ -191,7 +193,7 @@ export function GroupParticipantPicker({
             <Skeleton.Block key={i} className="h-14 w-full rounded-xl" />
           ))}
         </div>
-      ) : visibleBots.length === 0 ? (
+      ) : visibleBots.length === 0 && !canLoadMoreFriends ? (
         <div className="rounded-lg border border-border bg-card">
           <Empty
             compact
@@ -245,7 +247,11 @@ export function GroupParticipantPicker({
                 onToggle={onToggle}
               />
             ))}
-            {picker.isLoadingMore && (
+            {canLoadMoreFriends ? (
+              <Button variant="ghost" size="sm" className="w-full" loading={picker.isLoadingMore} onClick={picker.loadMore}>
+                加载更多好友
+              </Button>
+            ) : picker.isLoadingMore && (
               <div className="px-4 py-3">
                 <Skeleton.Block className="h-6 w-full rounded-lg" />
               </div>

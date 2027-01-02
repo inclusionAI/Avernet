@@ -1,7 +1,7 @@
 import { Badge, Button, Modal, ModalContent, ModalHeader, ModalTitle } from '@/components/ui';
 import type { IdentityView } from '@/domain/collaboration';
 import type { CollaborationBotView } from '@/services/workspace/collaborationCandidateService';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useGroupCollaborationPicker } from '../../hooks/useGroupCollaborationPicker';
 import { GroupParticipantPicker } from '../Modals/GroupParticipantPicker';
 
@@ -22,8 +22,16 @@ function selectedBotsByIds(
   return selectedIds.map((id) => map.get(id)).filter((bot): bot is CollaborationBotView => Boolean(bot));
 }
 
-/** 添加成员弹窗：从当前身份的好友、自有 Bot 和可协作 Bot 中选择。 */
-export function AddMemberDialog({ open, existingIds, activeIdentity, onClose, onAddMany }: AddMemberDialogProps) {
+function AddMemberForm({ open, existingIds, activeIdentity, onClose, onAddMany }: AddMemberDialogProps) {
+  // 旧身份的提交可能在切换后才完成，不能影响新弹窗。
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   const picker = useGroupCollaborationPicker(activeIdentity?.id, open, activeIdentity?.kind === 'user');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -52,6 +60,7 @@ export function AddMemberDialog({ open, existingIds, activeIdentity, onClose, on
     if (selectedIds.length === 0 || submitting) return;
     setSubmitting(true);
     const success = await onAddMany(selectedIds);
+    if (!mounted.current) return;
     setSubmitting(false);
     if (success === selectedIds.length) onClose();
   };
@@ -87,6 +96,12 @@ export function AddMemberDialog({ open, existingIds, activeIdentity, onClose, on
       </ModalContent>
     </Modal>
   );
+}
+
+/** 添加成员弹窗：从当前身份的好友、自有 Bot 和可协作 Bot 中选择。 */
+export function AddMemberDialog(props: AddMemberDialogProps) {
+  const { activeIdentity } = props;
+  return <AddMemberForm {...props} key={`${activeIdentity?.kind}:${activeIdentity?.id}`} />;
 }
 
 export default AddMemberDialog;

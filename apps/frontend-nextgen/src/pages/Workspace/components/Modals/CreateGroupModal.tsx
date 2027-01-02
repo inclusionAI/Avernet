@@ -2,7 +2,7 @@ import { Modal, ModalContent } from '@/components/ui/Modal';
 import { resolveAuthenticatedDisplayName } from '@/domain/userIdentity';
 import { GROUP_CREATE_VIA_EXECUTE } from '@/services/workspace/groupCreateConfig';
 import { cn } from '@/utils/cn';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAllAvailableBots } from '../../hooks/useAllAvailableBots';
 import { useCollaborationTemplates } from '../../hooks/useCollaborationTemplates';
 import { useCreateGroup } from '../../hooks/useCreateGroup';
@@ -25,7 +25,7 @@ import { useGoalAutoSelect } from './useGoalAutoSelect';
 
 export type { CreateGroupModalProps } from './CreateGroupModal.types';
 
-export function CreateGroupModal({
+function CreateGroupForm({
   open,
   activeIdentity,
   authenticatedUserId,
@@ -36,6 +36,15 @@ export function CreateGroupModal({
   const { run, friendlyError, creating, clearError } = useCreateGroup();
   const { viewScope, changeViewScope, applyViewScope } = useCreateGroupViewScope(open, clearError);
   const humanNotify = useCreateGroupHumanNotifyMode(open, clearError);
+  // 旧身份的提交可能在切换后才完成，不能影响新弹窗。
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   const picker = useGroupCollaborationPicker(activeIdentity?.id, open, activeIdentity?.kind === 'user', activeIdentity?.kind);
   const [kind, setKind] = useState<GroupStrategyKind>('free_chat');
   const [name, setName] = useState('');
@@ -202,7 +211,7 @@ export function CreateGroupModal({
       },
       { viaExecute: enableTaskExecute },
     );
-    if (res.ok) onCreated(res.data);
+    if (mounted.current && res.ok) onCreated(res.data);
   };
 
   return (
@@ -294,6 +303,24 @@ export function CreateGroupModal({
       </ModalContent>
     </Modal>
   );
+}
+
+export function CreateGroupModal(props: CreateGroupModalProps) {
+  const { activeIdentity, open, onClose } = props;
+  // 身份首次加载前不接收输入，避免加载完成时重建表单丢失草稿。
+  if (!activeIdentity) {
+    return (
+      <Modal open={open} onOpenChange={(next) => !next && onClose()}>
+        <ModalContent size="sm" closeLabel="关闭发起协作弹窗">
+          <CreateGroupHeader />
+          <p role="status" className="text-sm text-muted-foreground">
+            当前身份尚未就绪，请稍候。若仍未加载，请刷新页面重试。
+          </p>
+        </ModalContent>
+      </Modal>
+    );
+  }
+  return <CreateGroupForm {...props} key={`${activeIdentity.kind}:${activeIdentity.id}`} />;
 }
 
 export default CreateGroupModal;

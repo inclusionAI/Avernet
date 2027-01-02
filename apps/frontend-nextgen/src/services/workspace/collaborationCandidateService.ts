@@ -234,20 +234,34 @@ export const collaborationCandidateService = {
 
   async listFriends(actorId: string, opts: ListFriendsOptions = {}): Promise<DomainResult<CollaborationBotPage>> {
     try {
-      const offset = opts.offset ?? 0;
-      const limit = opts.limit ?? 50;
+      const offset = Math.max(0, Math.trunc(opts.offset ?? 0));
+      const limit = Math.max(1, Math.min(100, Math.trunc(opts.limit ?? 50)));
       const actorType = opts.actorType ?? (actorId.startsWith('human_') ? 'human' : 'bot');
-      const relResp = await listFriendConnections<FriendConnectionSummaryDto>({
-        actor_type: actorType,
-        actor_id: actorType === 'human' ? resolveOpenApiUserId(actorId) : actorId,
-      });
-      const relationItems = relResp.data?.items ?? [];
+      const loadPage = (page: number) =>
+        listFriendConnections<FriendConnectionSummaryDto>({
+          actor_type: actorType,
+          actor_id: actorType === 'human' ? resolveOpenApiUserId(actorId) : actorId,
+          target_type: 'bot',
+          page,
+          page_size: limit,
+        });
+      const page = Math.floor(offset / limit) + 1;
+      const skip = offset % limit;
+      const { data } = await loadPage(page);
+      const current = data?.items ?? [];
+      const relationItems = current.slice(skip);
+      let total = data?.total ?? (page - 1) * limit + current.length;
+      // offset 不在页首时，只补齐下一页中属于当前窗口的记录。
+      if (skip > 0 && current.length === limit && page * limit < total) {
+        const { data: next } = await loadPage(page + 1);
+        relationItems.push(...(next?.items ?? []).slice(0, skip));
+        total = next?.total ?? total;
+      }
       const friendIds = Array.from(new Set(relationItems.map((item) => item.actor?.id).filter(Boolean) as string[]));
       const namesById = new Map<string, string | undefined>();
       relationItems.forEach((item) => {
         if (item.actor?.id && !namesById.has(item.actor.id)) namesById.set(item.actor.id, item.name);
       });
-      const total = relResp.data?.total ?? friendIds.length;
       if (friendIds.length === 0) {
         return { ok: true, data: { items: [], total, offset, limit, hasMore: false } };
       }
@@ -257,7 +271,7 @@ export const collaborationCandidateService = {
         : loadMetadataFriendDetails(actorId, friendIds, namesById));
       return {
         ok: true,
-        data: { items, total, offset, limit, hasMore: false },
+        data: { items, total, offset, limit, hasMore: offset + relationItems.length < total },
       };
     } catch {
       return {
