@@ -24,6 +24,7 @@ from secbaas.community.spi.sandbox.arca import (
     ArcaSandboxConnectionError,
     ArcaSandboxError,
     ArcaSandboxNotFoundError,
+    ArcaSandboxTimeoutError,
 )
 
 
@@ -470,6 +471,66 @@ async def test_execute_command_separates_confirmed_physical_connect_failure(
         await service.execute_command("physical", "true")
     assert error.value.code.value == expected
     if phase.endswith("before_exec"):
+        mock_sandbox.exec_command.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("phase", "exc", "expected", "exec_reached"),
+    [
+        # Connect-phase failures prove the command was never dispatched, so
+        # they must surface as connection/availability codes, never as
+        # COMMAND_FAILED (command never ran) — the observed incident was a
+        # connect failure reported as COMMAND_FAILED. Unconfirmed errors use
+        # the sibling default DEVICE_UNAVAILABLE; provider-confirmed ones use
+        # DEVICE_CONNECTION_FAILED via _connect_device.
+        (
+            "connect",
+            ArcaSandboxError("start rejected: pool drained"),
+            "DEVICE_UNAVAILABLE",
+            False,
+        ),
+        (
+            "connect",
+            ArcaSandboxTimeoutError("connect timed out"),
+            "DEVICE_UNAVAILABLE",
+            False,
+        ),
+        ("connect", RuntimeError("plugin blew up"), "DEVICE_UNAVAILABLE", False),
+        # Command-phase failures keep the COMMAND_* classification so
+        # callers can still distinguish "the command ran and failed"
+        # from "the sandbox could not be connected".
+        (
+            "exec",
+            ArcaSandboxError("start rejected: pool drained"),
+            "COMMAND_FAILED",
+            True,
+        ),
+        ("exec", RuntimeError("terminal blew up"), "COMMAND_FAILED", True),
+    ],
+)
+async def test_execute_command_uses_phase_specific_default_codes(
+    arca_credentials, mock_plugin, mock_sandbox, phase, exc, expected, exec_reached
+):
+    from secbaas.community.core.service.paas._arca_device_operations import (
+        ArcaDeviceOperations,
+    )
+
+    if phase == "connect":
+        mock_plugin.connect_sync_sandbox.side_effect = exc
+    else:
+        mock_sandbox.exec_command.side_effect = exc
+    service = ArcaPaasService(arca_credentials, mock_plugin)
+    # Pin the classification behaviour to the shared operations mixin this
+    # change targets, so the test fails loudly if ArcaPaasService is ever
+    # rewired away from it.
+    assert isinstance(service, ArcaDeviceOperations)
+
+    with pytest.raises(PaasError) as error:
+        await service.execute_command("physical", "true")
+
+    assert error.value.code.value == expected
+    if not exec_reached:
         mock_sandbox.exec_command.assert_not_called()
 
 
