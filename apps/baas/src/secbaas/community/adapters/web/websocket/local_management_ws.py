@@ -46,6 +46,7 @@ from fastapi import (
     status,
 )
 
+from secbaas.community.api.device_manage import DeviceCreationError
 from secbaas.community.bootstrap import ApplicationContainer
 from secbaas.community.logger import get_logger
 
@@ -545,11 +546,43 @@ async def local_management_websocket(
                 return
 
     except Exception as e:
+        # Surface the failure as a *structured* close frame instead of an
+        # opaque 1011 "internal error". Re-raising lets Starlette close the
+        # socket with code 1011 and an empty reason, so every registration
+        # and message-loop failure (a new machine whose Local template is
+        # not configured per WR-05, an ownership migration failure, a
+        # transient DB error during ``handle_mng_register``) is recorded by
+        # the platform monitor as an undifferentiated "WebSocket 1011
+        # internal error". The REST routers preserve the typed
+        # ``DeviceCreationError`` and re-raise it (see ``local_paas_router.py``);
+        # do the same here. Config/ownership failures are policy violations
+        # (1008) carrying the typed reason on the close frame, while genuinely
+        # unexpected errors stay 1011 but now advertise the exception type
+        # so the mng daemon and the monitor can attribute them.
         logger.error(
-            f"[WS_EXCEPTION] Unexpected error for machine_id={machine_id}: {type(e).__name__}: {e}",
+            f"[WS_CLOSE] Closing after handler error for machine_id={machine_id}: "
+            f"{type(e).__name__}: {e}",
             exc_info=True,
         )
-        raise
+        if isinstance(e, DeviceCreationError):
+            close_code = status.WS_1008_POLICY_VIOLATION
+        else:
+            close_code = status.WS_1011_INTERNAL_ERROR
+        reason = f"{type(e).__name__}: {e}"
+        # WebSocket close reason is capped at 123 UTF-8 bytes; truncate by
+        # bytes (not chars) so a multibyte char is never split.
+        reason = reason.encode("utf-8")[:100].decode("utf-8", errors="ignore")
+        try:
+            await websocket.close(code=close_code, reason=reason)
+        except Exception:
+            # The socket may already be closing (e.g. the error surfaced
+            # during ``receive``); teardown happens in ``finally`` anyway, so
+            # never mask the original handler failure by raising here.
+            logger.warning(
+                f"[WS_CLOSE] Could not send close frame for machine_id={machine_id}: "
+                f"{type(e).__name__}: {e}"
+            )
+        return
 
     finally:
         # D-DB05: Database update for disconnect (status=OFFLINE) before cleanup
