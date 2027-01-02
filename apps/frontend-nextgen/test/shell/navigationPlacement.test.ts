@@ -1,3 +1,4 @@
+/** @jest-environment jsdom */
 import { extendCapabilities } from '@/capabilities';
 import { getMergedNavigationItems } from '@/shell/navigation';
 import { Compass } from 'lucide-react';
@@ -83,4 +84,29 @@ it('ordinary overlays precede the adjacent management tail pair while explicit l
     'second-tail',
   ]);
   expect(getMergedNavigationItems()).toEqual(items);
+});
+
+it('places the enabled RSI workbench after existing management tail entries without replacing Evolution', () => {
+  const runtime = window as typeof window & { AVERNET_RUNTIME_CONFIG?: { RSI_ENABLED?: boolean } };
+  const before = runtime.AVERNET_RUNTIME_CONFIG;
+  extendCapabilities({
+    getInternalNavigationItems: () => ({
+      status: 'available',
+      value: [
+        { id: 'library', label: 'Library', path: '/library', icon: Compass, section: 'bot', description: '', placement: 'last' },
+      ],
+    }),
+  });
+  try {
+    runtime.AVERNET_RUNTIME_CONFIG = { RSI_ENABLED: true };
+    const management = getMergedNavigationItems().filter((item) => item.section === 'bot');
+    expect(management.slice(-4).map((item) => item.id)).toEqual(['task-escort', 'evolution-factory', 'library', 'rsi']);
+    expect(management.filter((item) => item.id === 'rsi')).toEqual([
+      expect.objectContaining({ label: 'RSI自主进化', path: '/rsi' }),
+    ]);
+    runtime.AVERNET_RUNTIME_CONFIG = { RSI_ENABLED: false };
+    expect(getMergedNavigationItems().some((item) => item.id === 'rsi')).toBe(false);
+  } finally {
+    runtime.AVERNET_RUNTIME_CONFIG = before;
+  }
 });

@@ -148,6 +148,7 @@ export const routeMetaList: RouteMeta[] = [
     navKey: 'task-escort',
     openCore: true,
   },
+  { path: '/rsi', title: 'RSI 自主进化', section: 'bot', navKey: 'rsi', openCore: true },
   {
     path: '/evolution-factory',
     title: '智能进化',

@@ -61,7 +61,13 @@ const noopAsync = async (): Promise<void> => {};
 const noop = () => {};
 
 describe('BotSessionSidebar', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it('可聊 bot 显示名称,不可聊 bot 显示并带禁用提示', () => {
+    // Keep the August fixture in the same year, outside the current week.
+    jest.useFakeTimers({ now: new Date(2026, 8, 15, 12) });
     const { container } = render(
       <BotSessionSidebar
         chatBots={bots}
