@@ -41,7 +41,16 @@ pub use transaction::{
 pub type DbResult<T> = Result<T, DbError>;
 
 /// Database plugin failures.
+///
+/// Marked `#[non_exhaustive]` so that downstream crates which match on this
+/// error type must include a catch-all arm: adding a new variant (for a new
+/// backend recovery class) then never breaks a downstream exhaustive match
+/// with an E0004 at a submodule bump. A catch-all that preserves the most
+/// appropriate existing behavior should be chosen — new, unrecognized
+/// recovery variants are backend-class failures and are handled like the
+/// existing backend variants.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum DbError {
     /// A transactional conditional write did not match its required row count.
     /// This error must be returned before committing, with all steps rolled back.
@@ -62,6 +71,21 @@ pub enum DbError {
     /// Backend-specific failure.
     #[error("database backend error: {0}")]
     Backend(String),
+
+    /// A lock-wait-classified [`DbError::Backend`] failure whose transaction
+    /// the backend wrapper CONFIRMED to have left no committed state: either
+    /// the transaction never started (SQLite `BEGIN` was busy — BEGIN is an
+    /// ordinary statement there), or the wrapper's explicit recovery
+    /// rollback succeeded after a statement-phase lock wait (MySQL 1205).
+    /// Transaction wrappers mint this marker only after checking their
+    /// rollback result; every other failure — commit result unknown,
+    /// rollback itself failed, other backends that did not confirm — stays
+    /// unmarked, and the marker's absence never proves a rollback. Callers
+    /// re-running a transaction must gate on
+    /// [`Self::is_lock_wait_timeout_rollback_confirmed`], not on
+    /// [`Self::is_lock_wait_timeout`] alone.
+    #[error("{0}")]
+    LockWaitTimeoutRolledBack(Box<Self>),
 
     /// A deadline set via
     /// [`DbPlugin::transaction_with_options`] elapsed between
@@ -84,9 +108,169 @@ impl DbError {
             Self::Backend(msg) => {
                 msg.contains("1062") || msg.contains("UNIQUE constraint failed")
             }
+            Self::LockWaitTimeoutRolledBack(inner) => inner.is_duplicate_key(),
             _ => false,
         }
     }
+
+    /// Returns true if this error represents a transient lock contention
+    /// failure: MySQL lock wait timeout (server error code 1205) or SQLite
+    /// `database is locked`.
+    ///
+    /// Classification keys on the ERROR CODE: MySQL's code is read only from
+    /// the trusted driver error header (`ERROR <sqlstate> (<code>): `, or the
+    /// mysql CLI's `ERROR <code> (<sqlstate>): `), never from digits that
+    /// happen to appear inside error text — a duplicate key value ending in
+    /// `1205` must not classify as a lock wait. SQLite reports busy through
+    /// the fixed driver phrase `database is locked`, accepted only behind
+    /// this workspace's own trusted plugin statement prefixes.
+    ///
+    /// This predicate says NOTHING about what happened to the transaction
+    /// the statement ran in: a failed rollback, an unknown commit result, or
+    /// a confirmed rollback are all classified the same. Callers that would
+    /// re-run a transaction must instead gate on
+    /// [`Self::is_lock_wait_timeout_rollback_confirmed`].
+    pub fn is_lock_wait_timeout(&self) -> bool {
+        match self {
+            Self::Backend(msg) => {
+                mysql_server_error_code(msg) == Some(1205) || sqlite_busy(msg)
+            }
+            Self::LockWaitTimeoutRolledBack(inner) => inner.is_lock_wait_timeout(),
+            _ => false,
+        }
+    }
+
+    /// Returns true for a lock-wait failure whose transaction recovery the
+    /// backend wrapper CONFIRMED: the transaction never started, or the
+    /// explicit recovery rollback succeeded (see
+    /// [`DbError::LockWaitTimeoutRolledBack`]). Re-running the operation
+    /// cannot replay committed state. Unknown recovery (commit result
+    /// ambiguous, rollback failed, backend without confirmed rollback) is
+    /// never reported through this predicate, so retriers keep the original
+    /// error and stay single-attempt.
+    pub fn is_lock_wait_timeout_rollback_confirmed(&self) -> bool {
+        match self {
+            Self::LockWaitTimeoutRolledBack(inner) => inner.is_lock_wait_timeout(),
+            _ => false,
+        }
+    }
+
+    /// Marks a lock-wait-classified `Backend` failure as confirmed rolled
+    /// back. Transaction wrappers call this only after their recovery
+    /// rollback succeeded, or after a busy `BEGIN` proved the transaction
+    /// never started. Every other error is returned unchanged, so error
+    /// identities for conditions, deadlines, and non-lock-wait backend
+    /// failures are untouched.
+    pub fn into_lock_wait_rollback_confirmed(self) -> Self {
+        if self.is_lock_wait_timeout() && matches!(self, Self::Backend(_)) {
+            Self::LockWaitTimeoutRolledBack(Box::new(self))
+        } else {
+            self
+        }
+    }
+}
+
+/// Read the MySQL server error code out of a backend error message, trusting
+/// only the driver-produced header shapes:
+///
+/// - mysql_async `ServerError` Display: `ERROR <sqlstate> (<code>): <message>`
+///   (for example `ERROR HY000 (1205): Lock wait timeout exceeded; ...`).
+/// - mysql CLI form: `ERROR <code> (<sqlstate>): <message>`.
+///
+/// The code is never searched for as loose digits: a business value embedded
+/// in the message (e.g. `Duplicate entry '...:56ac1205'`) cannot match, because
+/// only a full, well-formed header contributes a code. The first well-formed
+/// header wins; drivers emit exactly one.
+fn mysql_server_error_code(message: &str) -> Option<u16> {
+    let mut search_from = 0;
+    while let Some(offset) = message[search_from..].find("ERROR ") {
+        let after_marker = &message[search_from + offset + "ERROR ".len()..];
+        if let Some(code) = mysql_error_code_sqlstate_first(after_marker) {
+            return Some(code);
+        }
+        if let Some(code) = mysql_error_code_code_first(after_marker) {
+            return Some(code);
+        }
+        // Skip past this occurrence; an unmatched "ERROR " inside a business
+        // value must not shadow a later real header.
+        search_from += offset + 1;
+    }
+    None
+}
+
+/// A five-character SQLSTATE: uppercase alphanumeric, exactly `HY000`-shaped.
+fn is_sqlstate(bytes: &[u8]) -> bool {
+    bytes.len() == 5 && bytes.iter().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+}
+
+/// `HY000 (1205): ` → 1205. Requires a five-character SQLSTATE, ` (`, then
+/// 1..=5 code digits closed by `):`.
+fn mysql_error_code_sqlstate_first(text: &str) -> Option<u16> {
+    let bytes = text.as_bytes();
+    // "HY000 (0): " is the shortest well-formed header.
+    if bytes.len() < 10 || !is_sqlstate(&bytes[..5]) || bytes[5] != b' ' || bytes[6] != b'(' {
+        return None;
+    }
+    let Some(digits_end) = (7..bytes.len()).find(|&i| !bytes[i].is_ascii_digit()) else {
+        return None;
+    };
+    if digits_end <= 7 || digits_end > 12 || bytes.get(digits_end) != Some(&b')') {
+        return None;
+    }
+    if bytes.get(digits_end + 1) != Some(&b':') {
+        return None;
+    }
+    std::str::from_utf8(&bytes[7..digits_end])
+        .ok()?
+        .parse::<u16>()
+        .ok()
+}
+
+/// `1205 (HY000): ` → 1205 (mysql CLI order). Requires 1..=5 code digits,
+/// then ` (`, a five-character SQLSTATE, and `):`.
+fn mysql_error_code_code_first(text: &str) -> Option<u16> {
+    let bytes = text.as_bytes();
+    let Some(digits_end) = (0..bytes.len()).find(|&i| !bytes[i].is_ascii_digit()) else {
+        return None;
+    };
+    if digits_end == 0
+        || digits_end > 5
+        || bytes.get(digits_end) != Some(&b' ')
+        || bytes.get(digits_end + 1) != Some(&b'(')
+    {
+        return None;
+    }
+    let state_start = digits_end + 2;
+    if bytes.len() < state_start + 7
+        || !is_sqlstate(&bytes[state_start..state_start + 5])
+        || bytes[state_start + 5] != b')'
+        || bytes[state_start + 6] != b':'
+    {
+        return None;
+    }
+    std::str::from_utf8(&bytes[..digits_end])
+        .ok()?
+        .parse::<u16>()
+        .ok()
+}
+
+/// Trusted statement prefixes the local SQLite plugin mints around driver
+/// errors. A busy SQLite is only believed behind one of these, so a business
+/// value reading "database is locked" cannot spoof the classification.
+const SQLITE_BUSY_PREFIXES: [&str; 5] = [
+    "begin sqlite transaction: ",
+    "execute sqlite statement: ",
+    "run sqlite query: ",
+    "read sqlite row: ",
+    "commit sqlite transaction: ",
+];
+
+fn sqlite_busy(message: &str) -> bool {
+    SQLITE_BUSY_PREFIXES.iter().any(|prefix| {
+        message
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest == "database is locked")
+    })
 }
 
 /// Database scalar value used for SQL parameters and row columns.
@@ -597,229 +781,4 @@ impl FromDbColumn for Vec<u8> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::Arc;
-
-    fn must<T>(result: DbResult<T>) -> T {
-        match result {
-            Ok(value) => value,
-            Err(err) => panic!("expected Ok, got {}", err),
-        }
-    }
-
-    #[test]
-    fn db_plugin_is_object_safe() {
-        fn _assert<T: DbPlugin>() {}
-        fn _assert_dyn(_: Arc<dyn DbPlugin>) {}
-    }
-
-    #[test]
-    fn db_row_typed_getters_are_predictable() {
-        let row = DbRow::new(BTreeMap::from([
-            ("name".to_string(), DbValue::from("alice")),
-            ("count".to_string(), DbValue::from(3_i64)),
-            ("big".to_string(), DbValue::from(i64::from(i32::MAX) + 1)),
-            ("enabled".to_string(), DbValue::from(true)),
-            ("payload".to_string(), DbValue::from(b"blob".to_vec())),
-        ]));
-
-        assert_eq!(must(row.get_string("name")), Some("alice".to_string()));
-        assert_eq!(must(row.get_i64("count")), Some(3));
-        assert_eq!(must(row.get_bool("enabled")), Some(true));
-        assert_eq!(must(row.get_bytes("payload")), Some(b"blob".to_vec()));
-        assert_eq!(must(row.get_string("missing")), None);
-        assert_eq!(must(db_get_column::<String>(&row, "name")), "alice");
-        assert_eq!(must(db_get_column_opt::<i64>(&row, "count")), Some(3));
-        assert_eq!(must(db_get_column::<i32>(&row, "count")), 3);
-        assert_eq!(must(db_get_column::<u64>(&row, "count")), 3);
-        assert_eq!(must(db_get_column::<u32>(&row, "count")), 3);
-        assert!(must(db_get_column::<bool>(&row, "enabled")));
-        assert_eq!(must(db_get_column::<Vec<u8>>(&row, "payload")), b"blob");
-        assert!(matches!(
-            db_get_column::<i32>(&row, "big"),
-            Err(DbError::Conversion(_))
-        ));
-    }
-
-    #[test]
-    fn transaction_params_resolve_only_prior_query_results() {
-        let statement = DbStatement::with_transaction_params(
-            "INSERT INTO target (name, payload, marker) VALUES (?, ?, ?)",
-            vec![
-                DbTransactionParam::query_result(0, 0, "name"),
-                DbTransactionParam::query_result(0, 0, "payload"),
-                DbTransactionParam::value("literal"),
-            ],
-        );
-        let completed = vec![DbTransactionStepResult::Rows(vec![DbRow::new(
-            BTreeMap::from([
-                ("name".to_string(), DbValue::from("alpha")),
-                ("payload".to_string(), DbValue::from(b"bytes".to_vec())),
-            ]),
-        )])];
-
-        assert_eq!(
-            must(statement.resolve_transaction_params(&completed, 1)),
-            vec![
-                DbValue::from("alpha"),
-                DbValue::from(b"bytes".to_vec()),
-                DbValue::from("literal"),
-            ]
-        );
-        assert!(matches!(
-            statement.standalone_params(),
-            Err(DbError::InvalidInput(_))
-        ));
-        assert!(matches!(
-            statement.resolve_transaction_params(&completed, 0),
-            Err(DbError::InvalidInput(_))
-        ));
-    }
-
-    #[test]
-    fn transaction_id_validation_accepts_the_full_unsigned_range() {
-        let check = |value| {
-            let row = DbRow::new(BTreeMap::from([("id".to_string(), value)]));
-            DbStatement::new("SELECT id").with_transaction_u64_columns(["id"])
-                .validate_transaction_u64_columns(&[row])
-        };
-        for value in [DbValue::I64(0), DbValue::U64(i64::MAX as u64 + 1), DbValue::U64(u64::MAX)] {
-            must(check(value));
-        }
-        for value in [DbValue::I64(-1), DbValue::Null, DbValue::from("1")] {
-            assert!(matches!(check(value), Err(DbError::Conversion(_))));
-        }
-    }
-
-    #[test]
-    fn transaction_params_default_only_an_absent_optional_query_row() {
-        let statement = DbStatement::new("UPDATE target SET selected = ? WHERE id = ?")
-            .bind_optional_query_result(0, 0, "id", 0_u64)
-            .bind_optional_query_result(0, 1, "id", 0_u64);
-        let completed = vec![DbTransactionStepResult::Rows(vec![DbRow::new(
-            BTreeMap::from([("id".to_string(), DbValue::from(17_u64))]),
-        )])];
-
-        assert_eq!(
-            must(statement.resolve_transaction_params(&completed, 1)),
-            vec![DbValue::from(17_u64), DbValue::from(0_u64)]
-        );
-        let missing_column = [DbTransactionStepResult::Rows(vec![DbRow::empty()])];
-        assert!(statement.resolve_transaction_params(&missing_column, 1).is_err());
-        assert!(statement.resolve_transaction_params(&[], 1).is_err());
-        assert!(statement.standalone_params().is_err());
-    }
-
-    #[test]
-    fn transaction_params_reject_execute_results() {
-        let statement = DbStatement::with_transaction_params(
-            "UPDATE target SET name = ?",
-            vec![DbTransactionParam::query_result(0, 0, "name")],
-        );
-        let completed = vec![DbTransactionStepResult::Executed(DbExecuteResult {
-            affected_rows: 1,
-            last_insert_id: None,
-        })];
-
-        assert!(matches!(
-            statement.resolve_transaction_params(&completed, 1),
-            Err(DbError::InvalidInput(_))
-        ));
-    }
-
-    #[test]
-    fn db_sql_flavor_now() {
-        assert_eq!(DbSqlFlavor::Mysql.now(), "NOW()");
-        assert_eq!(DbSqlFlavor::Sqlite.now(), "CURRENT_TIMESTAMP");
-    }
-
-    #[test]
-    fn db_sql_flavor_insert_or_ignore() {
-        assert_eq!(DbSqlFlavor::Mysql.insert_or_ignore(), "INSERT IGNORE");
-        assert_eq!(DbSqlFlavor::Sqlite.insert_or_ignore(), "INSERT OR IGNORE");
-    }
-
-    #[test]
-    fn db_sql_flavor_on_conflict_update_mysql() {
-        let sql = DbSqlFlavor::Mysql.on_conflict_update(
-            &["group_id", "env"],
-            &["status", "driver_bot"],
-            &[("gmt_modified", "NOW()")],
-        );
-        assert_eq!(
-            sql,
-            "ON DUPLICATE KEY UPDATE status=VALUES(status), driver_bot=VALUES(driver_bot), gmt_modified=NOW()"
-        );
-    }
-
-    #[test]
-    fn db_sql_flavor_on_conflict_update_sqlite() {
-        let sql = DbSqlFlavor::Sqlite.on_conflict_update(
-            &["group_id", "env"],
-            &["status", "driver_bot"],
-            &[("gmt_modified", "CURRENT_TIMESTAMP")],
-        );
-        assert_eq!(
-            sql,
-            "ON CONFLICT(group_id, env) DO UPDATE SET status=excluded.status, driver_bot=excluded.driver_bot, gmt_modified=CURRENT_TIMESTAMP"
-        );
-    }
-
-    #[test]
-    fn db_sql_flavor_on_conflict_nothing() {
-        assert_eq!(
-            DbSqlFlavor::Mysql.on_conflict_nothing(&["group_id", "env"]),
-            "ON DUPLICATE KEY UPDATE group_id=group_id"
-        );
-        assert_eq!(
-            DbSqlFlavor::Sqlite.on_conflict_nothing(&["group_id", "env"]),
-            "ON CONFLICT(group_id, env) DO NOTHING"
-        );
-    }
-
-    #[test]
-    fn db_sql_flavor_iif() {
-        assert_eq!(DbSqlFlavor::Mysql.iif("a", "b", "c"), "IF(a, b, c)");
-        assert_eq!(DbSqlFlavor::Sqlite.iif("a", "b", "c"), "IIF(a, b, c)");
-    }
-
-    #[test]
-    fn db_sql_flavor_unix_ts() {
-        assert_eq!(DbSqlFlavor::Mysql.unix_ts("gmt_create"), "UNIX_TIMESTAMP(gmt_create)");
-        assert_eq!(
-            DbSqlFlavor::Sqlite.unix_ts("gmt_create"),
-            "CAST(strftime('%s',gmt_create) AS INTEGER)"
-        );
-    }
-
-    #[test]
-    fn db_sql_flavor_from_unix_param() {
-        assert_eq!(DbSqlFlavor::Mysql.from_unix_param(), "FROM_UNIXTIME(?)");
-        assert_eq!(DbSqlFlavor::Sqlite.from_unix_param(), "datetime(?,'unixepoch')");
-    }
-
-    #[test]
-    fn db_sql_flavor_set_modified_now() {
-        assert_eq!(DbSqlFlavor::Mysql.set_modified_now(), "gmt_modified = NOW()");
-        assert_eq!(DbSqlFlavor::Sqlite.set_modified_now(), "gmt_modified = CURRENT_TIMESTAMP");
-    }
-
-    #[test]
-    fn db_error_is_duplicate_key_mysql() {
-        let err = DbError::Backend("Error 1062: Duplicate entry".to_string());
-        assert!(err.is_duplicate_key());
-    }
-
-    #[test]
-    fn db_error_is_duplicate_key_sqlite() {
-        let err = DbError::Backend("UNIQUE constraint failed: bcs_bots.uk_bot_env".to_string());
-        assert!(err.is_duplicate_key());
-    }
-
-    #[test]
-    fn db_error_is_duplicate_key_false() {
-        let err = DbError::Backend("connection refused".to_string());
-        assert!(!err.is_duplicate_key());
-    }
-}
+mod error_tests;

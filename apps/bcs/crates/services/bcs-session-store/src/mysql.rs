@@ -236,9 +236,31 @@ impl MySqlSessionStore {
             steps.extend(event_plan.steps);
         }
 
-        self.db
-            .transaction(steps)
-            .await
+        // A lock wait timeout (MySQL statement code 1205) hits the scope
+        // epoch anchor of this transaction while an unrelated external
+        // transaction holds the group's epoch row; a busy SQLite BEGIN is
+        // the same contention surface before the transaction starts. A
+        // statement-phase lock wait alone does NOT prove the transaction
+        // rolled back, so the retry is gated on the backend wrapper's
+        // recovery evidence: only a failure the wrapper confirmed left no
+        // committed state (confirmed rollback, or a busy BEGIN that never
+        // started) is re-run once — duplicate keys, failed rollbacks,
+        // commit-ambiguous backend errors all keep the single-attempt
+        // semantics and surface their original error.
+        let outcome = self.db.transaction(steps.clone()).await;
+        let outcome = match outcome {
+            Err(error) if error.is_lock_wait_timeout_rollback_confirmed() => {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                info!(
+                    env = %self.env,
+                    session_id = %session_id,
+                    "retrying session insert transaction after rollback-confirmed lock wait"
+                );
+                self.db.transaction(steps).await
+            }
+            outcome => outcome,
+        };
+        outcome
             .map_err(|e| match e {
                 DbError::ConditionFailed { .. } => ServiceError::Conflict("session_type_conflict".into()),
                 other => ServiceError::InternalError(format!("session insert: {other}")),

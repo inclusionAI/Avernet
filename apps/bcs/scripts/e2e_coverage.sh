@@ -277,6 +277,7 @@ if [[ "$aggregate_only" -eq 0 ]]; then
   bash "$bcs_dir/scripts/caller_e2e_coverage.sh" || e2e_status=$?
   bash "$bcs_dir/scripts/oauth_e2e_coverage.sh" || e2e_status=$?
   bash "$bcs_dir/scripts/cell_e2e_coverage.sh" || e2e_status=$?
+  bash "$bcs_dir/scripts/db_contract_e2e_coverage.sh" || e2e_status=$?
 else
   if [[ ! -f "$bcs_log" || ! -f "$cli_coverage_log" ]]; then
     echo "aggregate-only requires existing shared-story HTTP and CLI logs" >&2
@@ -357,7 +358,11 @@ if [[ "$no_stop" -eq 0 ]]; then
   # so filter by source path via --ignore-filename-regex, which report supports.
   # The Cell companion contributes coverage of the public crates. Its own
   # test harness should not contribute to runtime line or method coverage.
-  cov_ignore_regex='(test-support/bcs-test-support|tools/bcs-rule-bot|tools/bcs-admin|tools/bcs-bridge|plugins/bcs-db-mysql|plugins/bcs-llm-anthropic|auxiliary/ding-logger)/|bcs-dist-gateway-http/tests/cell_failover([./]|$)'
+  # The db-contract companion is the same pattern for the database
+  # error-contract lines (lock-wait classification, busy-BEGIN marker,
+  # session-insert retry) no e2e story can drive; its test sources stay out
+  # of the runtime report the same way cell_failover's do.
+  cov_ignore_regex='(test-support/bcs-test-support|tools/bcs-rule-bot|tools/bcs-admin|tools/bcs-bridge|plugins/bcs-db-mysql|plugins/bcs-llm-anthropic|auxiliary/ding-logger)/|bcs-dist-gateway-http/tests/cell_failover([./]|$)|services/bcs-session-store/tests/|services/bcs-edge-permission-store/tests/directed_(busy_lock|support)|plugins/bcs-db-local/tests/begin_busy_regression|plugin-api/bcs-db-api/src/error_tests'
   set +e
   report_status=0
   (

@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import time
@@ -61,10 +62,10 @@ root = pathlib.Path(os.environ['CASE_ROOT'])
 sys.exit(int(os.environ.get('BUILD_RC','0')))
 ''')
     cargo.chmod(0o755)
-    for name in ('caller', 'oauth', 'cell'):
+    for name in ('caller', 'oauth', 'cell', 'db_contract'):
         (scripts / f'{name}_e2e_coverage.sh').write_text(f'''#!/bin/bash
 set -eu
-{('test "$1" = --run-only' if name != 'cell' else 'test "$#" = 0')}
+{('test "$1" = --run-only' if name in ('caller', 'oauth') else 'test "$#" = 0')}
 test -f "$CASE_ROOT/build.json"
 test "$BCS_E2E_DIAGNOSTICS_DIR" = "$CASE_ROOT/reports/grpc-binding"
 touch "$CASE_ROOT/{name}-started"
@@ -98,17 +99,21 @@ def command(root):
             '--report-dir', str(root / 'reports')]
 
 
-@pytest.mark.parametrize('caller_rc,oauth_rc,cell_rc', [('0', '0', '0'), ('17', '0', '0'),
-                                                       ('0', '19', '0'), ('0', '0', '21')])
+@pytest.mark.parametrize('caller_rc,oauth_rc,cell_rc,db_contract_rc',
+                         [('0', '0', '0', '0'), ('17', '0', '0', '0'),
+                          ('0', '19', '0', '0'), ('0', '0', '21', '0'),
+                          ('0', '0', '0', '13')])
 def test_builds_companion_bins_once_then_overlaps_and_joins_all_runs(
-    companion_repo, caller_rc, oauth_rc, cell_rc,
+    companion_repo, caller_rc, oauth_rc, cell_rc, db_contract_rc,
 ):
     root, env = companion_repo
     result = subprocess.run(
-        command(root), env={**env, 'CALLER_RC': caller_rc, 'OAUTH_RC': oauth_rc, 'CELL_RC': cell_rc},
+        command(root), env={**env, 'CALLER_RC': caller_rc, 'OAUTH_RC': oauth_rc,
+                            'CELL_RC': cell_rc, 'DB_CONTRACT_RC': db_contract_rc},
         capture_output=True, text=True, timeout=15,
     )
-    assert result.returncode == (int(caller_rc) or int(oauth_rc) or int(cell_rc)), result.stderr
+    assert result.returncode == (int(caller_rc) or int(oauth_rc) or int(cell_rc)
+                                 or int(db_contract_rc)), result.stderr
     build = json.loads((root / 'build.json').read_text())
     assert build['args'] == ['build', '-p', 'bcs', '--features', 'test-utils',
                              '--bin', 'bcs-caller-e2e', '--bin', 'bcs-oauth-e2e']
@@ -116,10 +121,12 @@ def test_builds_companion_bins_once_then_overlaps_and_joins_all_runs(
     assert build['target'].endswith('target/cov-e2e/llvm-cov-target')
     assert (root / 'caller-finished').exists() and (root / 'oauth-finished').exists()
     assert (root / 'cell-finished').exists()
+    assert (root / 'db_contract-finished').exists()
     timings = json.loads((root / 'reports/companion-timings.json').read_text())
     assert timings['phases']['caller']['exit_code'] == int(caller_rc)
     assert timings['phases']['oauth']['exit_code'] == int(oauth_rc)
     assert timings['phases']['cell']['exit_code'] == int(cell_rc)
+    assert timings['phases']['db_contract']['exit_code'] == int(db_contract_rc)
     assert timings['status'] == ('passed' if result.returncode == 0 else 'failed')
     assert (root / 'target/cov-e2e/llvm-cov-target/bcs-shared.profraw').read_text() == 'do not remove'
 
@@ -132,6 +139,7 @@ def test_failed_build_invalidates_prior_success_and_does_not_start_tests(compani
     assert not (root / 'caller-started').exists()
     assert not (root / 'oauth-started').exists()
     assert not (root / 'cell-started').exists()
+    assert not (root / 'db_contract-started').exists()
 
 
 def test_sigterm_stops_owned_descendants_and_records_failure(companion_repo):
@@ -205,3 +213,56 @@ def test_run_only_wrappers_use_prebuilt_bins_without_touching_shared_evidence(tm
                             env=env, capture_output=True, text=True)
     assert result.returncode != 0
     assert not events.exists()
+
+
+def test_session_lock_retry_story_resolves_the_live_sqlite_layouts(tmp_path, monkeypatch):
+    """Pin the story's database resolution to the layouts that own the live DB.
+
+    The singlebox-coverage job exports STANDALONE_RUNTIME_DIR (never
+    BCS_DATA_DIR) to the e2e suite, so the priority chain is: an explicit
+    --db-file override, then BCS_DATA_DIR, then the standalone runtime dir
+    (the coverage stack and a manual `singlebox.sh --standalone start` share
+    the same <runtime>/bcs_data shape). A candidate that is not a SQLite
+    database must never be picked.
+    """
+    sys.path.insert(0, str(ROOT / 'apps/bcs/scripts/e2e-test'))
+    try:
+        monkeypatch.delenv('BCS_DATA_DIR', raising=False)
+        monkeypatch.delenv('STANDALONE_RUNTIME_DIR', raising=False)
+        import session_lock_retry_story
+
+        def make_sqlite(directory):
+            directory.mkdir(parents=True, exist_ok=True)
+            database = directory / 'bcs.db'
+            connection = sqlite3.connect(database)
+            connection.execute('CREATE TABLE probe (id INTEGER)')
+            connection.commit()
+            connection.close()
+            return database
+
+        explicit = make_sqlite(tmp_path / 'explicit')
+        data_dir_db = make_sqlite(tmp_path / 'data-dir')
+        runtime_db = make_sqlite(tmp_path / 'runtime' / 'bcs_data')
+
+        # 1. An explicit --db-file wins over every environment hint.
+        monkeypatch.setenv('BCS_DATA_DIR', str(tmp_path / 'data-dir'))
+        monkeypatch.setenv('STANDALONE_RUNTIME_DIR', str(tmp_path / 'runtime'))
+        assert session_lock_retry_story.resolve_database_file(str(explicit)) == explicit
+
+        # 2. BCS_DATA_DIR outranks the standalone runtime layout.
+        assert session_lock_retry_story.resolve_database_file(None) == data_dir_db
+
+        # 3. Without BCS_DATA_DIR, the coverage stack's exported
+        #    STANDALONE_RUNTIME_DIR resolves its <runtime>/bcs_data/bcs.db.
+        monkeypatch.delenv('BCS_DATA_DIR')
+        assert session_lock_retry_story.resolve_database_file(None) == runtime_db
+
+        # 4. A directory whose bcs.db is not a SQLite database is skipped in
+        #    favor of a lower-priority, real candidate.
+        decoy_dir = tmp_path / 'decoy'
+        decoy_dir.mkdir()
+        (decoy_dir / 'bcs.db').write_bytes(b'not a sqlite database file')
+        monkeypatch.setenv('BCS_DATA_DIR', str(decoy_dir))
+        assert session_lock_retry_story.resolve_database_file(None) == runtime_db
+    finally:
+        sys.path.remove(str(ROOT / 'apps/bcs/scripts/e2e-test'))

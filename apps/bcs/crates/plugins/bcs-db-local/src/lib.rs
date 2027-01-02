@@ -274,7 +274,13 @@ impl DbPlugin for LocalSqliteDbPlugin {
         };
         let tx = connection
             .transaction_with_behavior(behavior)
-            .map_err(|err| DbError::Backend(format!("begin sqlite transaction: {}", err)))?;
+            .map_err(|err| {
+                // SQLite's BEGIN is an ordinary statement: a busy BEGIN
+                // means the transaction never started, which is the
+                // replay-safe not-started case for lock-wait retries.
+                DbError::Backend(format!("begin sqlite transaction: {}", err))
+                    .into_lock_wait_rollback_confirmed()
+            })?;
         profile_elapsed("sqlite.begin", transaction_started);
         let transaction_started = profile_start();
         let deadline_started = std::time::Instant::now();

@@ -68,6 +68,7 @@ pub(crate) fn deterministic_rollback(err: &DbError) -> bool {
         DbError::ConditionFailed { .. }
             | DbError::InvalidInput(_)
             | DbError::Backend(_)
+            | DbError::LockWaitTimeoutRolledBack(_)
     )
 }
 
@@ -395,3 +396,58 @@ pub(crate) fn final_guard_consume(
 
 /// Marker column name of the shared count guards.
 pub(crate) const GUARD_COLUMN: &'static str = "ok";
+
+#[cfg(test)]
+mod deterministic_rollback_tests {
+    use super::*;
+
+    fn confirmed_lock_wait() -> DbError {
+        DbError::Backend(
+            "ERROR HY000 (1205): Lock wait timeout exceeded; try restarting transaction".into(),
+        )
+        .into_lock_wait_rollback_confirmed()
+    }
+
+    #[test]
+    fn confirmed_lock_wait_rollback_stays_in_retry_budget() {
+        // Regression guard: `DbError::LockWaitTimeoutRolledBack` was
+        // added to the shared error type without updating this
+        // predicate, so a confirmed-clean rollback fell through to
+        // `matches!` returning false and degraded the bounded retry
+        // into a hard `retire_failed`. A confirmed rollback left no
+        // committed state, so the next attempt's fresh pre-read of
+        // branch state and the pending set re-classifies it exactly
+        // like any other `Backend` failure.
+        let err = confirmed_lock_wait();
+        assert!(matches!(err, DbError::LockWaitTimeoutRolledBack(_)));
+        assert!(deterministic_rollback(&err));
+    }
+
+    #[test]
+    fn bare_backend_lock_wait_still_retries() {
+        let err = DbError::Backend(
+            "ERROR HY000 (1205): Lock wait timeout exceeded; try restarting transaction".into(),
+        );
+        assert!(deterministic_rollback(&err));
+    }
+
+    #[test]
+    fn timeout_stays_terminal() {
+        // Deadline-elapsed outcomes map to `retire_uncertain`; they
+        // stay outside the deterministic-rollback set.
+        assert!(!deterministic_rollback(&DbError::Timeout));
+    }
+
+    #[test]
+    fn invalid_input_still_retries() {
+        assert!(deterministic_rollback(&DbError::InvalidInput("guard".into())));
+    }
+
+    #[test]
+    fn condition_failed_still_retries() {
+        assert!(deterministic_rollback(&DbError::ConditionFailed {
+            expected: 1,
+            actual: 0,
+        }));
+    }
+}

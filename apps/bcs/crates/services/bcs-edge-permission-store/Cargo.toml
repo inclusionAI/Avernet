@@ -28,6 +28,9 @@ bcs-db-mysql    = { workspace = true }
 mysql_async     = { workspace = true }
 bcs-db-local = { workspace = true }
 bcs-test-support = { workspace = true }
+# directed_busy_lock.rs holds SQLite's write lock from a second connection.
+tempfile = { workspace = true }
+rusqlite = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
