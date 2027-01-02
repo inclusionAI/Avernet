@@ -4,6 +4,8 @@ Record durable app-scoped decisions with status, context, rationale, consequence
 
 [Repository decisions](../../../../docs/adr/README.md) remain authoritative for decisions with system-wide scope. Before adding an app decision, check the relevant existing app contracts and repository ADRs; link them rather than moving or duplicating them. An index alone does not assert that an app-specific decision has been accepted.
 
+In `## Evidence`, `community:` paths resolve under `apps/backend/`, unlabeled paths under `apps/backend/` or the repo root, and `enterprise:` entries are informational. As in BaaS, `scripts/check_adr_docs.py` validates relative inline-code paths from each allowed root (including top-level paths/files at an allowed root and glob or brace forms such as `src*`, `README.*`, or `src/{a,b}.py`), requires every expanded alternative to resolve inside one of the allowed roots once a glob or brace form is recognized, ignores `#fragment` and numeric `:N`/`:N-M` line suffixes, and splits comma/semicolon/`and`/`or` lists. Absolute paths, URLs, unrecognized bare names, and paths whose first segment is not a recognized top-level directory or file of the app or repository root (such as `plugins/...` or `core/repository/...`) are not checked.
+
 ## Existing repository decisions relevant to Backend and its integrations
 
 These decisions remain at repository scope. Check each decision’s status and scope; inclusion here does not make every decision Backend-owned.
