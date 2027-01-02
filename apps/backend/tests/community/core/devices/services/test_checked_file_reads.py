@@ -194,3 +194,84 @@ async def test_checked_local_read_propagates_permission_error(tmp_path, monkeypa
     monkeypatch.setattr(local_device_filesystem.os, 'stat', denied)
     with pytest.raises(PermissionError):
         await LocalDeviceFileSystem().read_file_checked(str(tmp_path / 'x'))
+
+
+def _baas_fs_with_transport(transport):
+    return BaasDeviceFileSystem(transport=transport, conn_info={}, path_mapper=lambda p: p)
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_classifies_upstream_5xx_as_unavailable():
+    """An upstream 5xx on ``/api/file/rmtree`` is the same transitional
+    unavailability ``list_dir``/``read_file`` classify (PR #5791): the device
+    cannot serve the delete *now*, which is a temporary connection fault, not a
+    definitive refusal. So it raises ``DeviceConnectionUnavailableError``
+    (→ public 502/503 "temporarily unavailable" bounded blip), NOT ``False``
+    that the routes would answer as a ``[Public 502] ... Delete storage failed``
+    defect sample.
+    """
+    transport = MagicMock()
+    transport.post.return_value = httpx.Response(
+        500, request=httpx.Request('POST', 'https://example.test')
+    )
+    fs = _baas_fs_with_transport(transport)
+    with pytest.raises(DeviceConnectionUnavailableError):
+        await fs.delete_tree('/ws/skills/fp-check1228')
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_keeps_4xx_refusal_as_false():
+    """A device-semantic refusal (4xx) is not unavailability — it must stay
+    ``False`` so the public routes keep their documented 502 ``Delete storage
+    failed`` / 404 not-found refusal answers.
+    """
+    transport = MagicMock()
+    transport.post.return_value = httpx.Response(
+        404, request=httpx.Request('POST', 'https://example.test')
+    )
+    fs = _baas_fs_with_transport(transport)
+    assert await fs.delete_tree('/ws/skills/fp-check1228') is False
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_keeps_transport_timeout_false_and_unretried():
+    """A transport fault (read timeout / connect error — httpx.RequestError) on
+    a non-idempotent rmtree leaves the post-delete state unknown: the upstream
+    never returned a positive verdict, so the mutation is fail-closed. Unlike a
+    positive 5xx *response* (which is classified to ``DeviceConnectionUnavailable
+    Error`` so the public routes answer a bounded 503), a silent transport fault
+    stays ``False`` — preserving the existing ``delete_tree``/``delete_file`` bool
+    contract that ``test_write_file_and_deletes_never_retried`` encodes and that
+    every bool-shaped caller (including the fire-and-forget legacy DELETE path)
+    depends on. One-shot: a transport fault is not retried.
+
+    A boolean keeps the contract symmetric with the 4xx-refusal ``False`` and
+    the generic-exception ``False`` cases already covered by
+    ``test_baas_device_filesystem``; only a positive upstream 5xx is promoted.
+    """
+    transport = MagicMock()
+    transport.post.side_effect = httpx.ReadTimeout('read timed out')
+    fs = _baas_fs_with_transport(transport)
+    assert await fs.delete_tree('/ws/skills/fp-check1228') is False
+    assert transport.post.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_delete_file_classifies_upstream_5xx_as_unavailable():
+    transport = MagicMock()
+    transport.post.return_value = httpx.Response(
+        502, request=httpx.Request('POST', 'https://example.test')
+    )
+    fs = _baas_fs_with_transport(transport)
+    with pytest.raises(DeviceConnectionUnavailableError):
+        await fs.delete_file('/ws/a.txt')
+
+
+@pytest.mark.asyncio
+async def test_delete_file_keeps_4xx_refusal_as_false():
+    transport = MagicMock()
+    transport.post.return_value = httpx.Response(
+        404, request=httpx.Request('POST', 'https://example.test')
+    )
+    fs = _baas_fs_with_transport(transport)
+    assert await fs.delete_file('/ws/a.txt') is False

@@ -723,10 +723,26 @@ class ResourceService:
                 logger.info(f"[delete_resource] Deleting from {device_provider}: {path}")
                 import asyncio
 
+                # Best-effort background delete: the device layer may raise a
+                # classified ``DeviceConnectionUnavailableError`` on a positive
+                # upstream 5xx. Inside an un-awaited ``create_task`` that raise
+                # would surface as a "Task exception was never retrieved" ERROR
+                # — the opposite of this PR's online-error-noise goal. Wrap the
+                # coro so the classified unavailability (or any device-side
+                # failure) is logged once and never leaks.
+                async def _bg_delete(coro, *, p: str) -> None:
+                    try:
+                        await coro
+                    except Exception:
+                        logger.warning(
+                            "[delete_resource] background device delete failed for %s",
+                            p, exc_info=True,
+                        )
+
                 if resource.is_directory:
-                    asyncio.create_task(device_fs.delete_tree(path))
+                    asyncio.create_task(_bg_delete(device_fs.delete_tree(path), p=path))
                 else:
-                    asyncio.create_task(device_fs.delete_file(path))
+                    asyncio.create_task(_bg_delete(device_fs.delete_file(path), p=path))
             else:
                 import asyncio
                 asyncio.create_task(file_service.delete_item(resource.path))
