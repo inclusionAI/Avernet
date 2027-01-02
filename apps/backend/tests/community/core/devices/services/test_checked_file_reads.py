@@ -234,16 +234,25 @@ async def test_delete_tree_keeps_4xx_refusal_as_false():
 
 
 @pytest.mark.asyncio
-async def test_delete_tree_classifies_transport_timeout_as_unavailable():
-    """A transport fault on a non-idempotent rmtree is unknown-state
-    unavailability; classify it rather than report a ``Delete storage failed``
-    refusal. NOT retried (write/delete/rmtree is not idempotent).
+async def test_delete_tree_keeps_transport_timeout_false_and_unretried():
+    """A transport fault (read timeout / connect error — httpx.RequestError) on
+    a non-idempotent rmtree leaves the post-delete state unknown: the upstream
+    never returned a positive verdict, so the mutation is fail-closed. Unlike a
+    positive 5xx *response* (which is classified to ``DeviceConnectionUnavailable
+    Error`` so the public routes answer a bounded 503), a silent transport fault
+    stays ``False`` — preserving the existing ``delete_tree``/``delete_file`` bool
+    contract that ``test_write_file_and_deletes_never_retried`` encodes and that
+    every bool-shaped caller (including the fire-and-forget legacy DELETE path)
+    depends on. One-shot: a transport fault is not retried.
+
+    A boolean keeps the contract symmetric with the 4xx-refusal ``False`` and
+    the generic-exception ``False`` cases already covered by
+    ``test_baas_device_filesystem``; only a positive upstream 5xx is promoted.
     """
     transport = MagicMock()
     transport.post.side_effect = httpx.ReadTimeout('read timed out')
     fs = _baas_fs_with_transport(transport)
-    with pytest.raises(DeviceConnectionUnavailableError):
-        await fs.delete_tree('/ws/skills/fp-check1228')
+    assert await fs.delete_tree('/ws/skills/fp-check1228') is False
     assert transport.post.call_count == 1
 
 

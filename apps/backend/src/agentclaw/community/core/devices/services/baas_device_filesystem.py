@@ -408,14 +408,16 @@ class BaasDeviceFileSystem(DeviceFileSystem):
                 # transitional state, its sibling endpoints still answering 200
                 # in the same trace. The device cannot serve the delete right
                 # now, which is a temporary connection unavailability, NOT a
-                # definitive "the device refused to delete" verdict. Classify it
-                # (raise_if_unavailable → DeviceConnectionUnavailableError) so the
-                # public routes answer a bounded 502/503 "temporarily
-                # unavailable" instead of flooding the online-error pipeline as
-                # ``[Public 502] ... Delete storage failed`` defect samples —
-                # the same classification ``list_dir``/``read_file`` already
-                # apply (PR #5791). 4xx stays a device-semantic refusal (False).
-                # NOT retried: write/delete/rmtree is not idempotent.
+                # definitive "the device refused to delete" verdict. A *positive*
+                # 5xx response (raise_if_unavailable →
+                # DeviceConnectionUnavailableError) lets the public routes answer
+                # a bounded 502/503 "temporarily unavailable" instead of flooding
+                # the online-error pipeline as ``[Public 502] ... Delete storage
+                # failed`` defect samples — the same classification ``list_dir``/
+                # ``read_file`` already apply (PR #5791). 4xx stays a
+                # device-semantic refusal (False). One-shot: a 5xx is not retried,
+                # the raise is a terminal classification that surfaces a
+                # retry-eligible 503 to the caller.
                 logger.warning(
                     "[%s.delete_tree] upstream HTTP %d, classified connection unavailable: %s",
                     type(self).__name__, e.response.status_code, dir_path,
@@ -428,12 +430,16 @@ class BaasDeviceFileSystem(DeviceFileSystem):
             return False
         except Exception as e:
             # Transport faults (connect error / read timeout — httpx.RequestError)
-            # and BaaS transient service errors are the same "device connection
-            # unavailable" class: raise_if_unavailable promotes them to
-            # DeviceConnectionUnavailableError; everything it cannot positively
-            # classify is a no-op and falls back to the existing False, preserving
-            # the device-refusal semantic for non-transient failures.
-            raise_if_unavailable(e)
+            # and any non-HTTP exception mean the upstream never returned a
+            # positive verdict: the post-delete state is unknown, and a mutation
+            # on unknown state is fail-closed — return False rather than claim
+            # success or raise. This preserves the existing bool contract for
+            # delete_tree/delete_file (``DeviceFileSystem``: a device error
+            # returns False) that every bool-shaped caller — including the
+            # fire-and-forget legacy DELETE path — depends on, and keeps the
+            # one-shot no-retry guarantee for mutated state. A positive 5xx
+            # *response* is still classified above; a silent transport fault is
+            # not a classification signal here.
             logger.error("[%s.delete_tree] error: %s", type(self).__name__, e)
             return False
 
@@ -456,9 +462,12 @@ class BaasDeviceFileSystem(DeviceFileSystem):
                 # Same transitional-upstream 5xx classification as
                 # ``delete_tree`` and ``list_dir``: a server error on the
                 # remove endpoint is temporary unavailability, not a refusal —
-                # classify it so the public delete keeps a bounded "temporarily
-                # unavailable" answer instead of a "Delete storage failed"
-                # defect sample. 4xx stays the device-semantic refusal (False).
+                # a *positive* 5xx response is classified (raise_if_unavailable
+                # → DeviceConnectionUnavailableError) so the public delete keeps
+                # a bounded "temporarily unavailable" answer instead of a "Delete
+                # storage failed" defect sample. 4xx stays the device-semantic
+                # refusal (False). One-shot: a 5xx is not retried, the raise is a
+                # terminal classification that surfaces a retry-eligible 503.
                 logger.warning(
                     "[%s.delete_file] upstream HTTP %d, classified connection unavailable: %s",
                     type(self).__name__, e.response.status_code, file_path,
@@ -470,7 +479,11 @@ class BaasDeviceFileSystem(DeviceFileSystem):
             )
             return False
         except Exception as e:
-            raise_if_unavailable(e)
+            # Same fail-closed bool contract as ``delete_tree``: a transport fault
+            # (httpx.RequestError) or any non-HTTP exception means the upstream
+            # never returned a positive verdict, so the post-delete state is
+            # unknown — return False rather than claim success or raise. A
+            # positive 5xx *response* is still classified above.
             logger.error("[%s.delete_file] error: %s", type(self).__name__, e)
             return False
 
