@@ -1,7 +1,9 @@
 import { Button } from '@/components/ui/Button';
+import { Textarea } from '@/components/ui/Textarea';
 import { ArrowLeft, ArrowUpRight, CheckCircle2, Copy, GitCompare, Trophy } from 'lucide-react';
 import React, { useState } from 'react';
 import { esc, useRead, useWrite, type Row, type Task } from './api';
+import { Choice, ChoiceItem } from './Choice';
 import { Hint, Json, labels, live, Mark, pending, points, state, Status, title, when } from './common';
 import type { Draft } from './Editor';
 import { BotResult, CaseTable, PatchView, type EvidenceData } from './Result';
@@ -13,12 +15,14 @@ function FeedbackDocuments({ names, path }: { names: string[]; path: string }) {
     <>
       <label>
         反馈文档
-        <select value={doc} onChange={(e) => choose(e.target.value)}>
-          <option value="">选择文档查看详情</option>
+        <Choice label="反馈文档" value={doc} onChange={(value) => choose(value)}>
+          <ChoiceItem value="">选择文档查看详情</ChoiceItem>
           {names.map((name) => (
-            <option key={name}>{name}</option>
+            <ChoiceItem key={name} value={name}>
+              {name}
+            </ChoiceItem>
           ))}
-        </select>
+        </Choice>
       </label>
       {doc && (data ? <Json value={data.data} /> : <Hint error={error} loading />)}
     </>
@@ -36,24 +40,26 @@ function Evidence({ row, refresh }: { row: Row; refresh: number }) {
     ...(row.score || ['eval_queued', 'evaluation_running'].includes(row.stage) ? { 逐题评测: ev + '/cases' } : {}),
     ...(row.score ? { 评测反馈: ev + '/feedback' } : {}),
   };
-  const { data, error } = useRead<EvidenceData>(tabs[key] || Object.values(tabs)[0], refresh, key === '逐题评测');
+  const activeKey = tabs[key] ? key : Object.keys(tabs)[0];
+  const { data, error } = useRead<EvidenceData>(tabs[activeKey], refresh, activeKey === '逐题评测');
   return (
     <div className="rs-inset">
       {row.status === 'failed' && (
         <div role="alert" className="rs-error">
-          本轮失败{row.error?.code ? '（' + row.error.code + '）' : ''}。请查看运行事件和策略输出，确认原因后再复用配置。
+          本轮失败{row.error?.code ? '（' + row.error.code + '）' : ''}
+          。请查看运行事件和策略输出，确认原因后再复用配置。
         </div>
       )}
       <div className="rs-tabs">
         {Object.keys(tabs).map((k) => (
-          <Button key={k} aria-pressed={(key || Object.keys(tabs)[0]) === k} onClick={() => select(k)}>
+          <Button key={k} aria-pressed={activeKey === k} onClick={() => select(k)}>
             {k}
           </Button>
         ))}
       </div>
       {data?.documents?.length ? <FeedbackDocuments names={data.documents} path={ev + '/feedback'} /> : null}
       {data ? (
-        key === '逐题评测' && data.items ? (
+        activeKey === '逐题评测' && data.items ? (
           <CaseTable items={data.items} />
         ) : data.genome_patch?.ops?.length ? (
           <PatchView patch={data.genome_patch} />
@@ -104,7 +110,7 @@ interface Props {
   changed: (id?: string) => void;
 }
 export function Detail({ id, refresh, back, edit, changed }: Props) {
-  const { data: t, error } = useRead<Task>('tasks/' + esc(id), refresh);
+  const { data: t, error } = useRead<Task>('tasks/' + esc(id), refresh, false, true);
   const [active, select] = useState('');
   const [reason, write] = useState('');
   const action = useWrite();
@@ -112,7 +118,7 @@ export function Detail({ id, refresh, back, edit, changed }: Props) {
   const automaticPR = t?.create_pr_after_approval || t?.config?.delivery?.create_pr_after_approval;
   const selected = t?.rounds?.find((r) => r.run_id === (active || best?.run_id || t.run_id));
   function decide(decision: string) {
-    if (!best || !t || !pending(t) || !reason.trim()) return;
+    if (error || !best || !t || !pending(t) || !reason.trim()) return;
     const text =
       decision === 'reject' ? '确认拒绝该候选？' : automaticPR ? '确认批准该候选并自动创建 PR？' : '确认批准该候选？';
     if (window.confirm(text))
@@ -131,6 +137,7 @@ export function Detail({ id, refresh, back, edit, changed }: Props) {
         </Button>
         <h2>进化详情</h2>
       </div>
+      {t && error && <Hint error={'刷新失败，正在显示上次结果。' + error} />}
       {!t ? (
         <Hint error={error} loading />
       ) : (
@@ -180,7 +187,7 @@ export function Detail({ id, refresh, back, edit, changed }: Props) {
                 )}
                 {live(t.status) && (
                   <Button
-                    disabled={action.saving}
+                    disabled={!!error || action.saving}
                     onClick={() => {
                       if (window.confirm('确认停止当前进化任务？'))
                         void action.send('runs/' + esc(t.run_id) + ':cancel', {}, () => changed());
@@ -191,7 +198,7 @@ export function Detail({ id, refresh, back, edit, changed }: Props) {
                 )}
                 {['failed', 'cancelled', 'expired'].includes(t.status) && (
                   <Button
-                    disabled={action.saving}
+                    disabled={!!error || action.saving}
                     onClick={() =>
                       action.send<{ run_id: string }>('runs/' + esc(t.run_id) + ':retry', {}, (r) => changed(r.run_id))
                     }
@@ -206,7 +213,7 @@ export function Detail({ id, refresh, back, edit, changed }: Props) {
                   t.review_status === 'approve' &&
                   t.delivery_status === 'not_started' && (
                     <Button
-                      disabled={action.saving}
+                      disabled={!!error || action.saving}
                       onClick={() => {
                         if (window.confirm('确认将获选候选写入 Bot 草稿？正式版不会改变。'))
                           void action.send('runs/' + esc(best.run_id) + ':apply', {}, () => changed());
@@ -221,7 +228,7 @@ export function Detail({ id, refresh, back, edit, changed }: Props) {
                   t.delivery_status === 'not_started' &&
                   !automaticPR && (
                     <Button
-                      disabled={action.saving}
+                      disabled={!!error || action.saving}
                       onClick={() => action.send('runs/' + esc(best.run_id) + ':create-pr', {}, () => changed())}
                     >
                       申请创建 PR
@@ -243,7 +250,9 @@ export function Detail({ id, refresh, back, edit, changed }: Props) {
                         : '当前最佳'
                       : r.score?.gate === 'FAIL'
                       ? '评测未通过'
-                      : live(r.status) ? labels[r.stage] || r.stage : labels[r.outcome || ''] || labels[r.stage] || r.stage}
+                      : live(r.status)
+                      ? labels[r.stage] || r.stage
+                      : labels[r.outcome || ''] || labels[r.stage] || r.stage}
                   </span>
                   {typeof r.score?.judge_mean === 'number' && <small>均分 {r.score.judge_mean.toFixed(2)}</small>}
                   <strong>{points(r.score)}</strong>
@@ -257,14 +266,14 @@ export function Detail({ id, refresh, back, edit, changed }: Props) {
             <section className="rs-card rs-form">
               <h3>审核第 {best.round} 轮候选</h3>
               <p>{automaticPR ? '批准后自动创建 PR，合并仍由人工确认。' : '请核对候选改动与评测结果。'}</p>
-              <textarea
+              <Textarea
                 aria-label="审核意见"
                 placeholder="请填写审核理由"
                 maxLength={1000}
                 value={reason}
                 onChange={(e) => write(e.target.value)}
               />
-              <fieldset className="rs-actions" disabled={action.saving || !reason.trim()}>
+              <fieldset className="rs-actions" disabled={!!error || action.saving || !reason.trim()}>
                 <Button onClick={() => decide('reject')}>拒绝</Button>
                 <Button className="rs-primary" onClick={() => decide('approve')}>
                   <CheckCircle2 />
@@ -334,7 +343,8 @@ export function Compare({ ids, clear, refresh }: { ids: string[]; clear: () => v
                     <td>
                       <div className="rs-bars">
                         {t.trend?.map((s, i) => (
-                          <div key={i}><span className="sr-only">第 {i + 1} 轮</span>
+                          <div key={i}>
+                            <span className="sr-only">第 {i + 1} 轮</span>
                             <i style={{ width: (s ? (100 * s.passed) / s.total : 0) + '%' }} />
                             {s?.passed ?? '—'}
                           </div>
@@ -342,7 +352,9 @@ export function Compare({ ids, clear, refresh }: { ids: string[]; clear: () => v
                       </div>
                     </td>
                     <td>{points(t.best_candidate)}</td>
-                    <td>{typeof t.passed_delta !== 'number' ? '—' : (t.passed_delta > 0 ? '+' : '') + t.passed_delta}</td>
+                    <td>
+                      {typeof t.passed_delta !== 'number' ? '—' : (t.passed_delta > 0 ? '+' : '') + t.passed_delta}
+                    </td>
                   </tr>
                 ))}
               </tbody>

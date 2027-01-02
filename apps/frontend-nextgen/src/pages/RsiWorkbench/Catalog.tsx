@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/Button';
+import { Textarea } from '@/components/ui/Textarea';
 import { BookCopy, ChevronRight, Layers3, Plus } from 'lucide-react';
 import React, { useState } from 'react';
 import { esc, useRead, useWrite, type Capabilities, type Page, type Preset } from './api';
@@ -93,7 +94,7 @@ function Registration({ path, done, row }: { path: string; done: () => void; row
       </label>
       <label>
         登记内容
-        <textarea className="rs-code" value={body} onChange={(e) => set(e.target.value)} />
+        <Textarea className="rs-code" value={body} onChange={(e) => set(e.target.value)} />
       </label>
       {strategy && (
         <label>

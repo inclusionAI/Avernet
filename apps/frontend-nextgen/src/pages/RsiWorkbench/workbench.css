@@ -428,7 +428,7 @@
   font-size: 13px;
   font-weight: 500;
 }
-.rsi-workbench :is(input:not([type='checkbox']), textarea, select) {
+.rsi-workbench :is(input:not([type='checkbox']), textarea) {
   color: hsl(var(--foreground));
   background: var(--rs-bg);
   border: 1px solid hsl(var(--input));
@@ -672,4 +672,22 @@
 }
 .rsi-workbench .rs-task-tools .rs-actions {
   margin-left: auto;
+}
+
+.rsi-workbench .rs-reference {
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+  gap: 6px;
+}
+.rsi-workbench .rs-reference label {
+  flex: 1;
+}
+.rsi-workbench .rs-actions [role='combobox'] {
+  width: auto;
+}
+.rsi-workbench [role='combobox'] > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

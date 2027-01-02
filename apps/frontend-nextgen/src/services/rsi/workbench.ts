@@ -115,10 +115,12 @@ export async function request<T>(path: string, options: BackendRequestOptions = 
 }
 export async function list<T>(path: string, signal?: AbortSignal): Promise<Page<T>> {
   const result = await request<Page<T>>(path, { params: { limit: 100 }, signal });
+  if (!Array.isArray(result.items)) throw new Error('列表响应缺少数据项');
   let cursor = result.next_cursor;
   const items = [...result.items];
   while (cursor && items.length < 1000) {
     const more = await request<Page<T>>(path, { params: { limit: 100, cursor }, signal });
+    if (!Array.isArray(more.items)) throw new Error('分页响应缺少数据项');
     items.push(...more.items);
     cursor = more.next_cursor;
   }

@@ -1,7 +1,9 @@
 import { Button } from '@/components/ui/Button';
+import { Textarea } from '@/components/ui/Textarea';
 import { ArrowLeft, Check, ChevronRight, Play, Save, SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { esc, useRead, useWrite, type Capabilities, type Config, type Page, type Preset } from './api';
+import { Choice, ChoiceItem, ReferenceField } from './Choice';
 import { Hint, Json, Mark } from './common';
 import { versionLabel, type Dataset, type Version } from './Datasets';
 
@@ -44,10 +46,15 @@ function Confirmation({ config }: { config: Config }) {
     : '不自动创建 PR';
   return (
     <div className="rs-note">
-      <b>{taskKind(config)} · {bot ? config.target.bot_id : config.target.version} · 最多 {config.budget.max_rounds} 轮</b>
+      <b>
+        {taskKind(config)} · {bot ? config.target.bot_id : config.target.version} · 最多 {config.budget.max_rounds} 轮
+      </b>
       <p>策略　{config.strategy.ref}</p>
       {!bot && dataset && (
-        <p>数据集　{typeof dataset === 'string' ? dataset : dataset.dataset_id + ' · ' + (dataset.version_id || '最新就绪版本')}</p>
+        <p>
+          数据集　
+          {typeof dataset === 'string' ? dataset : dataset.dataset_id + ' · ' + (dataset.version_id || '最新就绪版本')}
+        </p>
       )}
       <p>{handoff}</p>
       <small>预检已通过。确认后才会创建任务，运行时会再次检查权限和执行环境。</small>
@@ -206,7 +213,7 @@ function Form({
       {json !== undefined ? (
         <label>
           完整任务配置
-          <textarea className="rs-code" value={json} onChange={(e) => edit(e.target.value)} />
+          <Textarea className="rs-code" value={json} onChange={(e) => edit(e.target.value)} />
         </label>
       ) : (
         <>
@@ -238,44 +245,30 @@ function Form({
                 />
               </label>
             )}
-            <label>
-              策略版本
-              <input
-                list="rs-strategies"
-                disabled={!caps.operator}
-                value={cfg.strategy.ref}
-                onChange={(e) => update({ strategy: { ...cfg.strategy, ref: e.target.value } })}
-              />
-              <datalist id="rs-strategies">
-                {strategies.data?.items
+            <ReferenceField
+              label="策略版本"
+              value={cfg.strategy.ref}
+              disabled={!caps.operator}
+              options={
+                strategies.data?.items
                   .filter((s) => s.enabled)
-                  .flatMap((s) =>
-                    Object.keys(s.versions).map((v) => <option key={s.name + v} value={s.name + '@' + v} />),
-                  )}
-              </datalist>
-            </label>
-            <label>
-              评测方案
-              <input
-                list="rs-profiles"
-                disabled={score}
-                value={cfg.evaluation.profile_ref || ''}
-                onChange={(e) => update({ evaluation: { ...cfg.evaluation, profile_ref: e.target.value } })}
-              />
-              <datalist id="rs-profiles">
-                {profiles.data?.items
-                  .filter((p) => p.status === 'approved')
-                  .map((p) => (
-                    <option key={p.profile_id} value={p.profile_id} />
-                  ))}
-              </datalist>
-            </label>
+                  .flatMap((s) => Object.keys(s.versions).map((v) => s.name + '@' + v)) || []
+              }
+              onChange={(ref) => update({ strategy: { ...cfg.strategy, ref } })}
+            />
+            <ReferenceField
+              label="评测方案"
+              value={cfg.evaluation.profile_ref || ''}
+              disabled={score}
+              options={profiles.data?.items.filter((p) => p.status === 'approved').map((p) => p.profile_id) || []}
+              onChange={(profile_ref) => update({ evaluation: { ...cfg.evaluation, profile_ref } })}
+            />
           </div>
           {bot ? (
             <>
               <label>
                 进化目标
-                <textarea
+                <Textarea
                   rows={3}
                   value={cfg.strategy.goal || ''}
                   onChange={(e) => update({ strategy: { ...cfg.strategy, goal: e.target.value } })}
@@ -298,54 +291,56 @@ function Form({
             <div className="rs-fields">
               <label>
                 输入数据集
-                <select
+                <Choice
+                  label="输入数据集"
                   value={did || ''}
-                  onChange={(e) =>
-                    update({ inputs: { ...cfg.inputs, dataset: e.target.value ? { dataset_id: e.target.value } : '' } })
+                  onChange={(value) =>
+                    update({ inputs: { ...cfg.inputs, dataset: value ? { dataset_id: value } : '' } })
                   }
                 >
-                  <option value="">
+                  <ChoiceItem value="">
                     {typeof dataset === 'string' && dataset && !did ? dataset + '（请确认数据集）' : '选择数据集'}
-                  </option>
-                  {did && !options.some((d) => d.dataset_id === did) && <option value={did}>{did}</option>}
+                  </ChoiceItem>
+                  {did && !options.some((d) => d.dataset_id === did) && <ChoiceItem value={did}>{did}</ChoiceItem>}
                   {options.map((d) => (
-                    <option key={d.dataset_id} value={d.dataset_id}>
+                    <ChoiceItem key={d.dataset_id} value={d.dataset_id}>
                       {d.name} · {d.source.ref}
                       {options.some((x) => x.name === d.name && x.dataset_id !== d.dataset_id)
                         ? ' · ' + d.dataset_id
                         : ''}
-                    </option>
+                    </ChoiceItem>
                   ))}
-                </select>
+                </Choice>
               </label>
               <label>
                 数据版本
-                <select
+                <Choice
+                  label="数据版本"
                   disabled={!did}
                   value={typeof dataset === 'object' ? dataset.version_id || '' : ''}
-                  onChange={(e) =>
+                  onChange={(value) =>
                     update({
                       inputs: {
                         ...cfg.inputs,
-                        dataset: { dataset_id: did!, ...(e.target.value ? { version_id: e.target.value } : {}) },
+                        dataset: { dataset_id: did!, ...(value ? { version_id: value } : {}) },
                       },
                     })
                   }
                 >
-                  <option value="">最新就绪版本</option>
+                  <ChoiceItem value="">最新就绪版本</ChoiceItem>
                   {typeof dataset === 'object' &&
                     dataset.version_id &&
                     !versions.data?.items.some((v) => v.version_id === dataset.version_id && v.status === 'ready') && (
-                      <option value={dataset.version_id}>{dataset.version_id}（待核验）</option>
+                      <ChoiceItem value={dataset.version_id}>{dataset.version_id}（待核验）</ChoiceItem>
                     )}
                   {versions.data?.items
                     .filter((v) => v.status === 'ready')
                     .map((v) => (
-                      <option key={v.version_id} value={v.version_id}>
+                      <ChoiceItem key={v.version_id} value={v.version_id}>
                         {versionLabel(v)}
-                      </option>
+                      </ChoiceItem>
                     ))}
-                </select>
+                </Choice>
               </label>
               {(datasets.error || versions.error) && <Hint error={datasets.error || versions.error} />}
               {did && versions.data && !versions.data.items.some((v) => v.status === 'ready') && (
@@ -368,7 +363,7 @@ function Form({
           )}
           <label>
             可修改范围
-            <textarea rows={score ? 7 : 3} value={scope} onChange={(e) => text(e.target.value)} />
+            <Textarea rows={score ? 7 : 3} value={scope} onChange={(e) => text(e.target.value)} />
             <small>每行一条{bot ? '路径' : '仓库名:路径'}。* 匹配单层，** 可跨目录。只选择允许修改的文件。</small>
           </label>
           <div className="rs-fields">

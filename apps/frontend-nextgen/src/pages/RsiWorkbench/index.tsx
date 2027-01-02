@@ -16,6 +16,7 @@ import {
 import { useEffect, useState } from 'react';
 import { useRead, type Page, type Task } from './api';
 import { Catalog, Presets } from './Catalog';
+import { Choice, ChoiceItem } from './Choice';
 import { Hint, Mark, Status, live, pending, points, state, title, when } from './common';
 import { Datasets } from './Datasets';
 import { Compare, Detail } from './Detail';
@@ -90,7 +91,11 @@ function Overview({
           </div>
           <div className="rs-chart" aria-label="近七日任务数量">
             {days.map((d) => (
-              <div role="img" key={d.key} aria-label={d.key + " · " + 'Bot ' + d.bot + ' · AICoding ' + (d.total - d.bot)}>
+              <div
+                role="img"
+                key={d.key}
+                aria-label={d.key + ' · ' + 'Bot ' + d.bot + ' · AICoding ' + (d.total - d.bot)}
+              >
                 <small>{d.total}</small>
                 <i className="repo" style={{ height: (90 * (d.total - d.bot)) / max }} />
                 <i style={{ height: (90 * d.bot) / max }} />
@@ -136,7 +141,7 @@ function Workbench() {
   const [bucket, filterState] = useState('');
   const [ids, pick] = useState<string[]>([]);
   const [page, jump] = useState(0);
-  const { data, error } = useRead<Page<Task>>('tasks', tick, true);
+  const { data, error } = useRead<Page<Task>>('tasks', tick, true, true);
   const caps = data?.capabilities;
   const rows = data?.items || [];
   const { tab, detail, draft } = screen;
@@ -226,6 +231,7 @@ function Workbench() {
             )}
           </div>
         </header>
+        {error && <Hint error={'任务列表刷新失败，保留上次结果。' + error} />}
         <nav className="rs-tabs" aria-label="进化管理">
           {Object.entries(menus)
             .filter(([key]) => caps.operator || !['datasets', 'strategies'].includes(key))
@@ -292,24 +298,24 @@ function Workbench() {
                       />
                     </label>
                     {caps.operator && (
-                      <select
-                        aria-label="任务类型"
+                      <Choice
+                        label="任务类型"
                         value={kind}
-                        onChange={(e) => {
-                          select(e.target.value);
+                        onChange={(value) => {
+                          select(value);
                           jump(0);
                         }}
                       >
-                        <option value="">全部类型</option>
-                        <option value="bot">Bot</option>
-                        <option value="repo">AICoding</option>
-                      </select>
+                        <ChoiceItem value="">全部类型</ChoiceItem>
+                        <ChoiceItem value="bot">Bot</ChoiceItem>
+                        <ChoiceItem value="repo">AICoding</ChoiceItem>
+                      </Choice>
                     )}
-                    <select
-                      aria-label="任务状态"
+                    <Choice
+                      label="任务状态"
                       value={bucket}
-                      onChange={(e) => {
-                        filterState(e.target.value);
+                      onChange={(value) => {
+                        filterState(value);
                         jump(0);
                       }}
                     >
@@ -323,11 +329,11 @@ function Workbench() {
                         cancelled: '已取消',
                         expired: '超时',
                       }).map(([k, v]) => (
-                        <option key={k} value={k}>
+                        <ChoiceItem key={k} value={k}>
                           {v}
-                        </option>
+                        </ChoiceItem>
                       ))}
-                    </select>
+                    </Choice>
                   </div>
                 )}
               </div>

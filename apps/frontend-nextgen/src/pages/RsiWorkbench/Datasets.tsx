@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/Button';
 import { ChevronDown, Database, GitBranch, Play, Plus, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { esc, useRead, useWrite, type Capabilities, type Page } from './api';
+import { Choice, ChoiceItem } from './Choice';
 import { Hint, Status, when } from './common';
 import type { Draft } from './Editor';
 
@@ -32,19 +33,20 @@ function Register({
   cancel: () => void;
 }) {
   const [name, setName] = useState('');
-  const [index, choose] = useState(0);
-  const rule = sources[index];
+  const sourceKey = (item: Source) => JSON.stringify([item.repository, item.ref, item.path]);
+  const [selected, choose] = useState(() => (sources.length ? sourceKey(sources[0]) : ''));
+  const rule = sources.find((item) => sourceKey(item) === selected);
   const [ref, setRef] = useState('');
   const [path, setPath] = useState('tasks');
   const { send, error, saving } = useWrite();
   const source = {
     kind: 'git',
-    repository: rule.repository,
-    ref: rule.ref === '*' ? ref.trim() : rule.ref,
-    path: rule.path === '*' ? path.trim().replace(/\/$/, '') : rule.path,
+    repository: rule?.repository,
+    ref: rule?.ref === '*' ? ref.trim() : rule?.ref,
+    path: rule?.path === '*' ? path.trim().replace(/\/$/, '') : rule?.path,
   };
   const duplicate = items.some((item) => item.name === name.trim());
-  const valid = !!name.trim() && !duplicate && source.ref && source.path;
+  const valid = !!rule && !!name.trim() && !duplicate && source.ref && source.path;
   return (
     <form
       onSubmit={(event) => {
@@ -68,31 +70,34 @@ function Register({
           </label>
           <label>
             数据仓库
-            <select
-              value={index}
-              onChange={(e) => {
-                choose(Number(e.target.value));
+            <Choice
+              label="数据仓库"
+              value={rule ? selected : ''}
+              disabled={saving}
+              onChange={(next) => {
+                choose(next);
                 setRef('');
                 setPath('tasks');
               }}
             >
-              {sources.map((r, i) => (
-                <option key={i} value={i}>
+              {!rule && <ChoiceItem value="">重新选择数据仓库</ChoiceItem>}
+              {sources.map((r) => (
+                <ChoiceItem key={sourceKey(r)} value={sourceKey(r)}>
                   {r.repository}
                   {r.ref === '*' ? '' : ' · ' + r.ref}
                   {r.path === '*' ? '' : ' · ' + r.path}
-                </option>
+                </ChoiceItem>
               ))}
-            </select>
+            </Choice>
           </label>
           <label>
             数据分支
             <input
               required
               maxLength={240}
-              disabled={rule.ref !== '*'}
+              disabled={rule?.ref !== '*'}
               placeholder="例如：experiments/v2"
-              value={rule.ref === '*' ? ref : rule.ref}
+              value={rule?.ref === '*' ? ref : rule?.ref || ''}
               onChange={(e) => setRef(e.target.value)}
             />
           </label>
@@ -101,8 +106,8 @@ function Register({
             <input
               required
               maxLength={241}
-              disabled={rule.path !== '*'}
-              value={rule.path === '*' ? path : rule.path}
+              disabled={rule?.path !== '*'}
+              value={rule?.path === '*' ? path : rule?.path || ''}
               onChange={(e) => setPath(e.target.value)}
             />
           </label>
@@ -110,6 +115,7 @@ function Register({
         <p>
           填写仓库内的相对目录。导入会将该目录归档到共享存储，请仅选择可共享的数据。分支有新提交时，可在原数据集中导入新版本。
         </p>
+        {!rule && <Hint error="原数据源已不可用，请重新选择数据仓库。" />}
         {duplicate && <Hint error="已有同名数据集。请更换名称，或在已有数据集中导入新版本。" />}
         {error && <Hint error={error} />}
         <div className="rs-actions">
@@ -243,7 +249,7 @@ function Versions({ item, edit, refresh, caps }: { item: Dataset } & Pick<Props,
 }
 
 export function Datasets({ caps, refresh, changed, edit }: Props) {
-  const { data, error } = useRead<Catalog>('datasets', refresh, true);
+  const { data, error } = useRead<Catalog>('datasets', refresh, true, true);
   const [creating, create] = useState(false);
   const [expanded, expand] = useState('');
   const sources = data?.sources || [];
@@ -267,10 +273,11 @@ export function Datasets({ caps, refresh, changed, edit }: Props) {
           </Button>
         )}
       </div>
+      {data && error && <Hint error={error} />}
       {data && !sources.length && <p className="rs-note">当前环境没有可登记的数据仓库，请检查数据源配置。</p>}
-      {creating && sources.length > 0 && (
+      {creating && (
         <Register
-          sources={sources}
+          sources={error ? [] : sources}
           items={data?.items || []}
           cancel={() => create(false)}
           done={(id) => {

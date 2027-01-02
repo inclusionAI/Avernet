@@ -22,6 +22,17 @@ const config = {
 };
 const http = jest.mocked(backendRequest);
 const ok = (data: unknown) => ({ code: 200000, data });
+// jsdom has no layout. The real Select scrolls the focused option into view.
+beforeAll(() => {
+  if (!HTMLElement.prototype.scrollIntoView)
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: jest.fn() });
+});
+async function pickOption(label: string, name: string | RegExp) {
+  const button = await screen.findByRole('combobox', { name: label });
+  await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false));
+  fireEvent.keyDown(button, { key: 'ArrowDown' });
+  fireEvent.click(await screen.findByRole('option', { name }));
+}
 const click = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }));
 beforeEach(() => {
   jest.resetAllMocks();
@@ -140,9 +151,9 @@ test.each([
   expect(Boolean(handoff)).toBe(apply);
   if (handoff) fireEvent.click(handoff);
   await waitFor(() =>
-    expect(http.mock.calls.filter(([path, opts]) =>
-      path === '/openapi/v1/rsi/runs/second:apply' && opts?.method === 'POST'
-    )).toHaveLength(apply ? 1 : 0),
+    expect(
+      http.mock.calls.filter(([path, opts]) => path === '/openapi/v1/rsi/runs/second:apply' && opts?.method === 'POST'),
+    ).toHaveLength(apply ? 1 : 0),
   );
 });
 
@@ -207,7 +218,7 @@ test.each(['发起进化', '12.07 实验'])(
     expect(screen.getByText('dv_next').closest('tr')?.querySelector('button')).toBeNull();
     const launch = screen.getByText('dv_first').closest('tr')!;
     fireEvent.click(Array.from(launch.querySelectorAll('button')).find((el) => el.textContent === label)!);
-    await waitFor(() => expect((screen.getByLabelText('数据版本') as HTMLSelectElement).value).toBe('dv_first'));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '数据版本' }).textContent).toContain('dv_first'));
     expect((screen.getByLabelText('仓库起点') as HTMLInputElement).value).toBe(label === '发起进化' ? 'dev' : '1207');
     await click(label === '发起进化' ? '12.07 策略实验' : 'AICoding 进化');
     await click('预览配置');
@@ -302,8 +313,8 @@ test.each([
     delivery: bot ? { auto_apply_best_to_draft: enabled } : { create_pr_after_approval: enabled },
     evaluation: { enabled: true, mode },
   };
-  http.mockImplementation(async (path): Promise<any> =>
-    ok(path.endsWith(':preview') ? normalized : { items: [], total: 0 }),
+  http.mockImplementation(
+    async (path): Promise<any> => ok(path.endsWith(':preview') ? normalized : { items: [], total: 0 }),
   );
   render(<Editor config={normalized} caps={caps} started={jest.fn()} saved={jest.fn()} back={jest.fn()} />);
   await click('预览配置');
@@ -314,12 +325,8 @@ test.each([
 test('a manual dataset selection follows both repo templates without carrying the evaluation mode', async () => {
   mockDatasets();
   render(<Editor template="aicoding" caps={caps} started={jest.fn()} saved={jest.fn()} back={jest.fn()} />);
-  const dataset = (await screen.findByLabelText('输入数据集')) as HTMLSelectElement;
-  await waitFor(() => expect(dataset.options.length).toBe(2));
-  fireEvent.change(dataset, { target: { value: 'ds_one' } });
-  const versionSelect = screen.getByLabelText('数据版本') as HTMLSelectElement;
-  await waitFor(() => expect(versionSelect.options.length).toBe(2));
-  fireEvent.change(versionSelect, { target: { value: 'dv_first' } });
+  await pickOption('输入数据集', /任务归档/);
+  await pickOption('数据版本', /dv_first/);
   await click('12.07 策略实验');
   await click('预览配置');
   await screen.findByText('仅评候选，不创建 PR');
@@ -329,22 +336,31 @@ test('a manual dataset selection follows both repo templates without carrying th
     evaluation: { mode: 'candidate_only' },
   });
   await click('返回修改');
-  fireEvent.change(screen.getByLabelText('数据版本'), { target: { value: '' } });
+  await pickOption('数据版本', '最新就绪版本');
   await click('AICoding 进化');
   await click('预览配置');
   await screen.findByText('不自动创建 PR');
   expect(payload()).toMatchObject({ inputs: { dataset: { dataset_id: 'ds_one' } }, evaluation: { mode: 'paired' } });
-  expect((payload() as typeof config & { inputs: { dataset: object } }).inputs.dataset).not.toHaveProperty('version_id');
+  expect((payload() as typeof config & { inputs: { dataset: object } }).inputs.dataset).not.toHaveProperty(
+    'version_id',
+  );
 });
-
 
 test('shows live case progress before a round has a final score', async () => {
   const round = { run_id: 'r1', status: 'running', outcome: 'candidate', stage: 'eval_queued', round: 1 };
-  const task = { ...round, task_id: 'r1', name: '评测进度', kind: 'bot', max_rounds: 2,
-    started_at: '2026-12-29T00:00:00Z', rounds: [round] };
+  const task = {
+    ...round,
+    task_id: 'r1',
+    name: '评测进度',
+    kind: 'bot',
+    max_rounds: 2,
+    started_at: '2026-12-29T00:00:00Z',
+    rounds: [round],
+  };
   http.mockImplementation(async (path): Promise<any> => {
     if (path.endsWith('/tasks')) return ok({ items: [task], total: 1, capabilities: caps });
-    if (path.endsWith('/cases')) return ok({ items: [{ case_id: 'question', status: 'pending', change: 'unknown' }], total: 1 });
+    if (path.endsWith('/cases'))
+      return ok({ items: [{ case_id: 'question', status: 'pending', change: 'unknown' }], total: 1 });
     return ok(task);
   });
   render(<RsiWorkbench />);
@@ -354,4 +370,82 @@ test('shows live case progress before a round has a final score', async () => {
   await screen.findByText('待处理');
   expect(screen.queryByText('不可比')).toBeNull();
   expect(screen.queryByText('评测反馈')).toBeNull();
+});
+
+test('a scoreless terminal round switches from cases to the first non-paged tab', async () => {
+  let failed = false;
+  http.mockImplementation(async (path): Promise<any> => {
+    const round = {
+      run_id: 'r1',
+      round: 1,
+      status: failed ? 'failed' : 'running',
+      stage: failed ? 'failed' : 'eval_queued',
+    };
+    const task = { ...round, task_id: 'r1', kind: 'repo', max_rounds: 1, rounds: [round] };
+    if (path.endsWith('/tasks')) return ok({ items: [task], total: 1, capabilities: caps });
+    if (path.endsWith('/cases')) return ok({ items: [], total: 0 });
+    if (path.endsWith('/strategy-input')) return ok({ proof: 'snapshot' });
+    return ok(task);
+  });
+  render(<RsiWorkbench />);
+  await click('详情');
+  await click('逐题评测');
+  await waitFor(() => expect(http.mock.calls.some(([p]) => p.endsWith('/cases'))).toBe(true));
+  failed = true;
+  await click('刷新');
+  await waitFor(() => expect(screen.queryByText('逐题评测')).toBeNull());
+  expect(screen.getByRole('button', { name: '策略输入' }).getAttribute('aria-pressed')).toBe('true');
+  await screen.findByText(/snapshot/);
+});
+
+test('a failed list and detail refresh preserves unsaved approval text and blocks stale decisions', async () => {
+  let offline = false;
+  const task = {
+    task_id: 'r1',
+    run_id: 'r1',
+    status: 'completed',
+    review_status: 'pending',
+    kind: 'repo',
+    max_rounds: 1,
+    selection_final: true,
+    round: 1,
+    rounds: [],
+    best_candidate: { run_id: 'r1', candidate_id: 'c', evaluation_id: 'r1', round: 1, passed: 2, total: 2 },
+  };
+  http.mockImplementation(async (path): Promise<any> => {
+    if (offline) throw new Error('临时断开');
+    return ok(path.endsWith('/tasks') ? { items: [task], total: 1, capabilities: caps } : task);
+  });
+  render(<RsiWorkbench />);
+  await click('详情');
+  fireEvent.change(await screen.findByLabelText('审核意见'), { target: { value: '再核对一下' } });
+  offline = true;
+  await click('刷新');
+  await screen.findAllByText(/临时断开/);
+  expect((screen.getByLabelText('审核意见') as HTMLTextAreaElement).value).toBe('再核对一下');
+  expect((screen.getByRole('button', { name: '批准候选' }) as HTMLButtonElement).matches(':disabled')).toBe(true);
+  offline = false;
+  await click('刷新');
+  await waitFor(() => expect(screen.queryAllByText(/临时断开/)).toHaveLength(0));
+  expect((screen.getByLabelText('审核意见') as HTMLTextAreaElement).value).toBe('再核对一下');
+});
+
+test('a removed registration source requires explicit reselection instead of silently switching repositories', async () => {
+  const other = { ...source, repository: 'https://example.invalid/other.git' };
+  let sources = [source, other];
+  http.mockImplementation(
+    async (path): Promise<any> =>
+      ok(path.endsWith('/tasks') ? { items: [], total: 0, capabilities: caps } : { ...dataCatalog, sources }),
+  );
+  render(<RsiWorkbench />);
+  await click('数据集');
+  await screen.findByText('任务归档');
+  await click('登记数据集');
+  fireEvent.change(screen.getByLabelText('数据集名称'), { target: { value: '保留名称' } });
+  await pickOption('数据仓库', /other[.]git/);
+  sources = [source];
+  await click('刷新');
+  await screen.findByText(/原数据源已不可用/);
+  expect((screen.getByLabelText('数据集名称') as HTMLInputElement).value).toBe('保留名称');
+  expect((screen.getByRole('button', { name: '确认导入' }) as HTMLButtonElement).matches(':disabled')).toBe(true);
 });

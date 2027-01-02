@@ -3,9 +3,9 @@ import { createRsiRequestKey } from '@/utils/rsiRequestKey';
 import { useEffect, useRef, useState } from 'react';
 
 export { esc } from '@/services/rsi/workbench';
-export type { Config, Preset, Score, Row, Task, Capabilities, Page } from '@/services/rsi/workbench';
+export type { Capabilities, Config, Page, Preset, Row, Score, Task } from '@/services/rsi/workbench';
 export const message = (err: unknown) => (err instanceof Error ? err.message : '请求失败，请稍后重试');
-export function useRead<T>(path: string, refresh = 0, collection = false) {
+export function useRead<T>(path: string, refresh = 0, collection = false, retainOnError = false) {
   const [state, set] = useState<{ path: string; data?: T; error?: string }>({ path: '' });
   useEffect(() => {
     if (!path) return;
@@ -16,11 +16,16 @@ export function useRead<T>(path: string, refresh = 0, collection = false) {
         if (!ctrl.signal.aborted) set({ path, data });
       },
       (err) => {
-        if (!ctrl.signal.aborted) set({ path, error: message(err) });
+        if (!ctrl.signal.aborted)
+          set((prev) => ({
+            path,
+            error: message(err),
+            data: retainOnError && prev.path === path ? prev.data : undefined,
+          }));
       },
     );
     return () => ctrl.abort();
-  }, [path, refresh, collection]);
+  }, [path, refresh, collection, retainOnError]);
   return state.path === path ? state : { path };
 }
 // Keep the same key for a lost response. A deliberate change gets a new key.
