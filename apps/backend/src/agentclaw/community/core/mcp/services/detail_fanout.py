@@ -17,6 +17,7 @@ from agentclaw.community.core.devices.services.device_context import (
 )
 from agentclaw.community.core.devices.services.mcp_device_payload import (
     format_safe_mcp_error_digest,
+    log_mcp_delivery_failure,
 )
 from agentclaw.community.core.mcp.services.detail_delivery import McpDetailNotDispatchedError
 from agentclaw.community.log import get_logger
@@ -109,9 +110,19 @@ async def deliver_mcp_detail_batch(
                 # Emit only the bounded safe reason for typed delivery errors
                 # and class-name-only for everything else, keeping error
                 # aggregation actionable without leaking URLs or credentials.
-                logger.error(
+                #
+                # ``MISSING_ENDPOINT`` (the MCP Center has no usable endpoint
+                # for the target env) is a steady-state config skip, not a
+                # runtime fault; treat it like an offline device and warn
+                # instead of ERROR so it does not pollute the ERROR-level
+                # alerting channel.
+                log_mcp_delivery_failure(
+                    logger, e,
+                    "[MCPSyncService] 跳过 %s 同步: bot_id=%s, error=%s "
+                    "(no usable endpoint; check MCP Center config)",
+                    (server_code, bot_id),
                     "[MCPSyncService] 同步 %s 异常, bot_id=%s, error=%s",
-                    server_code, bot_id, format_safe_mcp_error_digest(e),
+                    (server_code, bot_id),
                 )
                 return False
 

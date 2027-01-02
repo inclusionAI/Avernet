@@ -26,6 +26,7 @@ from agentclaw.community.core.devices.services.mcp_device_payload import (
     format_safe_mcp_error_digest,
     http_status_safe_reason,
     is_already_exists_error,
+    log_mcp_delivery_failure,
 )
 
 logger = get_logger()
@@ -268,6 +269,23 @@ def push_single_mcp(
         )
         sc = mcp_data.get("server_code") or mcp_data.get("serverCode")
         raise McpDeliveryReasonError(safe_reason, f"Network error syncing {sc}") from None
+    except McpDeliveryReasonError as e:
+        # Typed delivery failure. ``MISSING_ENDPOINT`` (MCP Center has no
+        # usable endpoint for the target env) is a steady-state config skip,
+        # not a runtime fault: warn — like an offline device — and propagate
+        # so the projection records the skip without polluting the ERROR-level
+        # alerting channel. Transport-level reasons stay ERROR so real delivery
+        # failures keep surfacing for error aggregation.
+        sc = mcp_data.get("server_code") or mcp_data.get("serverCode")
+        log_mcp_delivery_failure(
+            logger, e,
+            "[mcp_transport] Skipped sync single MCP %s: %s "
+            "(no usable endpoint; check MCP Center config)",
+            (sc,),
+            "[mcp_transport] Unexpected error during sync single: %s",
+            (),
+        )
+        raise
     except Exception as e:
         logger.error(
             "[mcp_transport] Unexpected error during sync single: %s",

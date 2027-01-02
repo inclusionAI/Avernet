@@ -506,6 +506,33 @@ class TestPushSingleErrorLogs:
             mcp_transport.convert_to_device_format({"server_code": "mcp.x", "endpoints": []})
         assert exc_info.value.safe_reason == "MISSING_ENDPOINT"
 
+    def test_payload_prep_missing_endpoint_logs_warning_not_error(self, caplog):
+        # MISSING_ENDPOINT (the MCP Center has no usable endpoint for the
+        # target env) is a steady-state config skip, not a runtime fault. It
+        # must not reach the ERROR-level alerting channel — warn instead —
+        # while still raising the typed reason so the projection records the
+        # skip (mirrors the offline-device warning treatment).
+        typed_err = mcp_transport.McpDeliveryReasonError(
+            "MISSING_ENDPOINT",
+            "MCP服务器 mcp.x 没有可用的PROD环境端点(OFFICE/INTERNET网络)，请检查MCP Center配置",
+        )
+        with patch.object(mcp_transport, "convert_to_device_format", side_effect=typed_err):
+            with caplog.at_level("DEBUG"):
+                with pytest.raises(mcp_transport.McpDeliveryReasonError) as exc_info:
+                    mcp_transport.push_single_mcp(
+                        FakeTransport(None), {"server_code": "mcp.x"}
+                    )
+        assert exc_info.value.safe_reason == "MISSING_ENDPOINT"
+        assert not [
+            rec for rec in caplog.records if rec.levelno >= logging.ERROR
+        ], "MISSING_ENDPOINT is a steady-state config skip, not a runtime fault"
+        assert any(
+            rec.levelno == logging.WARNING
+            and "no usable endpoint" in rec.getMessage()
+            and "McpDeliveryReasonError (MISSING_ENDPOINT)" in rec.getMessage()
+            for rec in caplog.records
+        )
+
 class TestPushSingleRequestError:
     def test_request_error_wrapped_and_raised(self):
         with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()), \

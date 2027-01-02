@@ -271,6 +271,38 @@ class TestErrorDigestInLogs:
         ), "typed delivery errors must expose their bounded safe_reason code"
 
     @pytest.mark.asyncio
+    async def test_payload_prep_missing_endpoint_logs_warning_not_error(self, caplog):
+        # MISSING_ENDPOINT (the MCP Center has no usable endpoint for the
+        # target env) is a steady-state config skip, not a runtime fault. It
+        # must not reach the ERROR-level alerting channel — warn instead —
+        # while the MCP still records as a failed delivery.
+        from agentclaw.community.core.devices.services.mcp_device_payload import (
+            McpDeliveryReasonError,
+        )
+
+        async def push(mcp):
+            raise McpDeliveryReasonError(
+                "MISSING_ENDPOINT",
+                "MCP服务器 mcp.s0 没有可用的PROD环境端点(OFFICE/INTERNET网络)，请检查MCP Center配置",
+            )
+
+        with caplog.at_level("DEBUG"):
+            successes, failures = await fan_out_mcp_details(
+                mcps=_mcps(1), push_one=push, concurrency=10, bot_id="desktop_bot_x",
+            )
+
+        assert not successes and [m["server_code"] for m in failures] == ["mcp.s0"]
+        assert not [
+            rec for rec in caplog.records if rec.levelno >= logging.ERROR
+        ], "MISSING_ENDPOINT is a steady-state config skip, not a runtime fault"
+        assert any(
+            rec.levelno == logging.WARNING
+            and "no usable endpoint" in rec.getMessage()
+            and "McpDeliveryReasonError (MISSING_ENDPOINT)" in rec.getMessage()
+            for rec in caplog.records
+        ), "stale MCP Center endpoint config surfaces the typed reason at warning"
+
+    @pytest.mark.asyncio
     async def test_untyped_delivery_error_redacts_sensitive_url_and_token(self, caplog):
         async def push(mcp):
             raise RuntimeError(

@@ -47,6 +47,7 @@ from agentclaw.community.core.mcp.services.repositories import BotMCPProvider
 from agentclaw.community.core.devices.services.device_sync import DeviceSync
 from agentclaw.community.core.devices.services.mcp_device_payload import (
     format_safe_mcp_error_digest,
+    log_mcp_delivery_failure,
 )
 from agentclaw.community.core.repository.protocols.bot import UserMCPConfigRepository
 from agentclaw.community.plugin_api.mcp_center import MCPCenterPlugin
@@ -751,10 +752,10 @@ class MCPSyncService(MCPSyncServiceProtocol):
                 except DeviceOfflineError as exc:
                     return offline_bot_sync_result(bot_id, exc)
                 except Exception as e:
-                    logger.error(
-                        "[MCPSyncService] 同步到 bot=%s 异常: %s",
-                        bot_id, format_safe_mcp_error_digest(e),
-                    )
+                    log_mcp_delivery_failure(logger, e,
+                        "[MCPSyncService] 跳过 bot=%s MCP 同步: error=%s "
+                        "(no usable endpoint; check MCP Center config)",
+                        (bot_id,), "[MCPSyncService] 同步到 bot=%s 异常: %s", (bot_id,))
                     return {"bot_id": bot_id, "synced": False, "error": str(e)}
 
         sync_results = list(await asyncio.gather(*(_sync_one(bot_id) for bot_id in bot_ids)))
