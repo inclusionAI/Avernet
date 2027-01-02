@@ -2821,6 +2821,126 @@ class TestSendMessageStreamErrorChunk:
             mock_completed.assert_called_once_with("SESSION-xyz")
             mock_failed.assert_not_called()
 
+    @pytest.mark.asyncio
+    async def test_stream_timeout_propagates_unwrapped(
+        self, service, wss_resolver, mock_pool
+    ):
+        """底层 command 超时（``TimeoutError``）透传，不包装成 BotServiceError。
+
+        与非流式 send_message 的 ``except (BotServiceError, TimeoutError): raise``
+        对称：stream 路径同样透传 ``TimeoutError`` 交由上游落 TIME_OUT，避免被记为
+        FAILED 流式失败并丢失真实超时原因。
+        """
+        binding = _make_binding_info(
+            baas_session_id="SESSION-xyz", engine_type="openclaw"
+        )
+
+        async def _stream_timeout(*a, **kw):
+            raise TimeoutError("Command timeout for mng-xxx")
+            yield  # pragma: no cover - makes this an async generator
+
+        mock_client = AsyncMock()
+        mock_client.send_message_stream = _stream_timeout
+        mock_pool.get.return_value = mock_client
+
+        with (
+            patch.object(
+                service,
+                "_resolve_ws_connection_for_binding",
+                return_value=_make_conn_info(),
+            ),
+            patch.object(service, "_mark_session_failed") as mock_failed,
+            patch.object(service, "_mark_session_completed") as mock_completed,
+        ):
+            with pytest.raises(TimeoutError, match="Command timeout"):
+                async for _ in service.send_message_stream(
+                    session_id=SESSION_ID,
+                    message="hello",
+                    binding_info=binding,
+                    timeout=30.0,
+                ):
+                    pass
+
+            # 超时透传落 TIME_OUT，但 baas_bot_session 仍须标记 FAILED，
+            # 避免永久 RUNNING 阻塞 device drain（_mark_session_failed 在透传前调用）。
+            mock_failed.assert_called_once_with("SESSION-xyz", err_msg=_MOCK_ANY)
+            mock_completed.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_stream_ws_resolution_timeout_propagates_unwrapped(
+        self, service, wss_resolver, mock_pool
+    ):
+        """WS 解析阶段超时（连接管理器 command timeout）透传裸 ``TimeoutError``，
+        不被解析块 ``except Exception`` 包成 ``BotServiceError``。
+
+        修复前解析阶段的 ``TimeoutError`` 被包成 ``BotServiceError``，到
+        ``_do_send_stream`` 已非裸 ``TimeoutError``，仍走 FAILED；修复后解析块同样
+        放行 ``TimeoutError``，与迭代阶段 ``except (BotServiceError, TimeoutError):
+        raise`` 对称，确保上游 executor 落 ``TIME_OUT``。
+        """
+        binding = _make_binding_info(baas_session_id="SESSION-xyz")
+
+        mock_client = AsyncMock()
+        mock_pool.get.return_value = mock_client
+
+        with (
+            patch.object(
+                service,
+                "_resolve_ws_connection_for_binding",
+                new_callable=AsyncMock,
+                side_effect=TimeoutError("Command timeout for mng-xxx"),
+            ),
+            patch.object(service, "_mark_session_failed") as mock_failed,
+            patch.object(service, "_mark_session_completed") as mock_completed,
+        ):
+            with pytest.raises(TimeoutError, match="Command timeout"):
+                async for _ in service.send_message_stream(
+                    session_id=SESSION_ID,
+                    message="hello",
+                    binding_info=binding,
+                    timeout=30.0,
+                ):
+                    pass
+
+            # 解析阶段即超时：透传裸 TimeoutError 落 TIME_OUT，但仍须标记会话 FAILED
+            # 避免永久 RUNNING；且不应触达连接池取连接。
+            mock_failed.assert_called_once_with("SESSION-xyz", err_msg=_MOCK_ANY)
+            mock_completed.assert_not_called()
+            mock_pool.get.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_stream_connect_timeout_propagates_unwrapped_and_marks_session(
+        self, service, wss_resolver, mock_pool
+    ):
+        """建连阶段（``client_pool.get`` 握手/连接超时）的内置 ``TimeoutError``
+        与解析阶段对称：透传裸 ``TimeoutError`` 落 TIME_OUT，并在透传前标记会话
+        FAILED，避免永久 RUNNING 阻塞 device drain。
+        """
+        binding = _make_binding_info(baas_session_id="SESSION-xyz")
+
+        with (
+            patch.object(
+                service,
+                "_resolve_ws_connection_for_binding",
+                return_value=_make_conn_info(),
+            ),
+            patch.object(service, "_mark_session_failed") as mock_failed,
+            patch.object(service, "_mark_session_completed") as mock_completed,
+        ):
+            mock_pool.get = AsyncMock(side_effect=TimeoutError("Handshake timeout"))
+            with pytest.raises(TimeoutError, match="Handshake timeout"):
+                async for _ in service.send_message_stream(
+                    session_id=SESSION_ID,
+                    message="hello",
+                    binding_info=binding,
+                    timeout=30.0,
+                ):
+                    pass
+
+            # 建连超时同样透传裸 TimeoutError 落 TIME_OUT，且会话标记 FAILED 避免 RUNNING 泄漏
+            mock_failed.assert_called_once_with("SESSION-xyz", err_msg=_MOCK_ANY)
+            mock_completed.assert_not_called()
+
 
 # ==================== TestChatFailurePropagation ====================
 

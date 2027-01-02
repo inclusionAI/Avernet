@@ -27,8 +27,8 @@ from secbaas.community.core.service.paas import (
     DeviceFacadeException,
     ErrorCode,
     PaasError,
-    PaasServiceFacade,
 )
+from secbaas.community.core.service.paas._facade import PaasServiceFacade
 
 
 @pytest.fixture
@@ -934,6 +934,30 @@ class TestResolveWsConnInfo:
             )
 
         assert "Sigma" in str(exc_info.value)
+
+    @pytest.mark.asyncio
+    async def test_resolve_ws_conn_info_propagates_timeout_unwrapped(
+        self, facade_with_mocks, mock_service
+    ):
+        """Builtin TimeoutError from the platform service propagates bare.
+
+        The connection-manager command timeout ("Command timeout for ...") is a
+        builtin ``TimeoutError``. The facade must NOT wrap it into
+        ``DeviceFacadeException`` (which the service layer would then re-wrap into
+        ``BotServiceError`` → FAILED); the bare ``TimeoutError`` must escape so the
+        streaming path can classify it as ``TIME_OUT``.
+        """
+        mock_service.get_credentials.return_value.template_id = 42
+        mock_service.resolve_ws_conn_info.side_effect = TimeoutError(
+            "Command timeout for mng-xxx"
+        )
+
+        with pytest.raises(TimeoutError, match="Command timeout"):
+            await facade_with_mocks.resolve_ws_conn_info(
+                paas_device_id="sandbox-abc123@42",
+                port=20003,
+                path="/api/openclaw/ws",
+            )
 
 
 @pytest.mark.unit

@@ -755,6 +755,138 @@ class TestDispatchSendStream:
         assert "attachments" in call_kwargs["meta"]
         assert call_kwargs["meta"]["attachments"][0]["attachment_id"] == "att_1"
 
+    @pytest.mark.asyncio
+    async def test_stream_completed_drains_residual_when_watermark_write_failed(self):
+        """水位 best-effort 写失败的场景：final chunk 的 watermark 未落库，缓存水位停在
+        delta 的 seq；run 翻 COMPLETED 后消费侧应从 DB 兜底读出残留 final 并干净终止，
+        而非挂起到 total timeout 丢掉已落库的输出。
+        """
+        d = _make_dispatcher()
+        # watermark 停在 delta 的 seq：final 的水位 write 失败，缓存不再推进
+        d._cache_plugin.get.return_value = "1:delta"
+        delta_rec = MagicMock()
+        delta_rec.seq = 1
+        delta_rec.chunk_type = "delta"
+        delta_rec.content = "hi"
+        delta_rec.metadata = None
+        final_rec = MagicMock()
+        final_rec.seq = 2
+        final_rec.chunk_type = "final"
+        final_rec.content = "done"
+        final_rec.metadata = None
+        run = MagicMock()
+        run.status = "COMPLETED"
+        d._run_repository.get_by_run_id.return_value = run
+        # 首轮按水位读回 delta；COMPLETED 兜底读回残留 final
+        d._chunk_repository.get_chunks_after.side_effect = [[delta_rec], [final_rec]]
+
+        chunks = []
+        async for c in d.dispatch_send_stream(
+            bot_service=MagicMock(),
+            run_id="run-1",
+            session_id="sess-1",
+            message="hello",
+            binding_info=_make_binding_info(),
+            bot_id="bot-1",
+        ):
+            chunks.append(c)
+
+        # delta 与 final 都已投递，且不在 final 之前喷出 "stream timeout"
+        assert [c.type for c in chunks] == ["delta", "final"]
+        assert chunks[0].content == "hi"
+        assert chunks[1].content == "done"
+        assert d._chunk_repository.get_chunks_after.call_count == 2
+
+    @pytest.mark.asyncio
+    async def test_stream_db_fallback_when_watermark_unavailable(self):
+        """水位全程不可用（缓存抖动/读失败）时，消费侧应限频回查 DB、把已落库的
+        chunks 投递出来并干净终止，而不是空转挂起。
+        """
+        d = _make_dispatcher()
+        d._cache_plugin.get.return_value = None
+        delta_rec = MagicMock()
+        delta_rec.seq = 1
+        delta_rec.chunk_type = "delta"
+        delta_rec.content = "hi"
+        delta_rec.metadata = None
+        final_rec = MagicMock()
+        final_rec.seq = 2
+        final_rec.chunk_type = "final"
+        final_rec.content = "done"
+        final_rec.metadata = None
+        run = MagicMock()
+        run.status = "COMPLETED"
+        d._run_repository.get_by_run_id.return_value = run
+        d._chunk_repository.get_chunks_after.return_value = [delta_rec, final_rec]
+
+        chunks = []
+        async for c in d.dispatch_send_stream(
+            bot_service=MagicMock(),
+            run_id="run-1",
+            session_id="sess-1",
+            message="hello",
+            binding_info=_make_binding_info(),
+            bot_id="bot-1",
+        ):
+            chunks.append(c)
+
+        # 水位缺失期间通过 DB 兜底读到 delta+final 并遇 final 干净终止
+        assert [c.type for c in chunks] == ["delta", "final"]
+        assert all(
+            not (c.type == "error" and "timeout" in (c.content or "").lower())
+            for c in chunks
+        )
+
+    @pytest.mark.asyncio
+    async def test_stream_completed_drains_multi_page_residual(self):
+        """run 已 COMPLETED 且消费侧落后超过单页（默认 50 行）时，兜底必须分页推进游标
+        读出全部残留 chunk（含末页 final），再干净终止并清理，而不是只读首批就
+        return 删掉 50 行之后的尾部。覆盖首页水位不推进的慢消费/晚启动场景。
+        """
+        d = _make_dispatcher()
+        # 水位停在 0，主轮不触发 DB 读取，COMPLETED 兜底独占分页取数
+        d._cache_plugin.get.return_value = "0:delta"
+
+        def _rec(seq: int, chunk_type: str, content: str):
+            rec = MagicMock()
+            rec.seq = seq
+            rec.chunk_type = chunk_type
+            rec.content = content
+            rec.metadata = None
+            return rec
+
+        page1 = [_rec(seq, "delta", f"d{seq}") for seq in range(1, 51)]
+        page2 = [_rec(seq, "delta", f"d{seq}") for seq in range(51, 101)]
+        page3 = [_rec(101, "final", "done")]
+        d._chunk_repository.get_chunks_after.side_effect = [page1, page2, page3]
+        run = MagicMock()
+        run.status = "COMPLETED"
+        d._run_repository.get_by_run_id.return_value = run
+
+        chunks = []
+        async for c in d.dispatch_send_stream(
+            bot_service=MagicMock(),
+            run_id="run-1",
+            session_id="sess-1",
+            message="hello",
+            binding_info=_make_binding_info(),
+            bot_id="bot-1",
+        ):
+            chunks.append(c)
+
+        # 全部 101 个 chunk（100 delta + 1 final）按序投递，无截断
+        assert len(chunks) == 101
+        assert [c.type for c in chunks[:100]] == ["delta"] * 100
+        assert chunks[100].type == "final"
+        assert chunks[100].content == "done"
+        # 首尾内容未被错位
+        assert chunks[0].content == "d1"
+        assert chunks[99].content == "d100"
+        # 分页推进游标共 3 次读取，收尾未再多余回查
+        assert d._chunk_repository.get_chunks_after.call_count == 3
+        # finally 仍执行清理
+        d._chunk_repository.delete_chunks_by_run.assert_called_once_with("run-1")
+
 
 class TestShouldCleanupChunks:
     def test_no_system_config_service(self):

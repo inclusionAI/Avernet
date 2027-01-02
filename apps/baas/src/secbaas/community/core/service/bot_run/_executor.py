@@ -313,7 +313,6 @@ class BotRunRequestExecutor:
             return
 
         metadata: dict[str, Any] = run.metadata or {}
-        # Reconstruct Attachment objects from Queue meta (D-04 Step B)
         queue_meta: dict[str, Any] = record.meta or {}
         attachments_raw = queue_meta.get("attachments")
         attachments = (
@@ -430,7 +429,8 @@ class BotRunRequestExecutor:
                     session_pending=session_pending,
                 )
 
-        except TimeoutError:
+        except TimeoutError as e:
+            logger.warning("[BotRunExecutor] timeout run_id=%s: %s", run.run_id, e)
             self._repo.update_timeout(run.run_id, "Task execution timeout")
         except Exception as e:
             # 调用方主动中止是预期结果：record_run_failure 仍会落 ABORTED 终态，
@@ -450,6 +450,13 @@ class BotRunRequestExecutor:
             self._repo.update_error(run_id, error)
             return
         self._repo.update_error(run_id, error, error_code=error_code)
+
+    def _set_stream_watermark(self, cache_key: str, value: str) -> None:
+        """Best-effort 写流式水位：缓存不可用仅记 WARN，不失败流（chunk 已落 DB）。"""
+        try:
+            self._cache_plugin.set(cache_key, value, ttl_seconds=120)
+        except Exception:
+            logger.warning("[BotRunExecutor] watermark set failed: %s", cache_key)
 
     async def _do_send(
         self,
@@ -539,19 +546,11 @@ class BotRunRequestExecutor:
         chat_metadata: dict[str, str] | None = None,
     ) -> None:
         """流式发送：消费 bot_service.send_message_stream，逐 chunk 写 chunk 表 + ZCache watermark。
-
-        200ms 批量窗口合并 delta / agent chunks，并由 ``stream_flush_max_content_bytes``
-        字节阈值提前 flush，避免单条 chunk content 在 ZDAS tracer 等非参数化内联
-        SQL 路径下过大触发 1064：
-        - delta / agent chunks 统一进入一个有序 buffer，200ms / 字节阈值 / 非 delta/agent 事件触发 flush
-        - flush 时按到达顺序写出，相邻同类型事件合并（delta 拼接文本，agent 合并为 JSON array）
-        - 非 delta/agent（final/error）先 flush 缓冲，再立即写入
-        - ZCache watermark: cache.set(f"run:{run_id}:seq", f"{seq}:{chunk_type}", ttl=120)
+        200ms 批量窗口合并 delta/agent chunks，stream_flush_max_content_bytes 字节阈值提前 flush，
+        相邻同类型事件合并；非 delta/agent（final/error）先 flush 缓冲再立即写入。
         """
 
         seq = 0
-        # 统一有序 buffer，元素为 (chunk_type, payload, engine_type)
-        # payload: delta → str; agent → dict
         pending: list[tuple[str, Any, str | None]] = []
         pending_bytes: int = 0
         cache_key = f"run:{run.run_id}:seq"
@@ -561,7 +560,6 @@ class BotRunRequestExecutor:
             nonlocal seq, pending, pending_bytes
             if not pending:
                 return
-            # 当前正在累积的同类型段
             cur_type: str = pending[0][0]
             cur_payloads: list[Any] = []
             cur_engine_type: str | None = None
@@ -585,7 +583,7 @@ class BotRunRequestExecutor:
                     content=content,
                     metadata=metadata_json,
                 )
-                self._cache_plugin.set(cache_key, f"{seq}:{cur_type}", ttl_seconds=120)
+                self._set_stream_watermark(cache_key, f"{seq}:{cur_type}")
                 cur_payloads = []
                 cur_engine_type = None
 
@@ -616,15 +614,12 @@ class BotRunRequestExecutor:
                 content=stream_chunk.content,
                 metadata=metadata_json,
             )
-            self._cache_plugin.set(
-                cache_key, f"{seq}:{stream_chunk.type}", ttl_seconds=120
-            )
+            self._set_stream_watermark(cache_key, f"{seq}:{stream_chunk.type}")
 
         tracker = run_outcome.StreamRunOutcomeTracker()
         last_flush_ts = time.monotonic()
 
         def _handle_chunk(chunk: StreamChunk) -> None:
-            """处理单个 chunk，返回后由外层统一判断是否需要 flush。"""
             nonlocal pending_bytes, last_flush_ts
             tracker.observe(chunk)
             if chunk.type == "delta":
@@ -654,10 +649,10 @@ class BotRunRequestExecutor:
             attachments=attachments,
             session_pending=session_pending,
         )
-        # 常驻 next 任务：用 asyncio.wait 加 flush 间隔超时等待，
-        # 超时只是返回而不取消 __anext__（wait_for 会 cancel 并关闭
-        # async generator，导致后续 chunk 丢失）。
+        # 常驻 next 任务用 asyncio.wait 等 flush 间隔；超时只返回不取消 __anext__
+        # （wait_for 会关闭 async generator；流式迭代超时→TIME_OUT，DB 错误→FAILED，缓存写已 best-effort）。
         next_task: asyncio.Task[Any] = asyncio.ensure_future(stream_iter.__anext__())
+        stream_command_timeout = False
         try:
             while True:
                 done, _pending = await asyncio.wait(
@@ -668,11 +663,13 @@ class BotRunRequestExecutor:
                         chunk = next_task.result()
                     except StopAsyncIteration:
                         break
+                    except TimeoutError:
+                        # 先置位再 flush：DB insert 若抛错，外层 except 见标志位即 raise，避免二次 flush 重复写。
+                        stream_command_timeout = True
+                        _flush_buffers()
+                        raise
                     _handle_chunk(chunk)
                     next_task = asyncio.ensure_future(stream_iter.__anext__())
-                # 超时无新 chunk 时 done 为空，直接走到下面统一 flush 判断
-
-                # 统一 flush 判断：时间窗口 或 字节阈值
                 if pending and (
                     time.monotonic() - last_flush_ts >= self._stream_flush_interval
                     or pending_bytes >= self._stream_flush_max_content_bytes
@@ -680,6 +677,8 @@ class BotRunRequestExecutor:
                     _flush_buffers()
                     last_flush_ts = time.monotonic()
         except Exception as e:
+            if stream_command_timeout:
+                raise
             _flush_buffers()
             run_outcome.persist_stream_exception(
                 self._repo,
@@ -692,9 +691,10 @@ class BotRunRequestExecutor:
         finally:
             if not next_task.done():
                 next_task.cancel()
-
-        # flush 残留 buffer
-        _flush_buffers()
+        try:  # 末尾 flush 在 try 之外，其内置 TimeoutError 不应改写成功流为 TIME_OUT → FAILED
+            _flush_buffers()
+        except TimeoutError as e:
+            raise RuntimeError(f"trailing stream flush failed: {e}") from e
 
         tracker.finalize(
             self._repo,

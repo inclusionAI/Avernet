@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import json
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any
 
@@ -35,6 +34,7 @@ from secbaas.community.tracer import get_tracer_plugin
 
 from ._bot_run_utils import CALLER_DEVICE_PROVIDER, CALLER_SANDBOX_META_KEY
 from ._eval_env_headers import binding_target
+from ._queue_chunk_codec import TERMINAL_CHUNK_TYPES, consume_chunk_records
 
 if TYPE_CHECKING:
     from secbaas.community.api.config_manage import SystemConfigManageService
@@ -102,6 +102,7 @@ class QueueTaskMessageDispatcher:
         return 100
 
     def accepts(self, bot_id: str) -> bool:
+        """队列化分发不做 per-bot 过滤，接受所有 bot。"""
         return True
 
     async def dispatch_send(
@@ -274,7 +275,6 @@ class QueueTaskMessageDispatcher:
         遇到 final/error chunk 后停止迭代。
         finally 块清理 chunk 表记录。
         """
-        terminal_types = {"final", "error", "aborted", "rate_limit"}
         last_seq = 0
         poll_interval = _POLL_BASE_INTERVAL_SECONDS
         cache_key = f"run:{run_id}:seq"
@@ -310,54 +310,20 @@ class QueueTaskMessageDispatcher:
                     except ValueError:
                         pass
 
-                # 3. seq 有变化 → 查 DB 取新 chunks
+                # 3. seq 有变化 → 查 DB 取新 chunks；水位不可用（缓存抖动/写入 best-effort
+                #    失败）时同样回查 DB，由下方指数退避 sleep 限频，保证缓存抖动期间流
+                #    仍能推进；水位存在但未推进时保持 cheap-path（不查 DB）。
                 fetched = 0
-                if wm_seq > last_seq:
+                if wm_seq > last_seq or watermark is None:
                     chunks = self._chunk_repository.get_chunks_after(run_id, last_seq)
                     fetched = len(chunks)
-                    for chunk_rec in chunks:
-                        last_seq = chunk_rec.seq
-                        if chunk_rec.chunk_type == "agent":
-                            # agent chunk 是合并的 JSON array，拆开还原为多个 StreamChunk
-                            try:
-                                frames = json.loads(chunk_rec.content or "[]")
-                            except (json.JSONDecodeError, TypeError):
-                                frames = []
-                            engine_type = None
-                            if chunk_rec.metadata:
-                                try:
-                                    meta = json.loads(chunk_rec.metadata)
-                                    if isinstance(meta, dict):
-                                        engine_type = meta.get("engine_type")
-                                except (json.JSONDecodeError, TypeError):
-                                    pass
-                            for frame in frames:
-                                yield StreamChunk(
-                                    type="agent",
-                                    content="",
-                                    metadata=frame,
-                                    engine_type=engine_type,
-                                )
-                        else:
-                            metadata = None
-                            engine_type = None
-                            if chunk_rec.metadata:
-                                try:
-                                    metadata = json.loads(chunk_rec.metadata)
-                                    if isinstance(metadata, dict):
-                                        engine_type = metadata.pop("engine_type", None)
-                                        if not metadata:
-                                            metadata = None
-                                except (json.JSONDecodeError, TypeError):
-                                    pass
-                            yield StreamChunk(
-                                type=chunk_rec.chunk_type,
-                                content=chunk_rec.content or "",
-                                metadata=metadata,
-                                engine_type=engine_type,
-                            )
-                        if chunk_rec.chunk_type in terminal_types:
-                            return
+                    stream_chunks, max_seq = consume_chunk_records(chunks)
+                    if max_seq:
+                        last_seq = max(last_seq, max_seq)
+                    for sc in stream_chunks:
+                        yield sc
+                    if stream_chunks and stream_chunks[-1].type in TERMINAL_CHUNK_TYPES:
+                        return
                 if fetched:
                     # 活跃流：本轮取到新 chunk，重置到起步档保持低取数延迟
                     poll_interval = _POLL_BASE_INTERVAL_SECONDS
@@ -367,7 +333,7 @@ class QueueTaskMessageDispatcher:
                     await asyncio.sleep(poll_interval)
                     poll_interval = min(poll_interval * 2, _POLL_MAX_INTERVAL_SECONDS)
 
-                # 4. 检查 run 是否已终结（Worker 可能已崩溃）。
+                # 4. 检查 run 是否已终结（Worker 崩溃或正常完成）。
                 #    兜底检查按固定间隔节流：首轮立即检查，之后至多每
                 #    _RUN_STATUS_CHECK_INTERVAL_SECONDS 秒查一次 DB。
                 now = asyncio.get_event_loop().time()
@@ -380,10 +346,43 @@ class QueueTaskMessageDispatcher:
                     if run and run.status in _FAILED_RUN_STATUSES:
                         yield _fallback_terminal_chunk(run)
                         return
+                    if run and run.status == "COMPLETED":
+                        # 水位写失败/缓存抖动致残留 chunk 未经位号读到时，从 DB 兜底
+                        # 读出后干净终止，避免挂起到 total timeout 丢掉已落库的输出。
+                        # get_chunks_after 默认每页 50 行，单页返回会截断并随 finally
+                        # 删除超出本页的尾部（含 final），故分页推进游标读到空页或
+                        # 终态 chunk 为止。
+                        async for sc in self._drain_completed_chunks(run_id, last_seq):
+                            yield sc
+                        return
 
         finally:
             if self._should_cleanup_chunks():
                 self._cleanup_chunks(run_id)
+
+    async def _drain_completed_chunks(
+        self, run_id: str, last_seq: int
+    ) -> AsyncIterator[StreamChunk]:
+        """COMPLETED 兜底：分页读出全部未投递的残留 chunk 后干净终止。
+
+        ``get_chunks_after`` 默认每页 50 行，单页只读一批会漏掉超出本页的尾部
+        （含 ``final``）并随 ``finally`` 物理删除，造成流式输出截断丢失。这里推进
+        ``last_seq`` 循环读页，直到读到空页、命中 ``TERMINAL_CHUNK_TYPES`` 或游标
+        不再推进（防御性兜底，避免空转死循环）为止。
+        """
+        while True:
+            page, page_max_seq = consume_chunk_records(
+                self._chunk_repository.get_chunks_after(run_id, last_seq)
+            )
+            if not page:
+                return
+            for sc in page:
+                yield sc
+            if page[-1].type in TERMINAL_CHUNK_TYPES:
+                return
+            if page_max_seq <= last_seq:
+                return
+            last_seq = max(last_seq, page_max_seq)
 
     def _should_cleanup_chunks(self) -> bool:
         """是否在流结束后清理 chunk 记录。
