@@ -198,6 +198,28 @@ export function useBotEditor(
         finishResourceRequest(ticket, undefined, error);
       }
     },
+    // 重拉已加载的资源目录（根目录始终在内）。teclaw 等引擎以运行容器为文件源，
+    // 调试对话产出的新文件只在重新 list 时可见；资源树没有推送通道，由调用方
+    // （如编辑页在调试对话一轮结束时）按需触发。finishResourceRequest 在刷新
+    // 父目录时会作废全部已加载子孙目录的票根，故必须「根在前、深度浅的在前」
+    // 串行重拉——先发子目录票再刷父目录会把子目录的刷新整批作废。
+    // resourceScopeArgs 与 browseResources/loadResourceDirectory 保持一致：service bot
+    // 须按运行容器作用域 list 才能命中调试对话中产出的新文件，缺省会落到云端存储。
+    refreshResources: async () => {
+      if (!botId || !enabled) return;
+      const directories = ['', ...resourceLoadedPaths.filter((item) => item !== '')].sort(
+        (a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b),
+      );
+      for (const directory of directories) {
+        const ticket = startResourceRequest(directory);
+        try {
+          const items = await editorService.listResources(botId, directory, ownerId, true, ...resourceScopeArgs);
+          finishResourceRequest(ticket, items);
+        } catch (error) {
+          finishResourceRequest(ticket, undefined, error);
+        }
+      }
+    },
     searchResources: (keyword: string) => editorService.searchResources(botId!, keyword, ownerId, ...resourceScopeArgs),
     deleteResource: (path: string) => act(() => editorService.deleteResource(botId!, path, ownerId), '资源已删除'),
     uploadResource: (path: string, file: File, overwrite = false) =>
