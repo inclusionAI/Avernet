@@ -52,7 +52,7 @@ async def publish_skill(
         user_id = request.user_id if request else ctx.user_id
         zip_path = request.zip_path if request else None
         package_url = request.package_url if request else None
-        result = service.publish(
+        result = await service.publish(
             skill_id,
             user_id=user_id,
             zip_path=zip_path,

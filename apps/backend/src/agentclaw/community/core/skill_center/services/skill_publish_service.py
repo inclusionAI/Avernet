@@ -16,16 +16,28 @@ import io
 import time
 import zipfile
 from pathlib import Path
+from typing import TYPE_CHECKING, Callable
 
 from injector import inject
 
+from agentclaw.community.core.bot_management.addressing import (
+    BotAddressResolver,
+    stable_resource_owner_id,
+)
+from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.skill_center import SkillRepository
+from agentclaw.community.core.skill_center.factories import SkillServiceFactory
 from agentclaw.community.core.skill_center.services.skill_propagation_service import SkillPropagationService
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.object_storage import ObjectStoragePlugin
 from agentclaw.community.plugin_api.skill_center_client import SkillCenterClient
 from agentclaw.community.plugin_api.skill_center_gateway import SkillCenterVisibility
 from agentclaw.community.core.skill_center.skill_publish_service_protocol import SkillPublishServiceProtocol
+
+if TYPE_CHECKING:
+    from agentclaw.community.core.devices.services.device_context_resolver import (
+        DeviceContextResolver,
+    )
 
 logger = get_logger()
 
@@ -68,6 +80,9 @@ class SkillPublishService(SkillPublishServiceProtocol):
         skill_center_client: SkillCenterClient,
         oss_client: ObjectStoragePlugin,
         propagation_service: SkillPropagationService,
+        bot_repo: BotRepository,
+        skill_service_factory: SkillServiceFactory,
+        device_context_resolver_provider: Callable[[], "DeviceContextResolver"],
     ) -> None:
         """
         Args:
@@ -75,15 +90,21 @@ class SkillPublishService(SkillPublishServiceProtocol):
             skill_center_client: SkillCenterClient Protocol 实现
             oss_client: ObjectStoragePlugin（在 DI 下始终绑定，prod 走 OSS，test 走 mock）
             propagation_service: 发布成功后通知运行时
+            bot_repo: Bot 仓库（与 query/delete 同款 BotAddressResolver 构造来源）
+            skill_service_factory: Local Skill 包存储 seam（local_skill_package_storage_for_locator）
+            device_context_resolver_provider: 惰性 DeviceContextResolver（防构造期 DI 循环）
         """
         self._skill_repo = skill_repo
         self._sc_client = skill_center_client
         self._oss = oss_client
         self._propagation = propagation_service
+        self._bot_addresses = BotAddressResolver(bot_repo)
+        self._skill_service_factory = skill_service_factory
+        self._device_context_resolver_provider = device_context_resolver_provider
 
     # ── 公开方法 ────────────────────────────────────────────────────
 
-    def publish(self, skill_id: str, user_id: str | None = None, zip_path: str | None = None, package_url: str | None = None, nick_name: str | None = None) -> dict:
+    async def publish(self, skill_id: str, user_id: str | None = None, zip_path: str | None = None, package_url: str | None = None, nick_name: str | None = None) -> dict:
         """触发发布（developing / rejected → pending）。
 
         流程：校验状态 → 优先使用已存 package_url，否则回退 ZIP 上传 / 本地打包 → 调用 SkillCenter → status=PENDING
@@ -102,7 +123,7 @@ class SkillPublishService(SkillPublishServiceProtocol):
         elif zip_path:
             package_url = self._upload_zip_file(skill, zip_path)
         else:
-            package_url = self._pack_and_upload(skill)
+            package_url = await self._pack_and_upload(skill)
 
         payload = {
             "skillCode": skill_code,
@@ -462,7 +483,7 @@ class SkillPublishService(SkillPublishServiceProtocol):
         logger.info("Skill %s zip uploaded from %s: %s (%d bytes)", skill_name, zip_path, oss_path, len(zip_bytes))
         return signed_url
 
-    def _pack_and_upload(self, skill: dict) -> str:
+    async def _pack_and_upload(self, skill: dict) -> str:
         """打包技能目录为 ZIP → 上传 OSS → 返回签名 URL。"""
         skill_name = skill.get("name") or skill.get("link_name") or "unknown"
         raw_ver = str(skill.get("version") or "1")
@@ -479,18 +500,29 @@ class SkillPublishService(SkillPublishServiceProtocol):
         if not git_path:
             raise FileNotFoundError("技能目录不存在: git_path 为空，无法打包发布")
 
-        base = self._resolve_skill_dir(git_path)
-
-        if not base.is_dir():
-            raise FileNotFoundError(
-                f"技能目录不存在: {base} (git_path={git_path})，无法打包发布"
-            )
-
         buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-            for f in base.rglob("*"):
-                if f.is_file():
-                    zf.write(f, f.relative_to(base))
+        files = None
+        if git_path.startswith("local://"):
+            # Local Skills are written through the Bot's device package storage;
+            # in split-container deployments the recorded directory lives on the
+            # device and is invisible to the backend container.
+            files = await self._read_device_local_package(skill, git_path)
+        if files is not None:
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                for relative_path, content in files:
+                    zf.writestr(relative_path, content)
+        else:
+            base = self._resolve_skill_dir(git_path)
+
+            if not base.is_dir():
+                raise FileNotFoundError(
+                    f"技能目录不存在: {base} (git_path={git_path})，无法打包发布"
+                )
+
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                for f in base.rglob("*"):
+                    if f.is_file():
+                        zf.write(f, f.relative_to(base))
 
         zip_bytes = buf.getvalue()
         self._oss.put_object(oss_path, zip_bytes)
@@ -498,3 +530,50 @@ class SkillPublishService(SkillPublishServiceProtocol):
 
         logger.info("Skill %s packed and uploaded: %s (%d bytes)", skill_name, oss_path, len(zip_bytes))
         return signed_url
+
+    async def _read_device_local_package(
+        self, skill: dict, git_path: str
+    ) -> list[tuple[str, bytes]] | None:
+        """Read a ``local://`` package through the Bot's device filesystem seam.
+
+        Uploads write Local Skills through ``SkillServiceFactory``'s package
+        storage, so the publish side reads the bytes back the way
+        verify/copy_to/query/delete already do — ``Path`` reads only work by
+        accident where the device filesystem happens to be mounted in the
+        backend container. Any resolution or read failure falls back to the
+        legacy local ``Path`` read, so the change only widens what can
+        succeed and keeps the historic 400 contract on double failure.
+        """
+        bot_id = str(skill.get("bolt_id") or "")
+        owner_id = str(skill.get("user_id") or "")
+        try:
+            if not bot_id or not owner_id:
+                raise ValueError("Local Skill package locator has no owner or bot")
+            bot = self._bot_addresses.resolve(
+                bot_id=bot_id, legacy_owner_id=owner_id
+            ).bot
+            if stable_resource_owner_id(bot) != owner_id:
+                raise ValueError("Local Skill owner diverged from its Bot")
+            context = self._device_context_resolver_provider().resolve_for_bot(
+                bot_id, owner_id
+            )
+            storage = self._skill_service_factory.local_skill_package_storage_for_locator(
+                entity_id=str(bot["entity_id"]),
+                owner_id=owner_id,
+                bot_id=bot_id,
+                engine_type=bot.get("active_engine"),
+                entity_type=str(bot.get("entity_type") or "staff"),
+                is_desktop=bot.get("bot_type") == "desktop",
+                is_teclaw=context.provider == "teclaw",
+                locator=git_path[len("local://") :],
+                skill_name=str(skill.get("name") or ""),
+            )
+            return await storage.read_package_files()
+        except Exception as exc:
+            logger.warning(
+                "Skill %s device package read fell back to legacy path read "
+                "(bot_id=%s, git_path=%s): %s",
+                skill.get("id"), bot_id, git_path, exc,
+                exc_info=True,
+            )
+            return None
