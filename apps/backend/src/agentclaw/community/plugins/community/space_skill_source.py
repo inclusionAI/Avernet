@@ -305,35 +305,35 @@ class CommunitySpaceSkillSource(SpaceSkillSourcePlugin):
                 env=environment,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
-                text=True,
-                encoding="utf-8",
                 start_new_session=True,
             )
         except OSError as exc:
             raise GitSnapshotError("Git snapshot command failed") from exc
-        while True:
-            remaining = effective_deadline - time.monotonic()
-            if remaining <= 0:
-                CommunitySpaceSkillSource._kill(process)
-                raise GitSnapshotError("Git snapshot command timed out")
-            try:
-                stdout, _stderr = process.communicate(timeout=min(0.1, remaining))
-                break
-            except UnicodeDecodeError as exc:
-                CommunitySpaceSkillSource._kill(process)
-                raise GitSnapshotInvalidError(
-                    "Git repository contains unsupported path encoding"
-                ) from exc
-            except subprocess.TimeoutExpired:
-                if (
-                    resource_root is not None
-                    and max_bytes is not None
-                    and CommunitySpaceSkillSource._tree_size(resource_root) > max_bytes
-                ):
-                    CommunitySpaceSkillSource._kill(process)
-                    raise GitSnapshotInvalidError(
-                        "Git repository exceeds acquisition limit"
+        completed = False
+        try:
+            while True:
+                remaining = effective_deadline - time.monotonic()
+                if remaining <= 0:
+                    raise GitSnapshotError("Git snapshot command timed out")
+                try:
+                    raw_stdout, _stderr = process.communicate(
+                        timeout=min(0.1, remaining)
                     )
+                    completed = True
+                    break
+                except subprocess.TimeoutExpired:
+                    if (
+                        resource_root is not None
+                        and max_bytes is not None
+                        and CommunitySpaceSkillSource._tree_size(resource_root)
+                        > max_bytes
+                    ):
+                        raise GitSnapshotInvalidError(
+                            "Git repository exceeds acquisition limit"
+                        )
+        finally:
+            if not completed:
+                CommunitySpaceSkillSource._kill(process)
         if (
             resource_root is not None
             and max_bytes is not None
@@ -342,32 +342,55 @@ class CommunitySpaceSkillSource(SpaceSkillSourcePlugin):
             raise GitSnapshotInvalidError("Git repository exceeds acquisition limit")
         if process.returncode != 0:
             raise GitSnapshotError("Git snapshot command failed")
-        return stdout
+        try:
+            return raw_stdout.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise GitSnapshotInvalidError(
+                "Git repository contains unsupported path encoding"
+            ) from exc
 
     @staticmethod
     def _tree_size(root: Path) -> int:
-        if not root.exists():
-            return 0
         total = 0
+        pending = [root]
         try:
-            for path in root.rglob("*"):
+            while pending:
+                current = pending.pop()
                 try:
-                    if path.is_file():
-                        total += path.stat().st_size
+                    with os.scandir(current) as entries:
+                        for entry in entries:
+                            try:
+                                if entry.is_dir(follow_symlinks=False):
+                                    pending.append(Path(entry.path))
+                                elif entry.is_file(follow_symlinks=False):
+                                    total += entry.stat(follow_symlinks=False).st_size
+                            except FileNotFoundError:
+                                # Git transiently removes or renames files/dirs during clone/checkout.
+                                continue
                 except FileNotFoundError:
-                    # Git transiently renames packfiles during clone/checkout.
                     continue
         except OSError as exc:
             raise GitSnapshotError("Git acquisition size cannot be measured") from exc
         return total
 
     @staticmethod
-    def _kill(process: subprocess.Popen[str]) -> None:
+    def _kill(process: subprocess.Popen[bytes]) -> None:
+        if process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except (ProcessLookupError, OSError):
+                pass
+        for stream in (process.stdin, process.stdout, process.stderr):
+            if stream is None:
+                continue
+            try:
+                stream.close()
+            except OSError:
+                pass
         try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
+            process.wait()
+        except OSError:
             pass
-        process.communicate()
 
     @staticmethod
     def _read_tree(root: Path) -> tuple[tuple[str, bytes], ...]:

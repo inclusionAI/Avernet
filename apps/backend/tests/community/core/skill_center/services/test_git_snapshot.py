@@ -43,6 +43,7 @@ def test_git_snapshot_selection_freezes_an_explicit_subdir():
     [
         (("a/SKILL.md",), "missing"),
         (("a/SKILL.md",), "../a"),
+        (("a/SKILL.md",), "a/\x00b"),
         ((), None),
     ],
 )

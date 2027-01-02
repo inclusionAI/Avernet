@@ -11,7 +11,12 @@ from agentclaw.community.core.skill_center.skill_package import (
 
 
 def _normalized_relative_path(value: str, *, allow_root: bool) -> str:
-    if not isinstance(value, str) or "\\" in value or value.startswith("/"):
+    if (
+        not isinstance(value, str)
+        or "\x00" in value
+        or "\\" in value
+        or value.startswith("/")
+    ):
         raise SkillPathInvalidError("unsafe_file_path")
     path = PurePosixPath(value)
     if any(part in {"..", ""} for part in path.parts):

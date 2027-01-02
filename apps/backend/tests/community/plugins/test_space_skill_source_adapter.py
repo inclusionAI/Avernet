@@ -1,7 +1,10 @@
 """Tests for the production external Space Skill source adapter."""
 
+import os
 from pathlib import Path
+import signal
 import subprocess
+import sys
 import time
 
 import pytest
@@ -204,14 +207,54 @@ def test_git_partial_clone_falls_back_when_server_disables_filter(
     assert [path for path, _content in snapshot.files] == ["SKILL.md"]
 
 
-def test_git_snapshot_rejects_unsafe_subdir_before_running_git(monkeypatch) -> None:
+def test_git_root_partial_clone_checks_out_root_skill_from_bare_repo(
+    monkeypatch, tmp_path: Path
+) -> None:
+    bare = _init_bare_repo(
+        tmp_path,
+        {
+            "SKILL.md": b"---\nname: root-demo\ndescription: root skill\n---\n",
+            "nested/SKILL.md": b"---\nname: nested-demo\ndescription: nested\n---\n",
+            "nested/reference.txt": b"reference body\n",
+        },
+        allow_filter=True,
+    )
+    source = CommunitySpaceSkillSource()
+    monkeypatch.setattr(
+        source,
+        "_validated_url",
+        lambda _url: (f"file://{bare}", "example.com:443:8.8.8.8"),
+    )
+
+    snapshot = source.fetch_git_snapshot(
+        git_url="https://example.com/root-repo.git",
+        branch="main",
+        subdir=None,
+    )
+
+    assert snapshot.resolved_branch == "main"
+    assert len(snapshot.commit_sha) == 40
+    assert snapshot.source_subdir == ""
+    assert snapshot.files == (
+        ("SKILL.md", b"---\nname: root-demo\ndescription: root skill\n---\n"),
+        ("nested/SKILL.md", b"---\nname: nested-demo\ndescription: nested\n---\n"),
+        ("nested/reference.txt", b"reference body\n"),
+    )
+
+
+@pytest.mark.parametrize("unsafe_subdir", ["../escape", "skills/\x00demo"])
+def test_git_snapshot_rejects_unsafe_subdir_before_running_git(
+    monkeypatch, unsafe_subdir: str
+) -> None:
     source = CommunitySpaceSkillSource()
     monkeypatch.setattr(source, "_resolved_addresses", lambda _host: ("8.8.8.8",))
     source._run = lambda *_args, **_kwargs: pytest.fail("git must not run")
 
-    with pytest.raises(SkillPathInvalidError):
+    with pytest.raises(SkillPathInvalidError, match="unsafe_file_path"):
         source.fetch_git_snapshot(
-            git_url="https://example.com/repo.git", branch="main", subdir="../escape"
+            git_url="https://example.com/repo.git",
+            branch="main",
+            subdir=unsafe_subdir,
         )
 
 
@@ -320,14 +363,142 @@ def test_git_run_rejects_already_expired_shared_deadline(monkeypatch) -> None:
         )
 
 
-def test_tree_size_ignores_transient_disappearing_files(
+def test_git_run_rejects_non_utf8_subprocess_output_without_killing_exited_pid(
+    monkeypatch,
+) -> None:
+    source = CommunitySpaceSkillSource()
+    killed: list[tuple[int, int]] = []
+    real_killpg = os.killpg
+
+    def spy_killpg(pgid: int, sig: int) -> None:
+        killed.append((pgid, sig))
+        real_killpg(pgid, sig)
+
+    monkeypatch.setattr("os.killpg", spy_killpg)
+
+    with pytest.raises(GitSnapshotInvalidError, match="unsupported path encoding"):
+        source._run(
+            [
+                sys.executable,
+                "-c",
+                "import sys; sys.stdout.buffer.write(b'\\xff\\xfe')",
+            ],
+            cwd=None,
+            environment={},
+        )
+
+    assert killed == []
+
+
+def test_git_run_kills_and_reaps_subprocess_on_mid_run_timeout(monkeypatch) -> None:
+    source = CommunitySpaceSkillSource()
+    spawned: list[subprocess.Popen[bytes]] = []
+    real_popen = subprocess.Popen
+
+    def tracking_popen(*args, **kwargs):
+        proc = real_popen(*args, **kwargs)
+        spawned.append(proc)
+        return proc
+
+    monkeypatch.setattr(subprocess, "Popen", tracking_popen)
+
+    with pytest.raises(GitSnapshotError, match="timed out"):
+        source._run(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            cwd=None,
+            environment={},
+            deadline=time.monotonic() + 0.15,
+        )
+
+    assert len(spawned) == 1
+    proc = spawned[0]
+    assert proc.poll() is not None
+    assert proc.returncode == -signal.SIGKILL
+    assert proc.stdout is not None and proc.stdout.closed
+
+
+def test_git_run_finally_cleans_up_live_subprocess_on_unexpected_error(
     monkeypatch, tmp_path: Path
 ) -> None:
-    stable = tmp_path / "stable.bin"
-    stable.write_bytes(b"abcd")
-    vanished = tmp_path / "tmp_pack_gone"
+    source = CommunitySpaceSkillSource()
+    spawned: list[subprocess.Popen[bytes]] = []
+    real_popen = subprocess.Popen
 
-    monkeypatch.setattr(Path, "rglob", lambda _self, _pattern: [vanished, stable])
+    def tracking_popen(*args, **kwargs):
+        proc = real_popen(*args, **kwargs)
+        spawned.append(proc)
+        return proc
+
+    monkeypatch.setattr(subprocess, "Popen", tracking_popen)
+    monkeypatch.setattr(
+        CommunitySpaceSkillSource,
+        "_tree_size",
+        staticmethod(lambda _root: (_ for _ in ()).throw(RuntimeError("boom"))),
+    )
+
+    with pytest.raises(RuntimeError, match="boom"):
+        source._run(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            cwd=None,
+            environment={},
+            resource_root=tmp_path,
+            max_bytes=1024,
+        )
+
+    assert len(spawned) == 1
+    proc = spawned[0]
+    assert proc.poll() is not None
+    assert proc.returncode == -signal.SIGKILL
+    assert proc.stdout is not None and proc.stdout.closed
+
+
+def test_tree_size_ignores_transient_disappearing_files_and_directories(
+    monkeypatch, tmp_path: Path
+) -> None:
+    stable_dir = tmp_path / "stable"
+    stable_dir.mkdir()
+    (stable_dir / "stable.bin").write_bytes(b"abcd")
+    vanishing_dir = tmp_path / "incoming-tmp"
+    vanishing_dir.mkdir()
+    (vanishing_dir / "pack.tmp").write_bytes(b"123456")
+
+    class _VanishedFileEntry:
+        path = str(tmp_path / "tmp_pack_gone")
+
+        @staticmethod
+        def is_dir(*, follow_symlinks=False):
+            return False
+
+        @staticmethod
+        def is_file(*, follow_symlinks=False):
+            return True
+
+        @staticmethod
+        def stat(*, follow_symlinks=False):
+            raise FileNotFoundError("vanished during stat")
+
+    real_scandir = os.scandir
+
+    class _ScandirWithVanishingEntries:
+        def __init__(self, target: Path):
+            self._target = Path(target)
+            self._ctx = real_scandir(target)
+
+        def __enter__(self):
+            entries = list(self._ctx.__enter__())
+            if self._target == tmp_path:
+                entries.append(_VanishedFileEntry())
+            return entries
+
+        def __exit__(self, *args):
+            return self._ctx.__exit__(*args)
+
+    def flaky_scandir(target):
+        if Path(target) == vanishing_dir:
+            raise FileNotFoundError("directory removed concurrently")
+        return _ScandirWithVanishingEntries(target)
+
+    monkeypatch.setattr(os, "scandir", flaky_scandir)
 
     assert CommunitySpaceSkillSource._tree_size(tmp_path) == 4
 
@@ -358,16 +529,30 @@ def test_git_clone_watchdog_kills_acquisition_that_exceeds_disk_budget(
     class RunningClone:
         pid = 123
         returncode = None
+        stdin = None
+        stdout = None
+        stderr = None
+        waited = False
+
+        @classmethod
+        def poll(cls):
+            return cls.returncode
+
+        @classmethod
+        def wait(cls):
+            cls.waited = True
+            cls.returncode = -signal.SIGKILL
+            return cls.returncode
 
         @staticmethod
         def communicate(timeout=None):
             if timeout is not None:
                 raise subprocess.TimeoutExpired(["git", "clone"], timeout)
-            return "", ""
+            return b"", b""
 
     monkeypatch.setattr(subprocess, "Popen", lambda *_args, **_kwargs: RunningClone())
     killed = []
-    monkeypatch.setattr("os.killpg", lambda pid, signal: killed.append((pid, signal)))
+    monkeypatch.setattr("os.killpg", lambda pid, sig: killed.append((pid, sig)))
 
     with pytest.raises(GitSnapshotInvalidError, match="acquisition limit"):
         source._run(
@@ -378,7 +563,8 @@ def test_git_clone_watchdog_kills_acquisition_that_exceeds_disk_budget(
             max_bytes=1,
         )
 
-    assert killed
+    assert killed == [(123, signal.SIGKILL)]
+    assert RunningClone.waited is True
 
 
 def test_exact_package_download_stops_before_buffering_oversized_response(
