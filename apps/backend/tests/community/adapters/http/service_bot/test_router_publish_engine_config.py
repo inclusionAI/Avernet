@@ -14,7 +14,11 @@ import pytest
 
 from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
 from agentclaw.community.adapters.http.service_bot import router_publish
-from agentclaw.community.core.devices.services.device_context import DeviceNotBoundError
+from agentclaw.community.core.devices.services.device_context import (
+    DeviceConnectionUnavailableError,
+    DeviceNotBoundError,
+    DeviceOfflineError,
+)
 from agentclaw.community.core.service_bot.repository.models import BotPublishRecord, PublishStatus
 from agentclaw.community.core.service_bot.services.baas_service import BaasService
 
@@ -227,7 +231,7 @@ class TestGetPublishEngineConfig:
         assert resp.message.startswith("配置文件格式错误:")
 
     async def test_surfaces_device_error_not_swallowed(self):
-        """设备无法解析/读取（真实失败）时上抛为业务错误，而非伪装成空配置。"""
+        """无可解析 binding（DeviceNotBoundError）是调用方可判定状态：409 + 明确信息，而非伪装成空配置。"""
         record = _record(binding={"online": 456})
         svc = _engine_config_service(raises=DeviceNotBoundError("binding 999 not found"))
 
@@ -240,9 +244,48 @@ class TestGetPublishEngineConfig:
         )
 
         assert resp.success is False
-        assert resp.error_code == 500
+        assert resp.error_code == 409
         assert resp.data is None
-        assert resp.message.startswith("查询失败:")
+        assert resp.message == "发布单当前阶段未绑定设备"
+        svc.read_publish_config.assert_awaited_once_with(record, "openclaw")
+
+    async def test_returns_503_when_device_offline(self):
+        """设备 provider 确认的稳态离线（DeviceOfflineError）映射 503，禁止 ERROR 淹没告警管道。"""
+        record = _record(binding={"online": 456})
+        svc = _engine_config_service(raises=DeviceOfflineError("Device is offline"))
+
+        resp = await router_publish.get_publish_engine_config(
+            publish_id=123,
+            user=_USER,
+            publish_repo=_publish_repo(record),
+            bot_repo=_bot_repo(),
+            engine_config_service=svc,
+        )
+
+        assert resp.success is False
+        assert resp.error_code == 503
+        assert resp.data is None
+        assert resp.message == "设备暂时不可用，请稍后重试"
+        svc.read_publish_config.assert_awaited_once_with(record, "openclaw")
+
+    async def test_returns_503_when_device_connection_unavailable(self):
+        """暂态连接故障（DeviceConnectionUnavailableError）映射 503 并降为 WARNING，与稳态离线分离。"""
+        record = _record(binding={"online": 456})
+        svc = _engine_config_service(raises=DeviceConnectionUnavailableError("Device connection unavailable"))
+
+        resp = await router_publish.get_publish_engine_config(
+            publish_id=123,
+            user=_USER,
+            publish_repo=_publish_repo(record),
+            bot_repo=_bot_repo(),
+            engine_config_service=svc,
+        )
+
+        assert resp.success is False
+        assert resp.error_code == 503
+        assert resp.data is None
+        assert resp.message == "设备暂时不可用，请稍后重试"
+        svc.read_publish_config.assert_awaited_once_with(record, "openclaw")
 
     async def test_resolves_engine_override_default(self):
         """engine_type 由路由层解析后传入服务（这里来自 bot.active_engine）。"""

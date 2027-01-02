@@ -60,6 +60,11 @@ from agentclaw.community.core.bot_management.services.bot_service import (
 )
 from agentclaw.community.api.engine_config_service import EngineConfigServiceProtocol
 from agentclaw.community.core.repository.protocols.publishing import BotPublishRepositoryProtocol
+from agentclaw.community.core.devices.services.device_context import (
+    DeviceConnectionUnavailableError,
+    DeviceNotBoundError,
+    DeviceOfflineError,
+)
 from agentclaw.community.core.service_bot.repository.models import PublishStatus
 from agentclaw.community.core.service_bot.types import retreat_stage_for_status
 from agentclaw.community.core.service_bot.services.bot_publish_service import (
@@ -476,6 +481,47 @@ async def get_publish_engine_config(
         data = await engine_config_service.read_publish_config(record, engine_type)
         return ApiResponse(success=True, data=data, message="查询成功")
 
+    except DeviceNotBoundError as e:
+        # 发布单当前阶段无可解析的设备 binding（DRAFT 未生成 binding、绑定行
+        # 缺失等确定性状态）。与 bot 级 ``get_engine_config`` 的 409 契约一致：调用方可判定的业务状态，非服务端故障，映射 409 并降为 INFO，
+        # 禁按 500/ERROR 上报污染告警与工单管道。
+        logger.info(
+            f"[get_publish_engine_config] No active-stage binding: publish_id={publish_id}, error={e}"
+        )
+        return ApiResponse(
+            success=False,
+            message="发布单当前阶段未绑定设备",
+            error_code=409,
+            data=None,
+        )
+    except DeviceOfflineError as e:
+        # 设备 provider 确认的稳态离线（BaaS NO_ACTIVE_DEVICES、ARCA sandbox 被替换等），
+        # 属预期、可自愈状态——按 ERROR 上报只会淹没告警/工单管道（与 bot 级
+        # ``get_engine_config`` 同源处理）。保持 503 用户契约，让调用方据以重试/降级。
+        logger.info(
+            f"[get_publish_engine_config] Device offline (provider-confirmed), expected self-healing state: "
+            f"publish_id={publish_id}, error={e}"
+        )
+        return ApiResponse(
+            success=False,
+            message="设备暂时不可用，请稍后重试",
+            error_code=503,
+            data=None,
+        )
+    except DeviceConnectionUnavailableError as e:
+        # 暂态连接故障（上游 5xx / 超时 / 运行时 binding 竞态）。设备并未确知离线，
+        # 与 DeviceOfflineError 语义不同：保持 503 用户契约，但不并入稳态离线的
+        # 工单聚合，独立降为 WARNING 维持既有可见性（见 devices/services/README.md）。
+        logger.warning(
+            f"[get_publish_engine_config] Device request unavailable (transient provider connection failure or runtime binding change, state unknown): "
+            f"publish_id={publish_id}, error={e}"
+        )
+        return ApiResponse(
+            success=False,
+            message="设备暂时不可用，请稍后重试",
+            error_code=503,
+            data=None,
+        )
     except json.JSONDecodeError as e:
         logger.error(
             f"[get_publish_engine_config] Invalid JSON: publish_id={publish_id}, error={e}"
