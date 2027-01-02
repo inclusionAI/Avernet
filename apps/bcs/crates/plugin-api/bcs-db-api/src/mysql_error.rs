@@ -30,14 +30,20 @@ pub(crate) fn mysql_server_error_code(msg: &str) -> Option<u32> {
 /// Parse one `ERROR <token> (<paren>):` header body. The first alphanumeric
 /// token and the next parenthesised group are a 4-digit server error code
 /// and an alphanumeric SQLSTATE in either order. Returns the 4-digit side
-/// when the other side is a non-empty alphanumeric SQLSTATE.
+/// when the other side is a valid SQLSTATE shape: exactly 5 characters with
+/// at least one digit (the canonical form for every standard and MySQL
+/// SQLSTATE, e.g. `HY000`, `40001`, `23000`). A plain word such as `retry`
+/// (all letters, no SQLSTATE class digit) is rejected so the code side is
+/// not recovered from `ERROR retry (1205): Lock wait timeout exceeded`,
+/// whose retry classification still ultimately rests on the canonical
+/// lock-wait/deadlock wording corroboration in `is_lock_wait_timeout`.
 fn header_code(body: &str) -> Option<u32> {
     let tok_end = body.find(|c: char| !(c.is_ascii_alphanumeric()))?;
     let inner = body[tok_end..].trim_start().strip_prefix('(')?;
     let (tok, paren) = (&body[..tok_end].trim(), inner[..inner.find(')')?].trim());
     let (four, id) = (
         |s: &str| s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit()),
-        |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric()),
+        |s: &str| s.len() == 5 && s.bytes().any(|b| b.is_ascii_digit()),
     );
     match (four(tok), four(paren)) {
         (true, _) if id(paren) => tok.parse().ok(),
@@ -86,5 +92,27 @@ mod tests {
         );
         assert_eq!(mysql_server_error_code("no driver header at all"), None);
         assert_eq!(mysql_server_error_code(""), None);
+    }
+
+    #[test]
+    fn non_sqlstate_token_adjoining_paren_code_yields_none() {
+        // Adversarial `ERROR <plain word> (<code>): <lock-wait wording>`:
+        // `retry` is a 5-letter word without a SQLSTATE class digit, so it is
+        // rejected as a SQLSTATE and the bare code in parens is not surfaced.
+        // The canonical lock-wait wording in the message is not what drives
+        // the parser; the non-SQLSTATE token rejection does, so the backstop
+        // for the retry set rests on the predicate in `is_lock_wait_timeout`.
+        assert_eq!(
+            mysql_server_error_code("ERROR retry (1205): Lock wait timeout exceeded"),
+            None
+        );
+        assert_eq!(
+            mysql_server_error_code("tx.error retry (1205): Lock wait timeout exceeded"),
+            None
+        );
+        assert_eq!(
+            mysql_server_error_code("ERROR retry (1205): Deadlock found when trying to get lock"),
+            None
+        );
     }
 }
