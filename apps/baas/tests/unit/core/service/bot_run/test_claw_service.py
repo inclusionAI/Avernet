@@ -861,12 +861,16 @@ class TestMaterializeSession:
         session_client.__aexit__ = AsyncMock(return_value=False)
         session_client.create_session = AsyncMock(side_effect=RuntimeError("net"))
         monkeypatch.setattr(service, "_create_session_client", lambda x: session_client)
-        with pytest.raises(BotServiceError, match="Failed to materialize"):
+        with pytest.raises(BotServiceError, match="Failed to materialize") as exc:
             await service._materialize_session(
                 session_id="agent:main:session:abc-1:user:u-1",
                 binding_info=arca_binding,
                 user_id="u-1",
             )
+        # 底层根因必须置于长 session_id 之前，否则被平台日志摘要截断后无法分诊。
+        msg = str(exc.value)
+        assert msg.index("net") < msg.index("session_id=")
+        assert "agent:main:session:abc-1:user:u-1" in msg
 
 
 # ==================== 后台答复续签闭包（评审 P2：真实签发上下文） ====================
