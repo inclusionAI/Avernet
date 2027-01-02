@@ -1,0 +1,23 @@
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/Sidebar.tsx
+  s_c083788866ea93::t_f5128e0e67dad9 9,47,54,73
+apps/evolverun/clawweb/public/modules/workflow/web/pages/WorkflowWorkspace.tsx
+  s_c083788866ea93::t_1dc75249857be0 54-55,74-79,86,90,122-123,135,270,468
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/WorkflowWorkspaceGuardianRsiFallback.test.tsx
+  s_c083788866ea93::t_313f8249b72901 56,77-92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "561608aa4a5e6350f544613058d15b8720595061",
+  "prompts": {},
+  "sessions": {
+    "s_c083788866ea93": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b367-84a4-70b1-ae39-35aa3744e276",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}
