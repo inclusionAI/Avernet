@@ -1836,6 +1836,163 @@ class TestGetMachineInfoSameInstance:
         mock_connection_manager.is_connected.assert_not_called()
 
 
+class TestGetMachineInfoDaemonErrorEnvelope:
+    """Regress the live incident: mng daemon answered with a dict error
+    envelope ({"status": "error", "data": None, "error": {"message": ...}}) —
+    no string code, no top-level message. The old code fed the dict straight
+    into DeviceCreationError.error_code, so the HTTP layer hit its unmapped
+    default (500 + ERROR log) and dropped the daemon's root-cause message."""
+
+    @pytest.mark.asyncio
+    async def test_dict_error_without_code_maps_to_daemon_error(
+        self, local_paas_service, mock_repository, mock_connection_manager
+    ):
+        """Live envelope (AgentPass daemon not running) -> DAEMON_ERROR 502-class
+        with the daemon message preserved, not a str(dict) unmapped code."""
+        mock_record = MagicMock()
+        mock_record.connected_server_instance = "test-instance"
+        mock_record.status = "ONLINE"
+        mock_record.last_heartbeat = None
+        mock_repository.get_by_machine_id.return_value = mock_record
+
+        mock_connection_manager.send_command.return_value = {
+            "status": "error",
+            "data": None,
+            "error": {
+                "message": (
+                    "Failed to get device token: daemon not running: "
+                    "cannot read lic.port file (os error 2)"
+                )
+            },
+        }
+
+        with pytest.raises(DeviceCreationError) as exc_info:
+            await local_paas_service.get_machine_info("machine-001")
+
+        # The dict must never leak as the error code: a string, classified
+        # DAEMON_ERROR class (HTTP 502), with the daemon's message preserved.
+        assert exc_info.value.error_code == "DAEMON_ERROR"
+        assert isinstance(exc_info.value.error_code, str)
+        assert "daemon not running" in exc_info.value.message
+        assert exc_info.value.message != "Machine info query failed"
+
+    @pytest.mark.asyncio
+    async def test_dict_error_with_code_field_passes_code_through(
+        self, local_paas_service, mock_repository, mock_connection_manager
+    ):
+        """A dict envelope carrying an explicit code field keeps that code."""
+        mock_record = MagicMock()
+        mock_record.connected_server_instance = "test-instance"
+        mock_record.status = "ONLINE"
+        mock_record.last_heartbeat = None
+        mock_repository.get_by_machine_id.return_value = mock_record
+
+        mock_connection_manager.send_command.return_value = {
+            "status": "error",
+            "data": None,
+            "error": {"code": "QUERY_FAILED", "message": "disk stat failed"},
+        }
+
+        with pytest.raises(DeviceCreationError) as exc_info:
+            await local_paas_service.get_machine_info("machine-001")
+
+        assert exc_info.value.error_code == "QUERY_FAILED"
+        assert exc_info.value.message == "disk stat failed"
+
+    @pytest.mark.asyncio
+    async def test_string_error_code_and_message_unchanged(
+        self, local_paas_service, mock_repository, mock_connection_manager
+    ):
+        """Documented contract (error as string + top-level message) unchanged."""
+        mock_record = MagicMock()
+        mock_record.connected_server_instance = "test-instance"
+        mock_record.status = "ONLINE"
+        mock_record.last_heartbeat = None
+        mock_repository.get_by_machine_id.return_value = mock_record
+
+        mock_connection_manager.send_command.return_value = {
+            "status": "error",
+            "error": "QUERY_FAILED",
+            "message": "machine info query failed on daemon",
+        }
+
+        with pytest.raises(DeviceCreationError) as exc_info:
+            await local_paas_service.get_machine_info("machine-001")
+
+        assert exc_info.value.error_code == "QUERY_FAILED"
+        assert exc_info.value.message == "machine info query failed on daemon"
+
+    @pytest.mark.asyncio
+    async def test_res_dirs_daemon_dict_error_also_classified(
+        self, local_paas_service, mock_repository, mock_connection_manager
+    ):
+        """Same QUERY-family member get_machine_res_dirs is aligned by the fix."""
+        mock_record = MagicMock()
+        mock_record.connected_server_instance = "test-instance"
+        mock_record.status = "ONLINE"
+        mock_record.last_heartbeat = None
+        mock_repository.get_by_machine_id.return_value = mock_record
+
+        mock_connection_manager.send_command.return_value = {
+            "status": "error",
+            "data": None,
+            "error": {"message": "daemon not running"},
+        }
+
+        with pytest.raises(DeviceCreationError) as exc_info:
+            await local_paas_service.get_machine_res_dirs("machine-001", "relative/dir")
+
+        assert exc_info.value.error_code == "DAEMON_ERROR"
+        assert "daemon not running" in exc_info.value.message
+
+    @pytest.mark.asyncio
+    async def test_list_message_envelope_root_cause_preserved(
+        self, local_paas_service, mock_repository, mock_connection_manager
+    ):
+        """WebSocket-style list message (documented _normalize_message shape,
+        observed live from desktop daemons) must keep its root-cause text
+        instead of collapsing to the generic fallback."""
+        mock_record = MagicMock()
+        mock_record.connected_server_instance = "test-instance"
+        mock_record.status = "ONLINE"
+        mock_record.last_heartbeat = None
+        mock_repository.get_by_machine_id.return_value = mock_record
+
+        mock_connection_manager.send_command.return_value = {
+            "status": "error",
+            "error": "QUERY_FAILED",
+            "message": [{"message": "device token daemon not ready"}],
+        }
+
+        with pytest.raises(DeviceCreationError) as exc_info:
+            await local_paas_service.get_machine_info("machine-001")
+
+        assert exc_info.value.error_code == "QUERY_FAILED"
+        assert exc_info.value.message == "device token daemon not ready"
+
+    @pytest.mark.asyncio
+    async def test_missing_error_key_falls_back_to_query_failed(
+        self, local_paas_service, mock_repository, mock_connection_manager
+    ):
+        """No error field at all -> QUERY_FAILED + fallback text (old shape)."""
+        mock_record = MagicMock()
+        mock_record.connected_server_instance = "test-instance"
+        mock_record.status = "ONLINE"
+        mock_record.last_heartbeat = None
+        mock_repository.get_by_machine_id.return_value = mock_record
+
+        mock_connection_manager.send_command.return_value = {
+            "status": "error",
+            "message": "machine info query failed on daemon",
+        }
+
+        with pytest.raises(DeviceCreationError) as exc_info:
+            await local_paas_service.get_machine_info("machine-001")
+
+        assert exc_info.value.error_code == "QUERY_FAILED"
+        assert exc_info.value.message == "machine info query failed on daemon"
+
+
 class TestGetMachineInfoCrossInstance:
     """Test get_machine_info cross-instance routing via InstanceRouter."""
 

@@ -55,6 +55,7 @@ from secbaas.community.core.utils.env_utils import get_current_env
 from secbaas.community.logger import get_logger
 from secbaas.community.spi.sandbox.desktop import SandboxPluginError
 
+from ._daemon_error import _daemon_error
 from ._paas_service import PaasService
 
 logger = get_logger("core-service")
@@ -1394,12 +1395,8 @@ class LocalPaasService(PaasService, LocalPaasServiceProtocol):
 
         # 5. Handle error response
         if result.get("status") == "error":
-            raise DeviceCreationError(
-                error_code=result.get("error", "QUERY_FAILED"),
-                message=_normalize_message(
-                    result.get("message", "Device info query failed")
-                ),
-            )
+            code, msg = _daemon_error(result, "Device info query failed")
+            raise DeviceCreationError(code, _normalize_message(msg))
 
         # 6. Build LocalDeviceInfo from response (per D-RO04: no caching)
         data = result.get("data") or {}
@@ -1546,12 +1543,8 @@ class LocalPaasService(PaasService, LocalPaasServiceProtocol):
 
         # 4. Handle error response
         if result.get("status") == "error":
-            raise DeviceCreationError(
-                error_code=result.get("error") or "QUERY_FAILED",
-                message=_normalize_message(
-                    result.get("message", "Machine info query failed")
-                ),
-            )
+            code, msg = _daemon_error(result, "Machine info query failed")
+            raise DeviceCreationError(code, _normalize_message(msg))
 
         # 5. Return raw dict data (not persisted per D-RO06)
         data = result.get("data")
@@ -1729,12 +1722,8 @@ class LocalPaasService(PaasService, LocalPaasServiceProtocol):
 
         # 5. Handle error response from mng
         if result.get("status") == "error":
-            raise DeviceCreationError(
-                error_code=result.get("error") or "QUERY_FAILED",
-                message=_normalize_message(
-                    result.get("message", "Directory query failed")
-                ),
-            )
+            code, msg = _daemon_error(result, "Directory query failed")
+            raise DeviceCreationError(code, _normalize_message(msg))
 
         # 6. Return directory tree data (not persisted)
         data = result.get("data")

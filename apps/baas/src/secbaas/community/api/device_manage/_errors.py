@@ -257,6 +257,12 @@ DEVICE_CREATION_ERROR_TO_HTTP_STATUS: dict[str, int] = {
     "CONTAINER_LIMIT_EXCEEDED": 429,
     "CONTAINER_NOT_FOUND": 404,
     "CREATION_FAILED": 500,
+    # Daemon-origin failure observed live: the mng daemon answered with
+    # {"error": {"message": ...}} and no code (e.g. the desktop AgentPass
+    # daemon not running). It is a device-side failure, not a secbaas
+    # server bug, so it joins the 502 device-unavailable class with
+    # MACHINE_OFFLINE / MACHINE_NOT_CONNECTED / TIMEOUT.
+    "DAEMON_ERROR": 502,
     "DESTROY_FAILED": 500,
     "IMAGE_NOT_FOUND": 404,
     "INSTANCE_NOT_ASSIGNED": 409,

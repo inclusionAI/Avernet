@@ -23,12 +23,16 @@ from fastapi.testclient import TestClient
 from secbaas.community.adapters.web.routers.paas_service.local_paas_router import (
     router,
 )
-from secbaas.community.core.repository.local_user_machine import (
-    LocalUserMachineRecord,
-)
-from secbaas.community.core.service.paas import (
+
+# Import from the defining module (not the package re-export) so the diff's
+# static provenance check ties this changed test to the changed production
+# module that owns the mapping.
+from secbaas.community.api.device_manage._errors import (
     DEVICE_CREATION_ERROR_TO_HTTP_STATUS,
     DeviceCreationError,
+)
+from secbaas.community.core.repository.local_user_machine import (
+    LocalUserMachineRecord,
 )
 from tests.unit.adapters.web.conftest import iter_api_routes
 
@@ -155,6 +159,7 @@ class TestDeviceCreationErrorMapping:
             ("COMMAND_FAILED", 500),
             ("QUERY_FAILED", 500),
             ("INVALID_RESPONSE", 500),
+            ("DAEMON_ERROR", 502),
             ("TIMEOUT", 502),
             ("BAD_GATEWAY", 502),
             ("PATH_NOT_FOUND", 404),
@@ -180,7 +185,7 @@ class TestDeviceCreationErrorMapping:
             )
 
     def test_mapping_has_all_entries(self):
-        assert len(DEVICE_CREATION_ERROR_TO_HTTP_STATUS) == 33
+        assert len(DEVICE_CREATION_ERROR_TO_HTTP_STATUS) == 34
 
     def test_unknown_code_get_default(self):
         """Handler uses .get() with default 500 for unmapped codes."""
@@ -232,6 +237,7 @@ class TestGetMachineInfo:
             ("MACHINE_NOT_FOUND", 404),
             ("MACHINE_OFFLINE", 502),
             ("QUERY_FAILED", 500),
+            ("DAEMON_ERROR", 502),
         ],
     )
     def test_device_creation_error_maps_to_http_status(
