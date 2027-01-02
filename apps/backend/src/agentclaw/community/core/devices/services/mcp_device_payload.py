@@ -25,6 +25,8 @@ ALLOWED_MCP_DELIVERY_REASONS: frozenset[str] = frozenset({
     "NETWORK_ERROR",
     "INVALID_RESPONSE",
     "PAYLOAD_PREPARE_FAILED",
+    "BAAS_API_ERROR",
+    "BAAS_TRANSIENT_ERROR",
 })
 
 
@@ -34,12 +36,41 @@ class McpDeliveryReasonError(RuntimeError):
     Only ``safe_reason`` from ``ALLOWED_MCP_DELIVERY_REASONS`` may be emitted
     in catch-all failure logs; arbitrary exception text (which may contain
     URLs, headers, response bodies, or credentials) is never logged.
+
+    ``origin`` optionally carries the class name of the original upstream
+    exception (a bare type name, never its message) so the safe digest can
+    keep distinctions dev already makes across sibling exception classes.
+
+    ``origin`` is validated as a bare Python identifier at construction so a
+    caller cannot accidentally reopen the raw-text redaction boundary by
+    passing ``str(error)`` (which may carry URLs/tokens/credentials): only
+    ``type(error).__name__``-shaped values are accepted, and ``None`` keeps
+    the digest free of any ``<- origin`` suffix.
     """
 
-    def __init__(self, safe_reason: str, message: str = "") -> None:
+    def __init__(
+        self,
+        safe_reason: str,
+        message: str = "",
+        *,
+        origin: Optional[str] = None,
+    ) -> None:
         if safe_reason not in ALLOWED_MCP_DELIVERY_REASONS:
             raise ValueError(f"Unsupported MCP delivery reason code: {safe_reason!r}")
+        if origin is not None and not isinstance(origin, str):
+            raise ValueError(
+                f"McpDeliveryReasonError origin must be a bare class name "
+                f"(str), got {type(origin).__name__}"
+            )
+        if origin is not None and not origin.isidentifier():
+            # Defense-in-depth for the credential redaction boundary: a raw
+            # ``str(error)`` (URLs, tokens, headers) must never ride in here.
+            raise ValueError(
+                f"McpDeliveryReasonError origin must be a bare Python "
+                f"identifier (type(error).__name__), got {origin!r}"
+            )
         self.safe_reason = safe_reason
+        self.origin = origin
         super().__init__(message or safe_reason)
 
 
@@ -58,9 +89,16 @@ def format_safe_mcp_error_digest(exc: BaseException) -> str:
     Typed ``McpDeliveryReasonError`` instances expose their fixed enum
     ``safe_reason``. Every other exception strictly returns ``type(exc).__name__``
     so untrusted URLs, tokens, headers, or upstream bodies never leak into logs.
+
+    When a typed reason carries an ``origin`` class name, append that bare
+    type name (never the origin message) so sibling failure classes the
+    upstream contract already distinguishes stay distinguishable in the log.
     """
     if isinstance(exc, McpDeliveryReasonError):
-        return f"{type(exc).__name__} ({exc.safe_reason})"
+        digest = f"{type(exc).__name__} ({exc.safe_reason})"
+        if exc.origin:
+            digest += f" <- {exc.origin}"
+        return digest
     return type(exc).__name__
 
 
