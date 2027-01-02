@@ -466,7 +466,7 @@ async def test_unknown_apply_failure_never_switches_write_protocol(
 async def test_apply_timeout_degrades_to_pending_warning_and_not_error(caplog) -> None:
     """A classified adapter timeout is a transient outage, not a production error.
 
-    Reproduces the CDO ONLINE_ERROR signature
+    Reproduces the production online-error signature
     ``[skills_pool.runtime] logical mapping apply unavailable bot_id=...``
     that fired when adapter /api/skills/mappings/apply timed out: the bare
     except-Exception branch logged it at ERROR. The fixed branch must surface the

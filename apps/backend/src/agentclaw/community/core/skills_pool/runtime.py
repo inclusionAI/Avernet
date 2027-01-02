@@ -57,26 +57,21 @@ from agentclaw.community.plugin_api.device_adapter_transport import (
 
 logger = get_logger()
 
-# A sub-second transient 5xx from a containerized engine adapter is
-# self-healing: the convergence loop already re-issues the full mapping
-# snapshot on the next tick once the adapter is healthy, so a single bounded
-# in-call retry collapses that recovery into the current request instead of
-# surfacing a noisy ERROR that defers convergence. Only definite, retriable
-# server-side errors are retried — 501 (capability unsupported), 4xx
-# (contract rejection) and 504/timeout (unknown commit outcome) re-raise to
-# preserve the existing classification and to never re-publish a snapshot
-# whose commit state is genuinely unknown.
+# A sub-second transient 5xx from the containerized engine adapter is
+# self-healing: the convergence loop re-issues the full snapshot on the next
+# tick, so a single bounded in-call retry collapses recovery into this
+# request instead of a noisy ERROR. Only retriable server-side errors are
+# retried — 501/4xx (contract rejection) and 504/timeout (unknown commit
+# outcome) re-raise to preserve classification and never re-publish a
+# snapshot whose commit state is genuinely unknown.
 _TRANSIENT_ADAPTER_HTTP_STATUSES = frozenset({500, 502, 503})
 _MAPPING_INVOKE_ATTEMPTS = 2
 _MAPPING_INVOKE_RETRY_BACKOFF_S = 0.3
-# Single shared wall-clock budget across every retry attempt inside one
-# publish/verify mapping invocation. ``publish_mappings`` and
-# ``verify_mappings`` run sequentially inside the synchronous Skill/SkillSet
-# HTTP mutation, so reusing a 60s gateway on a stalled adapter (a 5xx that
-# takes the full per-attempt timeout to surface) would push ``publish + verify``
-# past the gateway budget. Bounding the whole retry loop — not each attempt —
-# keeps the worst case at this budget for a single operation and lets the
-# convergence loop defer the recovery to its next tick instead of timing out.
+# Shared wall-clock budget across every retry attempt in one publish/verify
+# invocation (publish and verify run sequentially inside the synchronous
+# Skill/SkillSet mutation): bounding the whole loop — not each attempt — keeps
+# the worst case at this budget and lets the convergence loop defer recovery
+# to its next tick instead of pushing past the gateway timeout.
 _MAPPING_INVOKE_TIMEOUT_S = 30.0
 
 
@@ -180,15 +175,9 @@ class SkillsPoolRuntime:
                 error_type=type(error).__name__,
             )
         except DeviceAdapterTimeoutError:
-            # The adapter breached its apply deadline or proxied an upstream 504.
-            # This is a classified, transient transport condition, not an unknown
-            # fault: degrade to a pending (still non-converged) projection surfacing
-            # the timed-out signal at WARNING level. Reporting it via the generic
-            # logger.exception path surfaced adapter stalls as production
-            # ONLINE_ERROR noise and conflated a known transient with genuinely
-            # unknown failures; the caller must still never switch the write
-            # protocol on a timed-out apply (kept pending, matching the unknown
-            # branch).
+            # Classified transient apply deadline / proxied upstream 504: degrade
+            # to a PENDING WARNING instead of escalating to a production error, kept
+            # pending so the write protocol never switches on a timed-out apply.
             logger.warning(
                 "[skills_pool.runtime] logical mapping apply timed out bot_id=%s",
                 context.bot_id,
@@ -939,25 +928,18 @@ class SkillsPoolRuntime:
         after a transient server-side 5xx.
 
         Skill layout publish/verify are full-snapshot, idempotent projections
-        against a containerized engine adapter that periodically answers 5xx
-        for a sub-second window (e.g. a concurrent user skill edit races the
-        symlink write that the publish applies). Publishing the complete
-        snapshot again converges to the same target state, so a single bounded
-        retry absorbs that self-healing failure inside the current request
-        instead of surfacing an error-level log that triggers false-positive
-        alerts and deferring recovery to a later tick. Non-transient statuses
-        (501 unsupported, 4xx contract rejections) and timeouts/504 (whose
-        commit outcome is genuinely unknown) re-raise immediately so callers'
-        existing classification still applies and a snapshot that may already
-        have committed is never re-issued blindly.
-
-        The retry loop shares a single ``_MAPPING_INVOKE_TIMEOUT_S`` budget
-        across both attempts and passes the remaining slice to ``_invoke``: a
-        stalled 5xx that takes the full budget to surface leaves no room for a
-        second attempt, so the retry is skipped — which also confirms the
-        failure was not a sub-second transient blip — and recovery defers to
-        the next convergence tick instead of pushing the synchronous publish/
-        verify mutation past the gateway timeout.
+        against a containerized engine adapter that answers 5xx for a
+        sub-second window (e.g. a concurrent skill edit races the symlink write
+        that the publish applies); publishing the full snapshot again converges
+        to the same target state, so a single bounded retry absorbs that
+        self-healing failure inside the current call. Non-transient statuses
+        (501/4xx) and timeouts/504 (unknown commit outcome) re-raise so callers'
+        classification still applies and a possibly-committed snapshot is never
+        re-issued blindly. The loop shares one ``_MAPPING_INVOKE_TIMEOUT_S``
+        budget across both attempts; a stalled 5xx that exhausts it leaves no
+        room for a backoff plus second attempt, so the retry is skipped and
+        recovery defers to the next convergence tick instead of pushing the
+        synchronous mutation past the gateway timeout.
         """
         started_at = time.perf_counter()
         for attempt in range(1, _MAPPING_INVOKE_ATTEMPTS + 1):
