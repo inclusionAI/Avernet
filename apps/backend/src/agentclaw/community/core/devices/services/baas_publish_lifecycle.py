@@ -133,6 +133,41 @@ def dispatch_pool_layout_confirmation(
     return True, "Skills Pool startup callback dispatched"
 
 
+_NON_TERMINAL_STAGE_STATUSES = {"PENDING", "ACTIVE"}
+
+
+def publish_success_stage_is_unfinished(progress: dict[str, Any]) -> bool:
+    """Report whether a SUCCESS publish still claims an unfinished stage.
+
+    A SUCCESS response whose own stage view still shows a PENDING/ACTIVE
+    stage, or fewer completed batches than the stage totals, is
+    contradictory: nothing has actually been delivered yet. The stage batch
+    counters are checked for every stage regardless of the reported stage
+    status, so a mislabelled stage row cannot flip the verdict.
+    ``replica_shortfall`` is NOT a completion signal - the BaaS contract
+    documents it as possible for a legitimate SUCCESS after an operator
+    accepted skipped devices. A response without a ``stages`` list keeps the
+    legacy top-level-only mapping.
+    """
+    stages = progress.get("stages")
+    if not isinstance(stages, list):
+        return False
+    for stage in stages:
+        if not isinstance(stage, dict):
+            continue
+        stage_status = str(stage.get("status") or "").upper()
+        if stage_status in _NON_TERMINAL_STAGE_STATUSES:
+            return True
+        try:
+            completed = int(stage.get("batches_completed"))
+            total = int(stage.get("batches_total"))
+        except (TypeError, ValueError):
+            continue
+        if completed < total:
+            return True
+    return False
+
+
 def poll_publish_once(*, baas_service: Any, publish_id: int) -> str | None:
     """Poll BaaS publish once and map into local ACTIVE/FAILED/PENDING."""
     from agentclaw.community.core.service_bot.services.baas_service import BaasServiceError
@@ -151,8 +186,20 @@ def poll_publish_once(*, baas_service: Any, publish_id: int) -> str | None:
         )
         return None
 
-    status = str((progress or {}).get("status") or "").upper()
+    progress = progress or {}
+    status = str(progress.get("status") or "").upper()
     if status == "SUCCESS":
+        if publish_success_stage_is_unfinished(progress):
+            # The workflow claims SUCCESS while its own stage view proves no
+            # stage completed. Do not close the local lifecycle on this
+            # response: keep polling and let the existing business timeout
+            # persist an explicit failure instead of a fake success.
+            logger.warning(
+                "[poll_publish_once] BaaS SUCCESS arrives with unfinished "
+                "stages; holding poll: publish_id=%s",
+                publish_id,
+            )
+            return DeviceBindingStatus.PENDING.value
         return DeviceBindingStatus.ACTIVE.value
     if status in ("FAILED", "REJECTED", "REVOKED"):
         return DeviceBindingStatus.FAILED.value

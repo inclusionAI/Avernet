@@ -13,6 +13,9 @@ from agentclaw.community.core.devices.services.baas_restart_support import (
     read_restart_codefuse_token,
     resolve_restart_image_policy,
 )
+from agentclaw.community.core.devices.services.baas_publish_lifecycle import (
+    publish_success_stage_is_unfinished,
+)
 from agentclaw.community.core.devices.services.baas_publish_task_handlers import (
     BAAS_CREATE_INIT_TASK,
     BAAS_CREATE_PUBLISH_POLL_TASK,
@@ -2590,6 +2593,77 @@ def test_restart_replay_after_active_finishes_default_policy_persistence():
             "restart_image_policy_on_success",
         ),
     )
+
+
+def test_restart_holds_terminal_success_with_unfinished_baas_stage():
+    """A BaaS SUCCESS with an unfinished stage view must not finalize restart.
+
+    Observed online shape: the poller keeps rescheduling, so the
+    existing business timeout persists an explicit failure instead of the
+    old fake-success terminal transition.
+    """
+    repo = MagicMock()
+    repo.get_by_id.return_value = _make_binding(
+        status=DeviceBindingStatus.PENDING.value,
+        device_props={
+            "restart_publish_id": 2001,
+            "restart_image_policy_on_success": "default",
+        },
+    )
+    bot_repository = MagicMock()
+    bot_repository.get_by_binding_id.return_value = {
+        "status": DeviceBindingStatus.PENDING.value
+    }
+
+    baas = MagicMock()
+    baas.get_publish_progress.return_value = {
+        "status": "SUCCESS",
+        "current_stage": "PROD_FIRST_BATCH",
+        "stages": [
+            {
+                "stage": "PROD_FIRST_BATCH",
+                "status": "PENDING",
+                "batches_completed": 0,
+                "batches_total": 1,
+                "devices_processed": 1,
+                "devices_total": 1,
+            }
+        ],
+        "replica_shortfall": 1,
+    }
+    # Fixture invariant: this is exactly the contradictory SUCCESS shape
+    # the poll mapping now holds instead of finalizing.
+    assert publish_success_stage_is_unfinished(
+        baas.get_publish_progress.return_value
+    ) is True
+    real_device_service = _make_baas_device_service(repo=repo)
+    real_device_service._baas_service = baas
+
+    handler = BaasRestartPublishPollHandler(
+        binding_repository=repo,
+        bot_repository=bot_repository,
+        publish_repository=MagicMock(),
+        common_config_service=MagicMock(),
+        baas_device_service=real_device_service,
+        template_service=MagicMock(),
+        clock=lambda: 200.0,
+    )
+
+    outcome = handler.handle(
+        build_restart_publish_poll_payload(
+            binding_id=42,
+            bot_id="bot-001",
+            owner_id="owner-001",
+            publish_id=2001,
+            started_at_epoch_s=190.0,
+            bot_uuid="baas-bot-1",
+        )
+    )
+
+    assert outcome == Reschedule(10.0)
+    baas.get_publish_progress.assert_called()
+    repo.transition_baas_restart_terminal.assert_not_called()
+    repo.clear_baas_restart_intent_if_matches.assert_not_called()
 
 
 def test_restart_old_active_does_not_finalize_while_current_publish_is_pending():
