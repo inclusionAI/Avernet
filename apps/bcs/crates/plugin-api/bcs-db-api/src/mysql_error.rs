@@ -15,51 +15,35 @@
 /// entirely.
 pub(crate) fn mysql_server_error_code(msg: &str) -> Option<u32> {
     let lower = msg.to_ascii_lowercase();
-    let mut from = 0usize;
-    while let Some(rel) = lower[from..].find("error") {
-        let start = from + rel + "error".len();
-        let tail = msg[start..]
-            .trim_start_matches(|c: char| !c.is_ascii_alphanumeric());
-        if let Some(code) = code_then_sqlstate(tail).or_else(|| sqlstate_then_code(tail)) {
+    let mut from = 0;
+    loop {
+        let rel = lower[from..].find("error")?;
+        let body = msg[from + rel + 5..]
+            .trim_start_matches(|c: char| !(c.is_ascii_alphanumeric() || c == '('));
+        if let Some(code) = header_code(body) {
             return Some(code);
         }
-        from = from + rel + "error".len();
+        from += rel + 5;
     }
-    None
 }
 
-/// Form A: `<code> (<sqlstate>)` -> code, e.g. `1205 (HY000)`.
-fn code_then_sqlstate(tail: &str) -> Option<u32> {
-    let digits_end = tail.find(|c: char| !c.is_ascii_digit())?;
-    let code = &tail[..digits_end];
-    if code.len() != 4 {
-        return None;
+/// Parse one `ERROR <token> (<paren>):` header body. The first alphanumeric
+/// token and the next parenthesised group are a 4-digit server error code
+/// and an alphanumeric SQLSTATE in either order. Returns the 4-digit side
+/// when the other side is a non-empty alphanumeric SQLSTATE.
+fn header_code(body: &str) -> Option<u32> {
+    let tok_end = body.find(|c: char| !(c.is_ascii_alphanumeric()))?;
+    let inner = body[tok_end..].trim_start().strip_prefix('(')?;
+    let (tok, paren) = (&body[..tok_end].trim(), inner[..inner.find(')')?].trim());
+    let (four, id) = (
+        |s: &str| s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit()),
+        |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric()),
+    );
+    match (four(tok), four(paren)) {
+        (true, _) if id(paren) => tok.parse().ok(),
+        (_, true) if id(tok) => paren.parse().ok(),
+        _ => None,
     }
-    let rest = tail[digits_end..].trim_start();
-    let inner = rest.strip_prefix('(')?;
-    let close = inner.find(')')?;
-    let sqlstate = inner[..close].trim();
-    if sqlstate.is_empty() || !sqlstate.chars().all(|c| c.is_ascii_alphanumeric()) {
-        return None;
-    }
-    code.parse().ok()
-}
-
-/// Form B: `<sqlstate> (<code>)` -> code, e.g. `HY000 (1205)`.
-fn sqlstate_then_code(tail: &str) -> Option<u32> {
-    let name_end = tail.find(|c: char| !c.is_ascii_alphanumeric())?;
-    let sqlstate = &tail[..name_end];
-    if sqlstate.is_empty() {
-        return None;
-    }
-    let rest = tail[name_end..].trim_start();
-    let inner = rest.strip_prefix('(')?;
-    let close = inner.find(')')?;
-    let code = inner[..close].trim();
-    if code.len() != 4 || !code.chars().all(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    code.parse().ok()
 }
 
 #[cfg(test)]
@@ -92,7 +76,10 @@ mod tests {
 
     #[test]
     fn stray_numerals_outside_a_header_yield_none() {
-        assert_eq!(mysql_server_error_code("Query OK, 1205 rows affected"), None);
+        assert_eq!(
+            mysql_server_error_code("Query OK, 1205 rows affected"),
+            None
+        );
         assert_eq!(
             mysql_server_error_code("db access layer: bad handshake, code 1205 not relevant"),
             None,
