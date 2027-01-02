@@ -81,6 +81,11 @@ from agentclaw.community.core.repository.protocols.harness import HarnessScanRec
 from agentclaw.community.core.repository.protocols.harness import HarnessPatchRepository
 from agentclaw.community.core.repository.protocols.harness import HarnessPatchRecordRepository
 from agentclaw.community.core.harness.services.content_scanner import ContentScanner
+from agentclaw.community.core.harness.path_guard import (
+    PatchPathValidationError,
+    validate_patch_operations,
+    validate_serialized_patch_content,
+)
 from agentclaw.community.core.harness.services.patch_engine import PatchEngineError
 from agentclaw.community.api.content_scanner_service import ContentScannerProtocol
 from agentclaw.community.api.patch_library_service import PatchLibraryProtocol
@@ -90,6 +95,7 @@ from agentclaw.community.log import get_logger
 from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.core.bot_collaborator.interceptor import (
     CollaboratorPermissionInterceptor,
+    PermissionParams,
     with_interceptors,
 )
 from agentclaw.community.core.repository.protocols.bot import BotRepository
@@ -135,6 +141,156 @@ class _ScanProgress:
 
 
 _progress_store: ConcurrentStore[_ScanProgress] = ConcurrentStore()
+
+
+# ── permission extractors (authoritative bot ownership + record lookup) ──
+
+_UNRESOLVED_OWNER_SENTINEL = "__unresolved_harness_owner__"
+
+
+def _resolve_authoritative_owner(
+    bot_id: str | None,
+    entity_id: str | None,
+    ctx,
+    *,
+    fail_closed_if_empty: bool = False,
+) -> PermissionParams:
+    """Resolve authoritative bot owner from BotRepository when available.
+
+    Prevents callers from bypassing ownership checks by spoofing ``entity_id``
+    for an existing bot belonging to another user.
+    """
+    bot_id = bot_id.strip() if isinstance(bot_id, str) else bot_id
+    if not bot_id:
+        resolved_owner = entity_id or None
+        if fail_closed_if_empty and not resolved_owner:
+            resolved_owner = _UNRESOLVED_OWNER_SENTINEL
+        return PermissionParams(bot_id=None, owner_id=resolved_owner)
+
+    if bot_id != "default" and ctx.injector is not None:
+        try:
+            bot_repo = ctx.injector.get(BotRepository)
+            bot = bot_repo.get_by_id(bot_id)
+            if isinstance(bot, dict):
+                owner_id = bot.get("owner_id")
+                if isinstance(owner_id, str) and owner_id:
+                    return PermissionParams(bot_id=bot_id, owner_id=owner_id)
+            elif bot is not None:
+                owner_id = getattr(bot, "owner_id", None)
+                if isinstance(owner_id, str) and owner_id:
+                    return PermissionParams(bot_id=bot_id, owner_id=owner_id)
+        except Exception as e:
+            logger.warning("[harness.auth] BotRepository lookup failed for bot_id=%s: %s", bot_id, e)
+            return PermissionParams(bot_id=bot_id, owner_id=_UNRESOLVED_OWNER_SENTINEL)
+
+    resolved_owner = entity_id or None
+    if not resolved_owner and (fail_closed_if_empty or bot_id != "default"):
+        resolved_owner = _UNRESOLVED_OWNER_SENTINEL
+    return PermissionParams(bot_id=bot_id, owner_id=resolved_owner)
+
+
+async def _extract_bot_permission(
+    bot_id: str | None,
+    owner_id: str | None,
+    ctx,
+) -> PermissionParams:
+    """Extract authoritative (bot_id, owner_id) for bot-scoped harness routes."""
+    return _resolve_authoritative_owner(bot_id, owner_id, ctx)
+
+
+async def _extract_from_scan_id(scan_id: int | str | None, ctx) -> PermissionParams:
+    """Look up scan_id from memory/DB and resolve the owning bot for authz."""
+    if scan_id is None:
+        return PermissionParams()
+    try:
+        sid = int(scan_id)
+    except (TypeError, ValueError):
+        return PermissionParams()
+
+    in_mem = _progress_store.get(sid)
+    if in_mem is not None:
+        return _resolve_authoritative_owner(
+            in_mem.bot_id, in_mem.entity_id, ctx, fail_closed_if_empty=True,
+        )
+
+    if ctx.injector is None:
+        return PermissionParams(bot_id=f"scan:{sid}", owner_id=_UNRESOLVED_OWNER_SENTINEL)
+
+    try:
+        scan_repo = ctx.injector.get(HarnessScanRecordRepository)
+        db_record = scan_repo.get_by_id(sid)
+    except Exception as e:
+        logger.warning("[harness.auth] scan lookup failed for scan_id=%s: %s", sid, e)
+        return PermissionParams(bot_id=f"scan:{sid}", owner_id=_UNRESOLVED_OWNER_SENTINEL)
+
+    if db_record is None:
+        return PermissionParams()
+
+    return _resolve_authoritative_owner(
+        db_record.get("bot_id"),
+        db_record.get("entity_id"),
+        ctx,
+        fail_closed_if_empty=True,
+    )
+
+
+async def _extract_from_patch_record_id(record_id: int | str | None, ctx) -> PermissionParams:
+    """Look up record_id from DB and resolve the owning bot for authz."""
+    if record_id is None:
+        return PermissionParams()
+    try:
+        rid = int(record_id)
+    except (TypeError, ValueError):
+        return PermissionParams()
+
+    if ctx.injector is None:
+        return PermissionParams(bot_id=f"patch_record:{rid}", owner_id=_UNRESOLVED_OWNER_SENTINEL)
+
+    try:
+        repo = ctx.injector.get(HarnessPatchRecordRepository)
+        record = repo.get_by_id(rid)
+    except Exception as e:
+        logger.warning("[harness.auth] patch record lookup failed for record_id=%s: %s", rid, e)
+        return PermissionParams(bot_id=f"patch_record:{rid}", owner_id=_UNRESOLVED_OWNER_SENTINEL)
+
+    if record is None:
+        return PermissionParams()
+
+    return _resolve_authoritative_owner(
+        record.bot_id,
+        record.entity_id,
+        ctx,
+        fail_closed_if_empty=True,
+    )
+
+
+def _assert_record_scope(
+    record_bot_id: str | None,
+    record_entity_id: str | None,
+    *,
+    target_bot_id: str,
+    target_entity_id: str | None,
+    actor_id: str,
+    resource_label: str,
+) -> None:
+    """Ensure a record/scan belongs to the authorized target bot (and owner for ``default``)."""
+    if not record_bot_id or record_bot_id != target_bot_id:
+        raise HTTPException(
+            status_code=403,
+            detail=f"{resource_label} does not belong to target bot",
+        )
+    if target_bot_id == "default":
+        expected_entity_id = target_entity_id or actor_id
+        if not record_entity_id or record_entity_id != expected_entity_id:
+            raise HTTPException(
+                status_code=403,
+                detail=f"{resource_label} does not belong to target bot",
+            )
+    elif record_entity_id and target_entity_id and record_entity_id != target_entity_id:
+        raise HTTPException(
+            status_code=403,
+            detail=f"{resource_label} does not belong to target bot",
+        )
 
 
 def _compute_grade(score: int) -> str:
@@ -1081,6 +1237,8 @@ async def admin_apply_patch(
     _check_admin(user)
 
     # --- Same logic as apply_patch below ---
+    if not (body.bot_id or "").strip():
+        raise HTTPException(status_code=400, detail="bot_id is required")
     if not body.record_id and not body.patch_id_list:
         raise HTTPException(status_code=400, detail="Either record_id or patch_id_list must be provided")
 
@@ -1093,6 +1251,12 @@ async def admin_apply_patch(
             logger.info("[/admin/apply] fetched record: id=%s, status=%s", record.id if record else None, record.status if record else None)
             if record is None:
                 raise HTTPException(status_code=404, detail=f"Patch record {body.record_id} not found")
+
+            if not record.bot_id or record.bot_id != body.bot_id:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Patch record does not belong to target bot",
+                )
 
             if record.status not in (PatchStatus.PLANNED, PatchStatus.PREVIEWED):
                 raise HTTPException(
@@ -1203,12 +1367,34 @@ async def admin_apply_patch(
 
 # ── Fixed-path diagnose endpoints (MUST come before /{scan_id}) ──
 
+class _HarnessAdminReadPermissionInterceptor(CollaboratorPermissionInterceptor):
+    """Allow configured ``harness_admin`` callers on read-only diagnostic routes.
+
+    Administrators launch cross-owner scans via ``POST /api/harness/admin/diagnose``
+    and must be able to poll progress, fetch reports, and inspect scan history
+    for those scans without independently owning or collaborating on the Bot.
+    """
+
+    async def before(self, ctx):
+        user_id = ctx.user.staffId if ctx.user else None
+        if user_id and user_id != "anonymous" and user_id in harness_admin():
+            ctx.metadata["permission_level"] = "HARNESS_ADMIN"
+            return ctx
+        return await super().before(ctx)
+
+
 @router.get("/diagnose/recent", response_model=DiagnoseRecentResponse)
+@with_interceptors(_HarnessAdminReadPermissionInterceptor(
+    params_extractor=_extract_bot_permission,
+    extractor_params={"bot_id": "$bot_id", "owner_id": "$entity_id"},
+    persist_audit_log=False,
+))
 async def get_recent_diagnose(
     bot_id: str = Query(..., description="Bot ID"),
     entity_id: str = Query(..., description="Entity ID"),
     scan_type: str | None = Query(default="full", description="Filter by scan type"),
     layer: str | None = Query(default="L1", description="Filter by layer"),
+    user: AuthenticatedUser = Depends(get_current_user),
     scan_repo: HarnessScanRecordRepository = Injected(HarnessScanRecordRepository),
 ):
     """Get the latest completed scan for a bot."""
@@ -1277,6 +1463,11 @@ async def get_recent_diagnose(
 
 
 @router.get("/diagnose/records", response_model=DiagnoseRecordsResponse)
+@with_interceptors(_HarnessAdminReadPermissionInterceptor(
+    params_extractor=_extract_bot_permission,
+    extractor_params={"bot_id": "$bot_id", "owner_id": "$entity_id"},
+    persist_audit_log=False,
+))
 async def list_diagnose_records(
     bot_id: str = Query(..., description="Bot ID"),
     entity_id: str = Query(..., description="Entity ID"),
@@ -1285,6 +1476,7 @@ async def list_diagnose_records(
     status: str | None = Query(default=None, description="Filter by status"),
     page: int = Query(default=1, ge=1, description="Page number"),
     size: int = Query(default=20, ge=1, le=100, description="Page size"),
+    user: AuthenticatedUser = Depends(get_current_user),
     scan_repo: HarnessScanRecordRepository = Injected(HarnessScanRecordRepository),
 ):
     """List diagnostic scan history for a bot (paginated)."""
@@ -1374,7 +1566,7 @@ async def batch_create_scan_records(
     if not body.records:
         raise HTTPException(status_code=400, detail="records is required and must not be empty")
 
-    # Validate health_score range for each record
+    # Validate health_score range and patch_ids payload for each record
     for i, rec in enumerate(body.records):
         if rec.health_score is not None and not (0 <= rec.health_score <= 100):
             raise HTTPException(
@@ -1386,6 +1578,21 @@ async def batch_create_scan_records(
                 status_code=400,
                 detail=f"records[{i}].duration_ms is required",
             )
+        if rec.patch_ids:
+            try:
+                parsed_ids = json.loads(rec.patch_ids)
+                if not isinstance(parsed_ids, list) or not all(
+                    isinstance(pid, int) and not isinstance(pid, bool) for pid in parsed_ids
+                ):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"records[{i}].patch_ids must be a JSON array of integer patch IDs",
+                    )
+            except json.JSONDecodeError as e:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"records[{i}].patch_ids is not valid JSON: {e}",
+                ) from e
 
     try:
         raw_records = [
@@ -1442,7 +1649,7 @@ async def offline_batch_scan_records(
     if not body.records:
         raise HTTPException(status_code=400, detail="records is required and must not be empty")
 
-    # Validate health_score range for each record
+    # Validate health_score range and patch operation target paths for each record
     for i, rec in enumerate(body.records):
         if rec.health_score is not None and not (0 <= rec.health_score <= 100):
             raise HTTPException(
@@ -1454,6 +1661,14 @@ async def offline_batch_scan_records(
                 status_code=400,
                 detail=f"records[{i}].duration_ms is required",
             )
+        for j, patch_item in enumerate(rec.patches or []):
+            try:
+                validate_serialized_patch_content(patch_item.content)
+            except PatchPathValidationError as e:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"records[{i}].patches[{j}]: {e}",
+                ) from e
 
     try:
         # Use model_dump() without exclude_none to preserve null fields (e.g., failed_reason=None)
@@ -1844,8 +2059,14 @@ async def get_dim_history(
 # ── Parameterized diagnose endpoints ───────────────────────
 
 @router.get("/diagnose/{scan_id}", response_model=DiagnosePollResponse)
+@with_interceptors(_HarnessAdminReadPermissionInterceptor(
+    params_extractor=_extract_from_scan_id,
+    extractor_params={"scan_id": "$scan_id"},
+    persist_audit_log=False,
+))
 async def poll_diagnose(
     scan_id: int,
+    user: AuthenticatedUser = Depends(get_current_user),
     scan_repo: HarnessScanRecordRepository = Injected(HarnessScanRecordRepository),
 ):
     """Poll scan progress. Returns file-level status and intermediate summary."""
@@ -1941,8 +2162,14 @@ async def poll_diagnose(
 
 
 @router.get("/diagnose/{scan_id}/report", response_model=DiagnoseReportResponse)
+@with_interceptors(_HarnessAdminReadPermissionInterceptor(
+    params_extractor=_extract_from_scan_id,
+    extractor_params={"scan_id": "$scan_id"},
+    persist_audit_log=False,
+))
 async def get_diagnose_report(
     scan_id: int,
+    user: AuthenticatedUser = Depends(get_current_user),
     scan_repo: HarnessScanRecordRepository = Injected(HarnessScanRecordRepository),
 ):
     """Get the final diagnostic report. Only available when scan is completed."""
@@ -2023,11 +2250,17 @@ async def get_diagnose_report(
 # ── /patches ───────────────────────────────────────────────
 
 @router.get("/patches", response_model=PatchesResponse)
+@with_interceptors(CollaboratorPermissionInterceptor(
+    params_extractor=_extract_bot_permission,
+    extractor_params={"bot_id": "$bot_id", "owner_id": "$entity_id"},
+    persist_audit_log=False,
+))
 async def list_patches(
     entity_type: str = "staff",
     entity_id: str = "",
     bot_id: str = "",
     layer: str = "L1",
+    user: AuthenticatedUser = Depends(get_current_user),
     lib: PatchLibraryProtocol = Injected(PatchLibraryProtocol),
 ):
     if not bot_id or not entity_id:
@@ -2047,18 +2280,36 @@ async def list_patches(
 # ── /preview ───────────────────────────────────────────────
 
 @router.post("/preview", response_model=PreviewResponse)
+@with_interceptors(CollaboratorPermissionInterceptor(
+    params_extractor=_extract_bot_permission,
+    extractor_params={"bot_id": "$body.bot_id", "owner_id": "$body.entity_id"},
+    persist_audit_log=False,
+))
 async def preview_patch(
     body: PreviewRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
     engine: PatchEngineProtocol = Injected(PatchEngineProtocol),
     patch_repo: HarnessPatchRepository = Injected(HarnessPatchRepository),
     lib: PatchLibraryProtocol = Injected(PatchLibraryProtocol),
 ):
+    if not (body.bot_id or "").strip():
+        raise HTTPException(status_code=400, detail="bot_id is required")
     if not body.patch_id_list:
         raise HTTPException(status_code=400, detail="patch_id_list is required")
 
     # Validate scan_id if provided
-    if body.scan_id is not None and body.scan_id not in _progress_store:
-        raise HTTPException(status_code=404, detail=f"Scan record {body.scan_id} not found")
+    if body.scan_id is not None:
+        scan_progress = _progress_store.get(body.scan_id)
+        if scan_progress is None:
+            raise HTTPException(status_code=404, detail=f"Scan record {body.scan_id} not found")
+        _assert_record_scope(
+            scan_progress.bot_id,
+            scan_progress.entity_id,
+            target_bot_id=body.bot_id,
+            target_entity_id=body.entity_id,
+            actor_id=user.staffId,
+            resource_label="Scan record",
+        )
 
     # Collect operations and risks from patches (ac_harness_patch)
     operations: list[PatchOperation] = []
@@ -2131,8 +2382,13 @@ async def preview_patch(
 # ── /rollback ───────────────────────────────────────────────
 
 @router.post("/rollback", response_model=ApplyResponse)
+@with_interceptors(CollaboratorPermissionInterceptor(
+    params_extractor=_extract_bot_permission,
+    extractor_params={"bot_id": "$body.bot_id", "owner_id": "$body.entity_id"},
+))
 async def rollback_patch(
     body: RollbackRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
     engine: PatchEngineProtocol = Injected(PatchEngineProtocol),
     patch_repo: HarnessPatchRepository = Injected(HarnessPatchRepository),
 ):
@@ -2143,6 +2399,8 @@ async def rollback_patch(
     - If content has changed, rejects rollback with error
     - Otherwise restores to src_content
     """
+    if not (body.bot_id or "").strip():
+        raise HTTPException(status_code=400, detail="bot_id is required")
     # Fetch patch from ac_harness_patch
     patch = patch_repo.get_by_id(body.patch_id)
     if patch is None:
@@ -2200,8 +2458,8 @@ async def rollback_patch(
 
 @router.post("/apply", response_model=ApplyResponse)
 @with_interceptors(CollaboratorPermissionInterceptor(
-    bot_id="$body.bot_id",
-    owner_id="$body.entity_id",
+    params_extractor=_extract_bot_permission,
+    extractor_params={"bot_id": "$body.bot_id", "owner_id": "$body.entity_id"},
 ))
 async def apply_patch(
     body: ApplyRequest,
@@ -2216,6 +2474,8 @@ async def apply_patch(
     1. By record_id: Apply saved PatchRecord from ac_harness_patch_record (with stored operations)
     2. By patch_id_list: Apply patches from ac_harness_patch (with generated src_content/dst_content)
     """
+    if not (body.bot_id or "").strip():
+        raise HTTPException(status_code=400, detail="bot_id is required")
     # Validate at least one mode is provided
     if not body.record_id and not body.patch_id_list:
         raise HTTPException(status_code=400, detail="Either record_id or patch_id_list must be provided")
@@ -2229,6 +2489,15 @@ async def apply_patch(
             logger.info("[/apply] fetched record: id=%s, status=%s", record.id if record else None, record.status if record else None)
             if record is None:
                 raise HTTPException(status_code=404, detail=f"Patch record {body.record_id} not found")
+
+            _assert_record_scope(
+                record.bot_id,
+                record.entity_id,
+                target_bot_id=body.bot_id,
+                target_entity_id=body.entity_id,
+                actor_id=user.staffId,
+                resource_label="Patch record",
+            )
 
             if record.status not in (PatchStatus.PLANNED, PatchStatus.PREVIEWED):
                 raise HTTPException(
@@ -2340,8 +2609,13 @@ async def apply_patch(
 # ── /generate-patches ───────────────────────────────────────
 
 @router.post("/generate-patches", response_model=GeneratePatchesResponse)
+@with_interceptors(CollaboratorPermissionInterceptor(
+    params_extractor=_extract_bot_permission,
+    extractor_params={"bot_id": "$body.bot_id", "owner_id": "$body.entity_id"},
+))
 async def generate_patches(
     body: GeneratePatchesRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
     planner: PatchPlannerProtocol = Injected(PatchPlannerProtocol),
     scan_repo: HarnessScanRecordRepository = Injected(HarnessScanRecordRepository),
 ):
@@ -2360,6 +2634,15 @@ async def generate_patches(
 
     if not record:
         raise HTTPException(status_code=404, detail="No completed scan record found for this bot")
+
+    _assert_record_scope(
+        record.get("bot_id"),
+        record.get("entity_id"),
+        target_bot_id=body.bot_id,
+        target_entity_id=body.entity_id,
+        actor_id=user.staffId,
+        resource_label="Scan record",
+    )
 
     if record.get("status") != "completed":
         raise HTTPException(status_code=400, detail="Scan is not completed yet")
@@ -2397,10 +2680,16 @@ async def generate_patches(
 # ── /patch-records ──────────────────────────────────────────
 
 @router.get("/patch-records", response_model=PatchRecordListResponse)
+@with_interceptors(CollaboratorPermissionInterceptor(
+    params_extractor=_extract_bot_permission,
+    extractor_params={"bot_id": "$bot_id", "owner_id": "$entity_id"},
+    persist_audit_log=False,
+))
 async def list_patch_records(
     bot_id: str = Query(..., description="Bot ID"),
     entity_id: str = Query(..., description="Entity ID"),
     status: str | None = Query(default=None, description="Filter by status"),
+    user: AuthenticatedUser = Depends(get_current_user),
     repo: HarnessPatchRecordRepository = Injected(HarnessPatchRecordRepository),
 ):
     if not bot_id:
@@ -2437,11 +2726,16 @@ async def list_patch_records(
 
 
 @router.post("/patch-records/{record_id}/rollback", response_model=PatchRecordRollbackResponse)
+@with_interceptors(CollaboratorPermissionInterceptor(
+    params_extractor=_extract_from_patch_record_id,
+    extractor_params={"record_id": "$record_id"},
+))
 async def rollback_patch_record(
     record_id: int,
     entity_type: str = Query(default="staff"),
     entity_id: str | None = Query(default=None),
     bot_publish_id: str | None = Query(default=None),
+    user: AuthenticatedUser = Depends(get_current_user),
     engine: PatchEngineProtocol = Injected(PatchEngineProtocol),
     repo: HarnessPatchRecordRepository = Injected(HarnessPatchRecordRepository),
     patch_repo: HarnessPatchRepository = Injected(HarnessPatchRepository),
@@ -2461,7 +2755,7 @@ async def rollback_patch_record(
             detail=f"Patch record status is {record.status.value}, cannot rollback",
         )
 
-    eid = entity_id or ""
+    eid = record.entity_id or entity_id or ""
     try:
         # Restore files from backup_content if available
         if record.backup_content:
@@ -2509,12 +2803,16 @@ async def rollback_patch_record(
 @router.post("/templates", response_model=TemplateDetailResponse)
 async def create_template(
     body: TemplateCreateRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
     lib: PatchLibraryProtocol = Injected(PatchLibraryProtocol),
 ):
+    _check_admin(user)
     try:
         from agentclaw.community.core.harness.models import (
             Layer, PatchOperation, PatchTarget, PatchTemplate, PatchTemplateStatus, RiskLevel,
         )
+        operations = [PatchOperation(**op.model_dump(exclude_none=True)) for op in body.operations]
+        validate_patch_operations(operations)
         tpl = PatchTemplate(
             name=body.name,
             layer=Layer(body.layer),
@@ -2522,13 +2820,13 @@ async def create_template(
             version=1,
             description=body.description,
             applicable_when=body.applicable_when,
-            operations=[PatchOperation(**op.model_dump(exclude_none=True)) for op in body.operations],
+            operations=operations,
             risk_level=RiskLevel(body.risk_level),
             status=PatchTemplateStatus(body.status),
         )
         created = lib.create_template(tpl)
         return _tpl_domain_to_response(created)
-    except ValueError as e:
+    except (ValueError, PatchEngineError) as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.error("[/templates.create] error: %s", e)
@@ -2542,6 +2840,7 @@ async def list_templates(
     keyword: str | None = None,
     page: int = 1,
     size: int = 20,
+    user: AuthenticatedUser = Depends(get_current_user),
     lib: PatchLibraryProtocol = Injected(PatchLibraryProtocol),
 ):
     try:
@@ -2561,6 +2860,7 @@ async def list_templates(
 @router.get("/templates/{template_id}", response_model=TemplateDetailResponse)
 async def get_template(
     template_id: int,
+    user: AuthenticatedUser = Depends(get_current_user),
     lib: PatchLibraryProtocol = Injected(PatchLibraryProtocol),
 ):
     try:
@@ -2579,19 +2879,24 @@ async def get_template(
 async def update_template(
     template_id: int,
     body: TemplateUpdateRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
     lib: PatchLibraryProtocol = Injected(PatchLibraryProtocol),
 ):
+    _check_admin(user)
     try:
         updates = body.model_dump(exclude_none=True)
         if not updates:
             raise HTTPException(status_code=400, detail="No fields to update")
+        if body.operations is not None:
+            ops = [PatchOperation(**op.model_dump(exclude_none=True)) for op in body.operations]
+            validate_patch_operations(ops)
         updated = lib.update_template(template_id, **updates)
         if updated is None:
             raise HTTPException(status_code=404, detail=f"Template {template_id} not found")
         return _tpl_domain_to_response(updated)
     except HTTPException:
         raise
-    except ValueError as e:
+    except (ValueError, PatchEngineError) as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.error("[/templates.update] error: %s", e)
@@ -2601,8 +2906,10 @@ async def update_template(
 @router.delete("/templates/{template_id}")
 async def delete_template(
     template_id: int,
+    user: AuthenticatedUser = Depends(get_current_user),
     lib: PatchLibraryProtocol = Injected(PatchLibraryProtocol),
 ):
+    _check_admin(user)
     try:
         ok = lib.delete_template(template_id)
         if not ok:

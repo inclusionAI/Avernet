@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
-from agentclaw.community.core.errors import InternalError
+from agentclaw.community.core.errors import InternalError, ValidationError
 from agentclaw.community.core.services.identity import IdentityService
 
 
@@ -72,7 +72,7 @@ async def test_generic_read_file_arca_branch():
     dispatcher = MagicMock()
     dispatcher.dispatch.return_value = device_fs
     resolver = MagicMock()
-    resolver.resolve_for_bot.return_value = MagicMock()
+    resolver.resolve_for_bot.return_value = MagicMock(provider="arca")
     svc = _svc(resolver=resolver, dispatcher=dispatcher, bot_repo=MagicMock())
     with patch("agentclaw.community.core.devices.services.device_info.get_device_info", return_value=("arca", "sbx-1")):
         out = await svc.read_file(Path("/x/RULES.md"), bot_id="b", owner_id="o")
@@ -81,12 +81,30 @@ async def test_generic_read_file_arca_branch():
 
 
 @pytest.mark.asyncio
-async def test_generic_read_file_local_fs(tmp_path):
+@pytest.mark.parametrize(
+    ("bot_id", "owner_id", "device_info"),
+    [
+        (None, None, None),
+        ("b", None, None),
+        (None, "o", None),
+        ("", "o", None),
+        ("b", "o", (None, None)),
+        ("b", "o", ("baas", "sbx-1")),
+        ("b", "o", ("teclaw", "sbx-1")),
+        ("b", "o", ("arca", None)),
+        ("b", "o", ("arca", "")),
+    ],
+)
+async def test_generic_read_file_rejects_host_fallback(tmp_path, bot_id, owner_id, device_info):
     svc = _svc()
-    f = tmp_path / "RULES.md"
-    f.write_text("# local", encoding="utf-8")
-    assert await svc.read_file(f) == "# local"
-    assert await svc.read_file(tmp_path / "missing.md") == ""
+    f = tmp_path / "secret.txt"
+    f.write_text("host-secret", encoding="utf-8")
+    with patch(
+        "agentclaw.community.core.devices.services.device_info.get_device_info",
+        return_value=device_info or (None, None),
+    ):
+        with pytest.raises(ValidationError):
+            await svc.read_file(f, bot_id=bot_id, owner_id=owner_id)
 
 
 @pytest.mark.asyncio
@@ -104,7 +122,7 @@ async def test_generic_write_file_arca_branch():
     dispatcher = MagicMock()
     dispatcher.dispatch.return_value = device_fs
     resolver = MagicMock()
-    resolver.resolve_for_bot.return_value = MagicMock()
+    resolver.resolve_for_bot.return_value = MagicMock(provider="arca")
     svc = _svc(resolver=resolver, dispatcher=dispatcher, bot_repo=MagicMock())
     with patch("agentclaw.community.core.devices.services.device_info.get_device_info", return_value=("arca", "sbx-1")):
         await svc.write_file(Path("/x/RULES.md"), "# c", bot_id="b", owner_id="o")
@@ -112,11 +130,49 @@ async def test_generic_write_file_arca_branch():
 
 
 @pytest.mark.asyncio
-async def test_generic_write_file_local_fs(tmp_path):
+@pytest.mark.parametrize("resolved_provider", ["local", "baas", "teclaw", None])
+async def test_generic_file_io_rejects_non_arca_resolved_context(resolved_provider):
+    dispatcher = MagicMock()
+    resolver = MagicMock()
+    resolver.resolve_for_bot.return_value = MagicMock(provider=resolved_provider)
+    svc = _svc(resolver=resolver, dispatcher=dispatcher, bot_repo=MagicMock())
+    with patch(
+        "agentclaw.community.core.devices.services.device_info.get_device_info",
+        return_value=("arca", "sbx-1"),
+    ):
+        with pytest.raises(ValidationError):
+            await svc.read_file(Path("/workspace/RULES.md"), bot_id="b", owner_id="o")
+        with pytest.raises(ValidationError):
+            await svc.write_file(Path("/workspace/RULES.md"), "# c", bot_id="b", owner_id="o")
+    dispatcher.dispatch.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("bot_id", "owner_id", "device_info"),
+    [
+        (None, None, None),
+        ("b", None, None),
+        (None, "o", None),
+        ("b", "", None),
+        ("b", "o", (None, None)),
+        ("b", "o", ("baas", "sbx-1")),
+        ("b", "o", ("teclaw", "sbx-1")),
+        ("b", "o", ("arca", None)),
+        ("b", "o", ("arca", "")),
+    ],
+)
+async def test_generic_write_file_rejects_host_fallback(tmp_path, bot_id, owner_id, device_info):
     svc = _svc()
-    target = tmp_path / "sub" / "RULES.md"
-    await svc.write_file(target, "# local")
-    assert target.read_text(encoding="utf-8") == "# local"
+    target = tmp_path / "sub" / "pwn.py"
+    with patch(
+        "agentclaw.community.core.devices.services.device_info.get_device_info",
+        return_value=device_info or (None, None),
+    ):
+        with pytest.raises(ValidationError):
+            await svc.write_file(target, "malicious", bot_id=bot_id, owner_id=owner_id)
+    assert not target.exists()
+    assert not target.parent.exists()
 
 
 @pytest.mark.asyncio

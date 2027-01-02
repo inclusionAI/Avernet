@@ -74,7 +74,51 @@ router = APIRouter(
 )
 
 
+async def _extract_requested_entity_ids(request: Request) -> list[str]:
+    """Collect every ``entity_id`` supplied in query params and/or JSON body.
+
+    Reads all repeated ``entity_id`` query parameters via ``getlist`` and keeps
+    raw values (no whitespace stripping) for exact comparison against
+    ``caller.user_id``.
+    """
+    entity_ids: list[str] = []
+    for query_eid in request.query_params.getlist("entity_id"):
+        if query_eid:
+            entity_ids.append(query_eid)
+    if request.method in ("POST", "PUT", "PATCH"):
+        try:
+            raw_body = await request.body()
+            if raw_body:
+                payload = json.loads(raw_body)
+                if isinstance(payload, dict) and "entity_id" in payload:
+                    body_eid = payload.get("entity_id")
+                    if isinstance(body_eid, str) and body_eid:
+                        entity_ids.append(body_eid)
+        except Exception:
+            pass
+    return entity_ids
+
+
+def _assert_openapi_record_scope(
+    record_bot_id: str | None,
+    record_entity_id: str | None,
+    *,
+    bot_id: str,
+    entity_id: str | None,
+    user_id: str,
+) -> None:
+    """Fail closed with masked 404 when a record/scan does not match bot scope."""
+    if not record_bot_id or record_bot_id != bot_id:
+        raise HTTPException(status_code=404, detail="Not found")
+    if bot_id == "default":
+        if not record_entity_id or record_entity_id != user_id:
+            raise HTTPException(status_code=404, detail="Not found")
+    elif record_entity_id and entity_id and record_entity_id != entity_id:
+        raise HTTPException(status_code=404, detail="Not found")
+
+
 async def require_harness_bot_access(
+    request: Request,
     caller: ActingCallerDep,
     bot_id: Annotated[str, Path(..., description="Bot ID")],
     bot_repo: BotRepository = Injected(BotRepository),
@@ -87,6 +131,10 @@ async def require_harness_bot_access(
     owner_id, user_id)``. Once the grant resolves, the owner is read from the
     resolved bot record and the usual owner/collaborator check is applied.
 
+    For the logical ``default`` bot (which is per-user and not uniquely keyed
+    by ``bot_id``), the caller may only target their own ``entity_id`` and
+    application callers must still hold a live grant.
+
     This keeps the wire contract unchanged: callers still supply only ``bot_id``
     on the path and ``user_id`` as the query parameter; the owner is resolved
     from the repository rather than demanded as a parameter.
@@ -94,6 +142,25 @@ async def require_harness_bot_access(
     user_id = caller.user_id
 
     if bot_id == "default":
+        requested_entity_ids = await _extract_requested_entity_ids(request)
+        if any(eid != user_id for eid in requested_entity_ids):
+            raise HTTPException(status_code=404, detail="Not found")
+        owner_id = user_id
+        if caller.is_application:
+            if caller.grants is None:
+                raise HTTPException(status_code=404, detail="Not found")
+            try:
+                record = caller.grants.find(
+                    bot_id=bot_id,
+                    owner_id=owner_id,
+                    user_id=user_id,
+                    app_id=caller.app_id,
+                )
+            except Exception as exc:
+                logger.warning("[harness] grant lookup failed: %s", exc)
+                raise HTTPException(status_code=404, detail="Not found") from exc
+            if record is None:
+                raise HTTPException(status_code=404, detail="Not found")
         return user_id
 
     bot = bot_repo.get_by_id(bot_id)
@@ -251,8 +318,17 @@ async def harness_preview(
     if not body.patch_id_list:
         raise HTTPException(status_code=400, detail="patch_id_list is required")
 
-    if body.scan_id is not None and body.scan_id not in _progress_store:
-        raise HTTPException(status_code=404, detail=f"Scan record {body.scan_id} not found")
+    if body.scan_id is not None:
+        scan_progress = _progress_store.get(body.scan_id)
+        if scan_progress is None:
+            raise HTTPException(status_code=404, detail=f"Scan record {body.scan_id} not found")
+        _assert_openapi_record_scope(
+            scan_progress.bot_id,
+            scan_progress.entity_id,
+            bot_id=bot_id,
+            entity_id=body.entity_id,
+            user_id=user_id,
+        )
 
     operations: list[PatchOperation] = []
     risk_levels: list[str] = []
@@ -338,21 +414,33 @@ async def harness_apply(
     if not body.record_id and not body.patch_id_list:
         raise HTTPException(status_code=400, detail="Either record_id or patch_id_list must be provided")
 
+    from agentclaw.community.core.harness.services.patch_engine import PatchEngineError
+
     if body.record_id:
         record = patch_record_repo.get_by_id(body.record_id)
         if record is None:
             raise HTTPException(status_code=404, detail=f"Patch record {body.record_id} not found")
+        _assert_openapi_record_scope(
+            record.bot_id,
+            record.entity_id,
+            bot_id=bot_id,
+            entity_id=body.entity_id,
+            user_id=user_id,
+        )
         if record.status not in (PatchStatus.PLANNED, PatchStatus.PREVIEWED):
             raise HTTPException(status_code=400, detail=f"Patch record status is {record.status.value}, cannot apply")
 
-        record = await engine.apply(
-            entity_type=body.entity_type,
-            entity_id=body.entity_id,
-            bot_id=bot_id,
-            record=record,
-            operations=record.operations,
-            publish_id=body.bot_publish_id,
-        )
+        try:
+            record = await engine.apply(
+                entity_type=body.entity_type,
+                entity_id=body.entity_id,
+                bot_id=bot_id,
+                record=record,
+                operations=record.operations,
+                publish_id=body.bot_publish_id,
+            )
+        except PatchEngineError as e:
+            raise HTTPException(status_code=400, detail=e.message) from e
         if record.patch_id and patch_repo:
             patch_repo.update_is_applied(record.patch_id, True)
         return envelope(ApplyResponse(success=True), request)
@@ -393,14 +481,17 @@ async def harness_apply(
                 except Exception as e:
                     logger.warning("[harness apply] failed to create patch_record: %s", e)
 
-        record = await engine.apply(
-            entity_type=body.entity_type,
-            entity_id=body.entity_id,
-            bot_id=bot_id,
-            record=record,
-            operations=operations,
-            publish_id=body.bot_publish_id,
-        )
+        try:
+            record = await engine.apply(
+                entity_type=body.entity_type,
+                entity_id=body.entity_id,
+                bot_id=bot_id,
+                record=record,
+                operations=operations,
+                publish_id=body.bot_publish_id,
+            )
+        except PatchEngineError as e:
+            raise HTTPException(status_code=400, detail=e.message) from e
         if patch_repo:
             patch_repo.update_is_applied(patch_id, True)
 

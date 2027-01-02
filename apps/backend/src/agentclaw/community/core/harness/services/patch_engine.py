@@ -14,6 +14,7 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agentclaw.community.core.errors import DomainError
 from agentclaw.community.core.harness.documents import MarkdownDocument
 from agentclaw.community.core.harness.models import (
     PatchDefinition,
@@ -21,6 +22,10 @@ from agentclaw.community.core.harness.models import (
     PatchRecord,
     PatchStatus,
     PatchTarget,
+)
+from agentclaw.community.core.harness.path_guard import (
+    PatchPathValidationError,
+    validate_update_file_target,
 )
 from agentclaw.community.core.harness.services.bot_profile import BotProfile
 from agentclaw.community.core.harness.services.content_scanner import ContentScanner
@@ -40,6 +45,13 @@ class PatchEngineError(Exception):
         self.stage = stage
         self.message = message
         super().__init__(f"[{stage}] {message}")
+
+
+def _validate_target_or_raise(target: str, *, stage: str) -> str:
+    try:
+        return validate_update_file_target(target)
+    except PatchPathValidationError as e:
+        raise PatchEngineError(stage, str(e)) from e
 
 
 class PatchEngine(PatchEngineProtocol):
@@ -111,6 +123,8 @@ class PatchEngine(PatchEngineProtocol):
 
         for op in operations:
             if op.op in ("update_md", "update_file"):
+                if op.op == "update_file":
+                    _validate_target_or_raise(op.target, stage="preview")
                 detail = op.detail or {}
                 src_content = detail.get("src_content", "")
                 dst_content = detail.get("dst_content", "")
@@ -347,9 +361,12 @@ class PatchEngine(PatchEngineProtocol):
                     )
 
                 # Restore src_content
-                await self._write_file_content(
-                    op, src_content, entity_type, entity_id, bot_id, operator_id, publish_id,
-                )
+                try:
+                    await self._write_file_content(
+                        op, src_content, entity_type, entity_id, bot_id, operator_id, publish_id,
+                    )
+                except PatchEngineError as e:
+                    return False, e.message
             else:
                 # Reserved for other operation types
                 return False, f"Operation '{op.op}' not supported for rollback"
@@ -367,9 +384,13 @@ class PatchEngine(PatchEngineProtocol):
     ) -> str:
         """Read file content, routing update_file via IdentityService."""
         if op.op == "update_file":
-            return await self._identity.read_file(
-                Path(op.target), bot_id=bot_id, owner_id=entity_id,
-            )
+            safe_target = _validate_target_or_raise(op.target, stage="read")
+            try:
+                return await self._identity.read_file(
+                    Path(safe_target), bot_id=bot_id, owner_id=entity_id,
+                )
+            except DomainError as e:
+                raise PatchEngineError("read", e.detail) from e
         ref = await self._bot_profile.read_file(
             entity_type, entity_id, bot_id, op.target, operator_id,
             publish_id=publish_id,
@@ -388,9 +409,13 @@ class PatchEngine(PatchEngineProtocol):
     ) -> None:
         """Write file content, routing update_file via IdentityService."""
         if op.op == "update_file":
-            await self._identity.write_file(
-                Path(op.target), content, bot_id=bot_id, owner_id=entity_id,
-            )
+            safe_target = _validate_target_or_raise(op.target, stage="write")
+            try:
+                await self._identity.write_file(
+                    Path(safe_target), content, bot_id=bot_id, owner_id=entity_id,
+                )
+            except DomainError as e:
+                raise PatchEngineError("write", e.detail) from e
             return
         doc = MarkdownDocument.parse(content, bot_id=bot_id, file_type=op.target)
         await self._bot_profile.write_file(
