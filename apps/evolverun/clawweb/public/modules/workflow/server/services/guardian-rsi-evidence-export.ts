@@ -1,12 +1,15 @@
-import type {
-  GuardianExperimentArtifactManifest,
-  GuardianExperimentConfig,
-  GuardianExperimentExportEpisode,
-  GuardianRsiEvidencePackage,
-  GuardianRsiExperimentView,
+import {
+  GUARDIAN_EXPERIMENT_CSV_ENCODING,
+  GUARDIAN_EXPERIMENT_PAIRING_STRATEGY,
+  GUARDIAN_EXPERIMENT_PAIR_KEY_SCHEMA,
+  type GuardianExperimentArtifactManifest,
+  type GuardianExperimentConfig,
+  type GuardianExperimentExportEpisode,
+  type GuardianRsiEvidencePackage,
+  type GuardianRsiExperimentView,
 } from "../contracts/guardian-rsi-experiment.js";
 import type { GuardianRepairEpisode } from "../contracts/guardian-rsi.js";
-import { asGuardianExperimentEvidence } from "./guardian-rsi-experiment-view.js";
+import { asGuardianExperimentEvidence, deriveGuardianRsiPairKey } from "./guardian-rsi-experiment-view.js";
 
 export type GuardianRsiEvidenceExportInput = {
   view: GuardianRsiExperimentView;
@@ -19,6 +22,7 @@ function readEvidence(episode: GuardianRepairEpisode): {
   experimentId: string | null;
   manifestDigest: string | null;
   mechanismRevisionId: string | null;
+  botId: string | null;
   artifactRefs: string[];
   traceRefs: string[];
 } {
@@ -28,6 +32,7 @@ function readEvidence(episode: GuardianRepairEpisode): {
     experimentId: evidence.experimentId ?? null,
     manifestDigest: evidence.manifestDigest ?? null,
     mechanismRevisionId: evidence.mechanismRevisionId ?? null,
+    botId: evidence.botId ?? null,
     artifactRefs: evidence.artifactRefs ?? [],
     traceRefs: evidence.traceRefs ?? [],
   };
@@ -43,6 +48,9 @@ function config(view: GuardianRsiExperimentView): GuardianExperimentConfig {
     armField: "episode.evidence.experimentArm",
     explicitPairKeyField: "episode.evidence.pairKey",
     defaultPairKey: view.pairedComparison.pairKey,
+    pairingStrategy: GUARDIAN_EXPERIMENT_PAIRING_STRATEGY,
+    pairKeySchema: GUARDIAN_EXPERIMENT_PAIR_KEY_SCHEMA,
+    csvEncoding: GUARDIAN_EXPERIMENT_CSV_ENCODING,
     outcome: "settled resolution rescued vs failed",
     confidenceLevel: 0.95,
     experimentId: view.assignment.experimentId,
@@ -82,6 +90,9 @@ export function buildGuardianRsiEvidencePackage(input: GuardianRsiEvidenceExport
       experimentId: evidence.experimentId,
       manifestDigest: evidence.manifestDigest,
       mechanismRevisionId: evidence.mechanismRevisionId,
+      botId: evidence.botId,
+      pairKey: deriveGuardianRsiPairKey(episode),
+      failureSignature: episode.failureSignature,
       applied: episode.applied,
       succeeded: episode.succeeded,
       artifactRefs: evidence.artifactRefs,
@@ -89,13 +100,21 @@ export function buildGuardianRsiEvidencePackage(input: GuardianRsiEvidenceExport
       detailPath: reference?.detailPath ?? input.detailPath(episode),
     };
   });
+  const experiment: GuardianRsiExperimentView = {
+    ...input.view,
+    pairedComparison: {
+      ...input.view.pairedComparison,
+      pairingStrategy: GUARDIAN_EXPERIMENT_PAIRING_STRATEGY,
+      pairKeySchema: GUARDIAN_EXPERIMENT_PAIR_KEY_SCHEMA,
+    },
+  };
   return {
     contractVersion: "guardian-rsi-evidence-package/v1",
     readOnly: true,
     deterministic: true,
     generatedAt: input.view.generatedAt,
     scope: input.view.scope,
-    experiment: input.view,
+    experiment,
     experimentConfig: config(input.view),
     artifactManifest: artifactManifest(input.view),
     episodes,
@@ -104,35 +123,50 @@ export function buildGuardianRsiEvidencePackage(input: GuardianRsiEvidenceExport
 
 function csvCell(value: unknown): string {
   const text = value == null ? "" : typeof value === "string" ? value : JSON.stringify(value);
-  return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  // Quoting alone does not prevent spreadsheet formula evaluation. Preserve
+  // numeric cells while neutralizing formula-like user-controlled strings. A
+  // leading apostrophe is doubled so this remains reversible for canonical
+  // strings that already start with an apostrophe.
+  const unsafeFormula = typeof value === "string"
+    && /^(?:[\t\r\n]|[\s\p{Cc}\p{Cf}]*[=+@\-＝＋＠－])/u.test(text);
+  const safeText = typeof value === "string" && (unsafeFormula || text.startsWith("'"))
+    ? `'${text}`
+    : text;
+  return /[",\n\r]/.test(safeText) ? `"${safeText.replaceAll('"', '""')}"` : safeText;
 }
 
 export function renderGuardianRsiEvidenceCsv(pkg: GuardianRsiEvidencePackage): string {
   const header = [
-    "rowType", "arm", "experimentId", "manifestDigest", "mechanismRevisionId", "episodeId", "workflowId", "flowId", "runId", "nodeId", "createdAt", "phase", "resolution",
+    "rowType", "arm", "experimentId", "manifestDigest", "mechanismRevisionId", "botId", "episodeId", "workflowId", "flowId", "runId", "nodeId", "failureSignature", "episodePairKey", "createdAt", "phase", "resolution",
     "applied", "succeeded", "metricValue", "metricNumerator", "metricDenominator", "ciLower", "ciUpper", "ciMethod",
     "pairKey", "pairCount", "comparablePairCount", "candidateWins", "baselineWins", "ties", "effect", "artifactRefs", "traceRefs", "detailPath",
+    "pairingStrategy", "pairKeySchemaId", "csvEncoding",
   ];
   const rows: string[] = [];
+  const csvMetadata = [
+    GUARDIAN_EXPERIMENT_PAIRING_STRATEGY,
+    GUARDIAN_EXPERIMENT_PAIR_KEY_SCHEMA.id,
+    GUARDIAN_EXPERIMENT_CSV_ENCODING,
+  ].map(csvCell);
   const addMetric = (rowType: string, arm: string, metric: GuardianRsiEvidencePackage["experiment"]["overall"]["rescueRate"]) => rows.push([
-    rowType, arm, null, null, null, null, null, null, null, null, null, null, null, null, null,
+    rowType, arm, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
     metric.value, metric.numerator, metric.denominator, metric.confidenceInterval?.lower, metric.confidenceInterval?.upper,
     metric.confidenceInterval?.method,
-  ].map(csvCell).concat(Array(10).fill("")).join(","));
+  ].map(csvCell).concat(Array(10).fill(""), csvMetadata).join(","));
   for (const episode of pkg.episodes) rows.push([
-    "episode", episode.arm, episode.experimentId, episode.manifestDigest, episode.mechanismRevisionId, episode.episodeId, episode.workflowId, episode.flowId, episode.runId, episode.nodeId,
+    "episode", episode.arm, episode.experimentId, episode.manifestDigest, episode.mechanismRevisionId, episode.botId, episode.episodeId, episode.workflowId, episode.flowId, episode.runId, episode.nodeId, episode.failureSignature, episode.pairKey,
     episode.createdAt, episode.phase, episode.resolution, episode.applied, episode.succeeded,
     null, null, null, null, null, null, null, null, null, null, null, null, null,
     episode.artifactRefs, episode.traceRefs, episode.detailPath,
-  ].map(csvCell).join(","));
+  ].map(csvCell).concat(csvMetadata).join(","));
   addMetric("overall", "", pkg.experiment.overall.rescueRate);
   for (const arm of ["baseline", "candidate", "holdout"] as const) addMetric(`cohort:${arm}`, arm, pkg.experiment.cohorts[arm].rescueRate);
   const paired = pkg.experiment.pairedComparison;
   rows.push([
-    "paired-comparison", null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+    "paired-comparison", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
     null, null, null, paired.confidenceInterval?.lower, paired.confidenceInterval?.upper, paired.confidenceInterval?.method,
     paired.pairKey, paired.pairCount, paired.comparablePairCount, paired.candidateWins, paired.baselineWins, paired.ties, paired.effect,
     null, null, null,
-  ].map(csvCell).join(","));
+  ].map(csvCell).concat(csvMetadata).join(","));
   return `${header.join(",")}\n${rows.join("\n")}\n`;
 }

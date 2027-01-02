@@ -4,10 +4,14 @@ import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-ha
 import { createRequiredInternalEngineSignature } from "@avernet/clawweb-shared/server/middleware/internal-engine-signature";
 import type { BotWorkflowPermissionRepository } from "@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository";
 import { requireWorkflowAccess } from "@avernet/clawweb-shared/server/services/workflow-access";
+import { captureApiError } from "./error-log-format.js";
 import {
   GuardianRepairEpisodeConflictError,
   GuardianRsiRepository,
 } from "../repositories/guardian-rsi-repository.js";
+import type { GuardianRepairEpisodeListItem } from "../contracts/guardian-rsi.js";
+
+export type { GuardianRepairEpisodeListItem };
 import type {
   GuardianRepairEpisode,
   GuardianRepairEpisodeEvidence,
@@ -18,6 +22,9 @@ import type {
 } from "../contracts/guardian-rsi.js";
 import {
   GUARDIAN_RSI_DIGEST_LENGTH,
+  GUARDIAN_RSI_ERROR_CLASS_MAX_LENGTH,
+  GUARDIAN_RSI_FAILURE_REASON_MAX_LENGTH,
+  isValidGuardianRepairEpisode,
   GUARDIAN_RSI_EVIDENCE_IDENTIFIER_MAX_LENGTH,
   GUARDIAN_RSI_IDENTIFIER_MAX_LENGTH,
   GUARDIAN_RSI_EVIDENCE_IDENTIFIER_PATTERN,
@@ -28,11 +35,20 @@ const phases = new Set<GuardianRepairEpisodePhase>(["proposed", "settled"]);
 const resolutions = new Set<GuardianRepairEpisodeResolution>(["rescued", "failed", "not-applied", "analysis-degraded"]);
 const scopes = new Set<GuardianRepairEpisodeScope>(["attempt", "run", "workflow"]);
 const failureModes = new Set(["timeout", "tool-not-found", "output-contract", "param-type-mismatch", "prompt-ambiguity", "other"]);
-const actions = new Set(["patch-prompt", "adjust-params", "adjust-timeout", "skip-retry", "retry-as-is", "retry"]);
+const actions = new Set([
+  "patch-prompt", "adjust-params", "adjust-timeout", "skip-retry", "retry-as-is", "retry",
+  "retry_with_backoff", "switch_preapproved_tool", "skip_optional_node", "replan_remaining_graph",
+]);
 const analysisStatuses = new Set(["succeeded", "failed", "timed-out", "cancelled", "invalid-response"]);
 const experimentArms = new Set<GuardianRepairEpisodeExperimentArm>(["baseline", "candidate", "holdout"]);
 const MAX_EVIDENCE_REF_LENGTH = 512;
 const MAX_EVIDENCE_REFS = 16;
+const INTERNAL_ERROR_MESSAGE = "Internal error";
+
+function sendInternalError(res: Response, operation: string, error: unknown): void {
+  console.error(`[guardian-rsi] ${operation} failed:`, captureApiError(res, error));
+  res.status(500).json({ error: "Internal Server Error", message: INTERNAL_ERROR_MESSAGE });
+}
 
 function textOrNull(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -99,7 +115,7 @@ export function parseGuardianRepairEpisodePayload(value: unknown): { episode?: G
 
   const optionalFields: Array<[string, string, number, string]> = [
     ["runId", "run_id", 255, "runId"],
-    ["proposedFailureReason", "proposed_failure_reason", 2000, "proposedFailureReason"],
+    ["proposedFailureReason", "proposed_failure_reason", GUARDIAN_RSI_FAILURE_REASON_MAX_LENGTH, "proposedFailureReason"],
     ["lessonIdHit", "lesson_id_hit", 64, "lessonIdHit"],
     ["analysisStatus", "analysis_status", 128, "analysisStatus"],
   ];
@@ -175,9 +191,17 @@ export function parseGuardianRepairEpisodePayload(value: unknown): { episode?: G
     const experimentId = parseEvidenceIdentifier("experimentId");
     const manifestDigest = parseEvidenceDigest("manifestDigest");
     const mechanismRevisionId = parseEvidenceIdentifier("mechanismRevisionId");
+    const rawBotId = raw.botId ?? raw.bot_id;
+    const botId = rawBotId === undefined
+      ? undefined
+      : typeof rawBotId === "string" && rawBotId.length <= GUARDIAN_RSI_EVIDENCE_IDENTIFIER_MAX_LENGTH
+        && GUARDIAN_RSI_EVIDENCE_IDENTIFIER_PATTERN.test(rawBotId)
+        ? rawBotId
+        : null;
     if (experimentId === null) return { error: "invalid evidence.experimentId" };
     if (manifestDigest === null) return { error: "invalid evidence.manifestDigest" };
     if (mechanismRevisionId === null) return { error: "invalid evidence.mechanismRevisionId" };
+    if (botId === null) return { error: "invalid evidence.botId" };
     const parseRefs = (field: "artifactRefs" | "traceRefs"): string[] | null => {
       const value = raw[field];
       if (value === undefined) return [];
@@ -201,20 +225,21 @@ export function parseGuardianRepairEpisodePayload(value: unknown): { episode?: G
     if (traceRefs === null) return { error: "invalid evidence.traceRefs" };
     if (pairKey === null) return { error: "invalid evidence.pairKey" };
     evidence = {
-      ...(typeof raw.errorClass === "string" ? { errorClass: raw.errorClass.slice(0, 255) } : {}),
-      ...(typeof raw.failureReason === "string" ? { failureReason: raw.failureReason.slice(0, 2000) } : {}),
+      ...(typeof raw.errorClass === "string" ? { errorClass: raw.errorClass.slice(0, GUARDIAN_RSI_ERROR_CLASS_MAX_LENGTH) } : {}),
+      ...(typeof raw.failureReason === "string" ? { failureReason: raw.failureReason.slice(0, GUARDIAN_RSI_FAILURE_REASON_MAX_LENGTH) } : {}),
       ...(typeof raw.rescueAttempt === "boolean" ? { rescueAttempt: raw.rescueAttempt } : {}),
       ...(experimentArms.has(raw.experimentArm as GuardianRepairEpisodeExperimentArm) ? { experimentArm: raw.experimentArm as GuardianRepairEpisodeExperimentArm } : {}),
       ...(experimentId !== undefined ? { experimentId } : {}),
       ...(manifestDigest !== undefined ? { manifestDigest } : {}),
       ...(mechanismRevisionId !== undefined ? { mechanismRevisionId } : {}),
+      ...(botId !== undefined ? { botId } : {}),
       ...(pairKey ? { pairKey } : {}),
       ...(artifactRefs.length > 0 ? { artifactRefs } : {}),
       ...(traceRefs.length > 0 ? { traceRefs } : {}),
     };
   }
 
-  return { episode: {
+  const episode: GuardianRepairEpisode = {
     episodeId: fields.episodeId,
     phase,
     resolution,
@@ -238,7 +263,8 @@ export function parseGuardianRepairEpisodePayload(value: unknown): { episode?: G
     source: "clawmind-guardian",
     scope,
     evidence,
-  } };
+  };
+  return isValidGuardianRepairEpisode(episode) ? { episode } : { error: "invalid repair episode" };
 }
 
 async function recordEpisode(repo: GuardianRsiRepository | null, req: Request, res: Response): Promise<void> {
@@ -256,10 +282,10 @@ async function recordEpisode(repo: GuardianRsiRepository | null, req: Request, r
     res.status(result.duplicate ? 200 : 201).json(result);
   } catch (error) {
     if (error instanceof GuardianRepairEpisodeConflictError || (error instanceof Error && error.name === "GuardianRepairEpisodeConflictError")) {
-      res.status(409).json({ error: "Conflict", message: error.message });
+      res.status(409).json({ error: "Conflict", message: "Guardian repair episode conflicts with an existing record" });
       return;
     }
-    res.status(500).json({ error: "Internal Server Error", message: error instanceof Error ? error.message : String(error) });
+    sendInternalError(res, "record episode", error);
   }
 }
 
@@ -322,17 +348,17 @@ async function listEpisodes(
     res.status(503).json({ error: "Service Unavailable", message: "Guardian RSI repository not configured" });
     return;
   }
-  if (!await requireReadAccess(req, res, botPermRepo, workflowId)) return;
-  const range = parseTimeRange(req, res);
-  if (!range) return;
   try {
+    if (!await requireReadAccess(req, res, botPermRepo, workflowId)) return;
+    const range = parseTimeRange(req, res);
+    if (!range) return;
     const flowId = textOrNull(req.query.flowId);
     const limit = positiveInt(req.query.limit, 50, 200);
     const offset = Math.max(Number(req.query.offset ?? 0) || 0, 0);
-    const result = await repo.listRepairEpisodes({ workflowId, flowId, ...range, limit, offset });
+    const result = await repo.listRepairEpisodeListItems({ workflowId, flowId, ...range, limit, offset });
     res.json({ episodes: result.rows, total: result.total, limit, offset });
   } catch (error) {
-    res.status(500).json({ error: "Internal Server Error", message: error instanceof Error ? error.message : String(error) });
+    sendInternalError(res, "list episodes", error);
   }
 }
 
@@ -347,10 +373,10 @@ async function stats(
     res.status(503).json({ error: "Service Unavailable", message: "Guardian RSI repository not configured" });
     return;
   }
-  if (!await requireReadAccess(req, res, botPermRepo, workflowId)) return;
   const range = parseTimeRange(req, res);
   if (!range) return;
   try {
+    if (!await requireReadAccess(req, res, botPermRepo, workflowId)) return;
     const flowId = textOrNull(req.query.flowId);
     const result = await repo.getRepairEpisodeStats({ workflowId, flowId, ...range });
     res.json({ stats: result, semantics: {
@@ -362,11 +388,15 @@ async function stats(
       failureSignatureRecurrence: "rescued settled episodes whose exact workflowId + failureSignature appears again at a strictly later createdAt / rescued settled episodes; matching stays within the selected data range",
       lessonPrecision: "succeeded settled episodes with lessonIdHit / settled episodes with lessonIdHit; analysis-degraded and unverified episodes are excluded from the denominator",
       timeToRecovery: "mean createdAt delta between a matched proposed episode and rescued settled episode for the same workflow, flow, node and failure signature",
+      timeToRecoveryP50Ms: "linear-interpolated P50 of matched proposal → rescue deltas; null when no pair exists",
+      timeToRecoveryP95Ms: "linear-interpolated P95 of matched proposal → rescue deltas; null when no pair exists",
+      learningGain: "candidate settled rescue rate minus baseline settled rescue rate; null when either arm has no eligible samples",
+      blastRadius: "distinct workflowId, evidence.botId/bot_id, and runId values in the selected episodes; missing identifiers contribute zero",
       fallbackRate: "analysis-degraded episodes / received episodes",
       costPerRescue: "mean analysisLatencyMs for rescued settled episodes with latency; a compute-cost proxy until token billing is available",
     } });
   } catch (error) {
-    res.status(500).json({ error: "Internal Server Error", message: error instanceof Error ? error.message : String(error) });
+    sendInternalError(res, "stats", error);
   }
 }
 
@@ -381,15 +411,15 @@ async function mechanisms(
     res.status(503).json({ error: "Service Unavailable", message: "Guardian RSI repository not configured" });
     return;
   }
-  if (!await requireReadAccess(req, res, botPermRepo, workflowId)) return;
   try {
+    if (!await requireReadAccess(req, res, botPermRepo, workflowId)) return;
     const rows = await repo.listMechanisms({ workflowId });
     res.json({ mechanisms: rows, semantics: {
       workflowScope: "global mechanisms plus mechanisms explicitly registered for this workflow",
       promotion: "read-only view; promotion remains manual and is not performed by ClawWeb",
     } });
   } catch (error) {
-    res.status(500).json({ error: "Internal Server Error", message: error instanceof Error ? error.message : String(error) });
+    sendInternalError(res, "mechanisms", error);
   }
 }
 
@@ -404,8 +434,8 @@ async function detail(
     res.status(503).json({ error: "Service Unavailable", message: "Guardian RSI repository not configured" });
     return;
   }
-  if (!await requireReadAccess(req, res, botPermRepo, workflowId)) return;
   try {
+    if (!await requireReadAccess(req, res, botPermRepo, workflowId)) return;
     const episode = await repo.findRepairEpisode(String(req.params.episodeId));
     if (!episode || (workflowId && episode.workflowId !== workflowId)) {
       res.status(404).json({ error: "Not Found", message: "Guardian repair episode not found" });
@@ -420,7 +450,7 @@ async function detail(
       failureSignature: episode.failureSignature,
     } });
   } catch (error) {
-    res.status(500).json({ error: "Internal Server Error", message: error instanceof Error ? error.message : String(error) });
+    sendInternalError(res, "detail", error);
   }
 }
 

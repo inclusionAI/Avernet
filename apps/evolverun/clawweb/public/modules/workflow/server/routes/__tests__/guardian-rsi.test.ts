@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import { generateKeyPairSync, sign } from "node:crypto";
 import Database from "better-sqlite3";
@@ -6,6 +6,7 @@ import { SqliteDatabase, runMigrations } from "@avernet/clawweb-shared/server/db
 import { createRequiredInternalEngineSignature } from "@avernet/clawweb-shared/server/middleware/internal-engine-signature";
 import { GuardianRsiRepository } from "../../repositories/guardian-rsi-repository.js";
 import { createGuardianRsiInternalRouter, createGuardianRsiRouter } from "../guardian-rsi.js";
+import { createGuardianRsiExperimentRouter } from "../guardian-rsi-experiment.js";
 import type { GuardianRepairEpisode } from "../../contracts/guardian-rsi.js";
 
 let db: SqliteDatabase;
@@ -75,6 +76,19 @@ beforeEach(async () => {
   app.use("/api/broken-workflows", createGuardianRsiRouter(repo, {
     getViewByIdsForOwner: async () => { throw new Error("permission database unavailable"); },
   } as never));
+  const failingRepo = {
+    recordRepairEpisode: async () => { throw new Error("database secret/internal detail"); },
+    listRepairEpisodeListItems: async () => { throw new Error("database secret/internal detail"); },
+    getRepairEpisodeStats: async () => { throw new Error("database secret/internal detail"); },
+    listMechanisms: async () => { throw new Error("database secret/internal detail"); },
+    findRepairEpisode: async () => { throw new Error("database secret/internal detail"); },
+  } as unknown as GuardianRsiRepository;
+  const workingPermissionRepo = {
+    getViewByIdsForOwner: async () => ({ restrictedIds: new Set(["workflow-1"]), viewableIds: new Set(["workflow-1", "wf-a"]) }),
+  } as never;
+  app.use("/api/workflows", createGuardianRsiExperimentRouter(repo, workingPermissionRepo));
+  app.use("/api/failing-internal/guardian-rsi", createGuardianRsiInternalRouter(failingRepo, { auth: (_req, _res, next) => next() }));
+  app.use("/api/failing-workflows", createGuardianRsiRouter(failingRepo, workingPermissionRepo));
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     if (res.headersSent) return;
     res.status(500).json({ error: "Internal Server Error", message: error instanceof Error ? error.message : String(error) });
@@ -110,6 +124,27 @@ describe("Workflow Guardian RSI routes", () => {
     expect((await request("/signed/repair-episodes", "POST", episode, signedHeaders(episode))).status).toBe(201);
   });
 
+  it("accepts complete Unicode evidence keys and rejects split UTF-16 before storing or exporting", async () => {
+    const split = "x".repeat(511) + "\ud83d";
+    const validKey = "x".repeat(510) + "🐾";
+    const generated = baseEpisode({ evidence: { pairKey: validKey } });
+    const ingest = (value: GuardianRepairEpisode) => request("/signed/repair-episodes", "POST", value, signedHeaders(value));
+    expect((await ingest(generated)).status).toBe(201);
+    for (const change of [{ episodeId: "split-key", evidence: { pairKey: split } }, { episodeId: "bad-flow", flowId: "\udc3e" }, { episodeId: "\ud83d" }]) {
+      expect((await ingest({ ...generated, ...change })).status).toBe(400);
+    }
+    const path = "/api/workflows/workflow-1/guardian-rsi/experiments/export?format=json";
+    const read = () => request(path, "GET", undefined, { "X-User-Id": "viewer" });
+    const good = await read();
+    expect(good.status).toBe(200);
+    expect((await good.json()).episodes.map(entry => entry.pairKey)).toEqual(["workflow-1|legacy|" + "x".repeat(510) + "%F0%9F%90%BE"]);
+    // SQLite keeps the raw historical JSON escapes even if the string is not Unicode scalar text.
+    await db.exec("UPDATE workflow_healing_outcomes SET evidence_json = ? WHERE event_key = ?", [
+      JSON.stringify({ ...generated, evidence: { pairKey: split } }), generated.episodeId,
+    ]);
+    expect((await read()).status).toBe(409);
+  });
+
   it("writes idempotently and rejects a conflicting retry", async () => {
     const episode = baseEpisode();
     const created = await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", episode);
@@ -125,6 +160,76 @@ describe("Workflow Guardian RSI routes", () => {
 
     const conflict = await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", { ...episode, action: "adjust-timeout" });
     expect(conflict.status).toBe(409);
+  });
+
+  it("round-trips diagnostic text from new and historical episodes through list, experiment and export", async () => {
+    const evidence = { errorClass: "", failureReason: "retry timed out\r\nwaiting for response" };
+    const historical = baseEpisode({ episodeId: "legacy-diagnostic", proposedFailureReason: evidence.failureReason, evidence });
+    // Seed the old writer's bytes, not a row created by today's validator.
+    await db.exec(`INSERT INTO workflow_healing_outcomes
+      (outcome_id, event_key, workflow_id, node_id, action, applied, succeeded, verdict, created_by, gmt_create, gmt_modified, evidence_json)
+      VALUES (?, ?, ?, ?, 'repair_episode', 1, 1, 'rescued', 'clawmind-guardian', ?, ?, ?)`, [
+      historical.episodeId, historical.episodeId, historical.workflowId, historical.nodeId,
+      historical.createdAt / 1000, historical.createdAt / 1000, JSON.stringify(historical),
+    ]);
+    const current = baseEpisode({ episodeId: "new-diagnostic", evidence });
+    for (const [episode, status] of [[current, 201], [historical, 200]] as const) {
+      const response = await request("/signed/repair-episodes", "POST", episode, signedHeaders(episode));
+      expect(response.status).toBe(status);
+      expect(await response.json()).toMatchObject({ duplicate: status === 200, episode: { evidence } });
+    }
+    const read = async (suffix: string) => {
+      const response = await request(`/api/workflows/workflow-1/guardian-rsi/${suffix}`, "GET", undefined, { "X-User-Id": "viewer" });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const listed = await read("episodes");
+    const { experiment } = await read("experiments");
+    const exported = await read("experiments/export?format=json");
+    expect(listed.total).toBe(2);
+    expect(experiment.overall.sampleSize).toBe(2);
+    for (const rows of [listed.episodes, experiment.references.episodeRefs, exported.episodes]) {
+      expect(rows.map((row: { episodeId: string }) => row.episodeId).sort()).toEqual([historical.episodeId, current.episodeId]);
+      expect(JSON.stringify(rows)).not.toContain("waiting for response");
+    }
+  });
+
+  it.each([
+    ["mismatched workflow", { workflowId: "workflow-1" }],
+    ["conflicting bot aliases", { evidence: { botId: "bot-a", bot_id: "bot-b" } }],
+  ] as const)("isolates a historical row with %s to its SQL workflow and time range", async (_label, malformed) => {
+    const start = 1_700_000_000_000;
+    for (const [id, owner, at, changes] of [
+      ["alias-row", "wf-a", start, { evidence: { bot_id: "bot-a" } }],
+      ["bad-row", "wf-a", start + 2000, malformed],
+      ["other-row", "workflow-1", start, { evidence: { botId: "bot-b" } }],
+    ] as const) {
+      const payload = { ...baseEpisode({ episodeId: id, workflowId: owner, createdAt: at }), ...changes };
+      await db.exec(`INSERT INTO workflow_healing_outcomes
+        (outcome_id, event_key, workflow_id, node_id, action, applied, succeeded, verdict, created_by, gmt_create, gmt_modified, evidence_json)
+        VALUES (?, ?, ?, ?, 'repair_episode', 1, 1, 'rescued', 'clawmind-guardian', ?, ?, ?)`,
+      [id, id, owner, payload.nodeId, at / 1000, at / 1000, JSON.stringify(payload)]);
+    }
+    const read = (owner: string, path: string) => request(`/api/workflows/${owner}/guardian-rsi/${path}`, "GET", undefined, { "X-User-Id": "viewer" });
+    for (const [owner, id] of [["wf-a", "alias-row"], ["workflow-1", "other-row"]]) {
+      const list = await read(owner, "episodes");
+      expect(list.status).toBe(200);
+      expect((await list.json()).episodes).toMatchObject([{ episodeId: id, workflowId: owner }]);
+    }
+    for (const path of ["experiments", "experiments/export?format=json", "experiments/export?format=csv"]) {
+      const rejected = await read("wf-a", path);
+      expect(rejected.status).toBe(409);
+      expect(await rejected.json()).toMatchObject({ error: "Conflict" });
+    }
+    // The same bad row cannot enter the other workflow, or poison an earlier window.
+    for (const [owner, query, id, botId] of [["workflow-1", "", "other-row", "bot-b"], ["wf-a", `&toMs=${start}`, "alias-row", "bot-a"]]) {
+      const exported = await read(owner, `experiments/export?format=json${query}`);
+      expect(exported.status).toBe(200);
+      expect((await exported.json()).episodes).toMatchObject([{ episodeId: id, workflowId: owner, botId }]);
+    }
+    const csv = await read("wf-a", `experiments/export?format=csv&toMs=${start}`);
+    expect(csv.status).toBe(200);
+    expect(await csv.text()).toContain(",bot-a,alias-row,wf-a,");
   });
 
   it("enforces the MySQL VARCHAR(190) workflow and node identifier boundary", async () => {
@@ -149,6 +254,10 @@ describe("Workflow Guardian RSI routes", () => {
   it("validates the redacted episode contract before persistence", async () => {
     const missing = { ...baseEpisode() } as Record<string, unknown>;
     delete missing.action;
+    for (const overrides of [{ applied: "true" }, { nodeId: "node\n1" }, { evidence: { errorClass: 12 } },
+      { evidence: { failureReason: false } }, { evidence: { failureReason: "invalid\u0000text" } }]) {
+      expect((await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", { ...baseEpisode(), ...overrides })).status).toBe(400);
+    }
     expect((await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", missing)).status).toBe(400);
     expect((await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", { ...baseEpisode(), resolution: "unknown" })).status).toBe(400);
     expect((await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", { ...baseEpisode(), source: "other" })).status).toBe(400);
@@ -256,6 +365,75 @@ describe("Workflow Guardian RSI routes", () => {
     });
   });
 
+  it("returns only the independent list allowlist and never exposes internal evidence", async () => {
+    const episode = baseEpisode({
+      episodeId: "list-redacted",
+      workflowId: "wf-a",
+      runId: "private-run",
+      proposedFailureReason: "private proposed reason",
+      evidence: {
+        errorClass: "SecretError",
+        failureReason: "private evidence reason",
+        pairKey: "explicit-private-pair",
+        artifactRefs: ["artifact://private"],
+        traceRefs: ["trace-private"],
+        rescueAttempt: true,
+      },
+    });
+    expect((await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", episode)).status).toBe(201);
+
+    const response = await request("/api/workflows/wf-a/guardian-rsi/episodes", "GET", undefined, { "X-User-Id": "viewer" });
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload.episodes).toEqual([{
+      episodeId: "list-redacted",
+      createdAt: episode.createdAt,
+      workflowId: "wf-a",
+      nodeId: "node-1",
+      attempt: 1,
+      maxAttempts: 2,
+      failureSignature: "timeout:v1",
+      action: "retry",
+      lessonIdHit: null,
+      resolution: "rescued",
+      phase: "settled",
+      executorType: "http",
+    }]);
+    expect(Object.keys(payload.episodes[0]).sort()).toEqual([
+      "action", "attempt", "createdAt", "episodeId", "executorType", "failureSignature",
+      "lessonIdHit", "maxAttempts", "nodeId", "phase", "resolution", "workflowId",
+    ].sort());
+    const serialized = JSON.stringify(payload);
+    for (const secret of ["private proposed reason", "private evidence reason", "SecretError", "artifact://private", "trace-private", "explicit-private-pair", "private-run"]) {
+      expect(serialized).not.toContain(secret);
+    }
+    expect(payload.episodes[0]).not.toHaveProperty("evidence");
+    expect(payload.episodes[0]).not.toHaveProperty("proposedFailureReason");
+    expect(payload.episodes[0]).not.toHaveProperty("pairKey");
+  });
+
+  it("returns a stable internal error while logging route failures server-side", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const responses = await Promise.all([
+        request("/api/failing-internal/guardian-rsi/repair-episodes", "POST", baseEpisode({ episodeId: "route-error" })),
+        request("/api/failing-workflows/wf-a/guardian-rsi/episodes", "GET", undefined, { "X-User-Id": "viewer" }),
+        request("/api/failing-workflows/wf-a/guardian-rsi/stats", "GET", undefined, { "X-User-Id": "viewer" }),
+        request("/api/failing-workflows/wf-a/guardian-rsi/mechanisms", "GET", undefined, { "X-User-Id": "viewer" }),
+        request("/api/failing-workflows/wf-a/guardian-rsi/episodes/route-error", "GET", undefined, { "X-User-Id": "viewer" }),
+      ]);
+      for (const response of responses) {
+        expect(response.status).toBe(500);
+        const body = await response.json();
+        expect(body).toEqual({ error: "Internal Server Error", message: "Internal error" });
+        expect(JSON.stringify(body)).not.toContain("database secret/internal detail");
+      }
+      expect(errorSpy).toHaveBeenCalledTimes(5);
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
   it("returns only the redacted allowlist from an episode detail route", async () => {
     await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", baseEpisode({
       episodeId: "detail-redacted", workflowId: "wf-a", proposedFailureReason: "private reason",
@@ -294,6 +472,18 @@ describe("Workflow Guardian RSI routes", () => {
     });
   });
 
+  it("normalizes snake_case bot evidence for blast-radius statistics", async () => {
+    const episode = baseEpisode({
+      episodeId: "bot-radius",
+      workflowId: "wf-a",
+      evidence: { errorClass: "TimeoutError", rescueAttempt: true, bot_id: "bot-1" } as never,
+    });
+    expect((await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", episode)).status).toBe(201);
+    const response = await request("/api/workflows/wf-a/guardian-rsi/stats", "GET", undefined, { "X-User-Id": "viewer" });
+    expect(response.status).toBe(200);
+    expect((await response.json()).stats.blastRadiusBotCount).toBe(1);
+  });
+
   it("computes recovery latency, fallback rate, and rescue cost proxy", async () => {
     const episodes = [
       baseEpisode({ episodeId: "proposal-metric", workflowId: "wf-a", flowId: "flow-m", nodeId: "node-m", phase: "proposed", resolution: "not-applied", applied: false, succeeded: false, createdAt: 1_700_000_000_000 }),
@@ -305,6 +495,9 @@ describe("Workflow Guardian RSI routes", () => {
     expect(response.status).toBe(200);
     expect((await response.json()).stats).toMatchObject({
       timeToRecoveryMsNumerator: 2_500, timeToRecoveryMsDenominator: 1, timeToRecoveryMs: 2_500,
+      timeToRecoveryP50Ms: 2_500, timeToRecoveryP95Ms: 2_500,
+      learningGain: null,
+      blastRadiusWorkflowCount: 1, blastRadiusBotCount: 0, blastRadiusRunCount: 1,
       fallbackNumerator: 1, fallbackDenominator: 3, fallbackRate: 0.3333,
       costPerRescueMsNumerator: 120, costPerRescueMsDenominator: 1, costPerRescueMs: 120,
     });
@@ -328,6 +521,49 @@ describe("Workflow Guardian RSI routes", () => {
       timeToRecoveryMsDenominator: 2,
       timeToRecoveryMs: 2_000,
     });
+  });
+
+  it("computes learning gain and blast radius from assigned episode evidence without schema changes", async () => {
+    const binding = {
+      experimentId: "exp-learning-gain",
+      manifestDigest: `sha256:${"a".repeat(64)}`,
+      mechanismRevisionId: "guardian:r7",
+    };
+    const episodes = [
+      baseEpisode({ episodeId: "baseline-rescue", workflowId: "wf-a", flowId: "flow-b", runId: "run-b", resolution: "rescued", evidence: { ...binding, experimentArm: "baseline", botId: "bot-1" } }),
+      baseEpisode({ episodeId: "baseline-failure", workflowId: "wf-b", flowId: "flow-c", runId: "run-c", resolution: "failed", succeeded: false, evidence: { ...binding, experimentArm: "baseline", botId: "bot-2" } }),
+      baseEpisode({ episodeId: "candidate-rescue", workflowId: "wf-c", flowId: "flow-d", runId: "run-d", resolution: "rescued", evidence: { ...binding, experimentArm: "candidate", botId: "bot-2" } }),
+      baseEpisode({ episodeId: "candidate-failure", workflowId: "wf-a", flowId: "flow-e", runId: "run-e", resolution: "failed", succeeded: false, evidence: { ...binding, experimentArm: "candidate" } }),
+    ];
+    for (const episode of episodes) expect((await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", episode)).status).toBe(201);
+    const response = await request("/api/workflows/guardian-rsi/stats?scope=all", "GET", undefined, { "X-Test-Admin": "true" });
+    expect(response.status).toBe(200);
+    expect((await response.json()).stats).toMatchObject({
+      learningGain: 0,
+      blastRadiusWorkflowCount: 3,
+      blastRadiusBotCount: 2,
+      blastRadiusRunCount: 4,
+    });
+  });
+
+  it("returns no learning gain when assigned outcomes do not share one immutable binding", async () => {
+    const digestA = `sha256:${"a".repeat(64)}`;
+    const digestB = `sha256:${"b".repeat(64)}`;
+    const episodes = [
+      baseEpisode({
+        episodeId: "baseline-bound-a", workflowId: "wf-a", resolution: "rescued",
+        evidence: { experimentArm: "baseline", experimentId: "exp-a", manifestDigest: digestA, mechanismRevisionId: "guardian:r1" },
+      }),
+      baseEpisode({
+        episodeId: "candidate-bound-b", workflowId: "wf-a", resolution: "failed", succeeded: false,
+        evidence: { arm: "candidate", experimentId: "exp-b", manifestDigest: digestB, mechanismRevisionId: "guardian:r2" } as never,
+      }),
+    ];
+    for (const item of episodes) expect((await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", item)).status).toBe(201);
+
+    const response = await request("/api/workflows/wf-a/guardian-rsi/stats", "GET", undefined, { "X-User-Id": "viewer" });
+    expect(response.status).toBe(200);
+    expect((await response.json()).stats.learningGain).toBeNull();
   });
 
   it("returns zero for empty lesson and recurrence populations", async () => {
@@ -374,10 +610,16 @@ describe("Workflow Guardian RSI routes", () => {
     ]));
   });
 
-  it("returns an error response when the workflow permission lookup fails", async () => {
-    const response = await request("/api/broken-workflows/wf-a/guardian-rsi/stats", "GET", undefined, { "X-User-Id": "viewer" });
-    expect(response.status).toBe(500);
-    expect(await response.json()).toMatchObject({ error: "Internal Server Error", message: "permission database unavailable" });
+  it("returns a stable error when the workflow permission lookup fails", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const response = await request("/api/broken-workflows/wf-a/guardian-rsi/stats", "GET", undefined, { "X-User-Id": "viewer" });
+      expect(response.status).toBe(500);
+      expect(await response.json()).toEqual({ error: "Internal Server Error", message: "Internal error" });
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it("keeps workflow reads behind the workflow ACL", async () => {
