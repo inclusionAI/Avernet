@@ -36,6 +36,7 @@ pub use transaction::{
     DbExecuteResult, DbStatement, DbTransactionOptions, DbTransactionParam, DbTransactionStep,
     DbTransactionStepResult, LockWaitRetryBudget, transaction_with_lock_wait_retry,
 };
+mod mysql_error;
 
 /// Result type for database plugin operations.
 pub type DbResult<T> = Result<T, DbError>;
@@ -139,16 +140,14 @@ impl DbError {
                 if msg.contains("1062") || msg.contains("UNIQUE constraint failed") {
                     return false;
                 }
-                // Matches both the driver-shaped `ERROR 1205 (HY000): ...`
-                // and access-layer-shaped `ERROR HY000 (1205): ...` forms for
-                // lock wait timeout, plus the 1213 deadlock form. Commit-path
-                // failures are excluded on purpose: a failure while committing
-                // leaves the outcome unknown and must never be replayed.
-                let is_lock_wait = (msg.contains("1205") || msg.contains("(1205)"))
+                // Parse the structured MySQL server-error header via
+                // `mysql_error::mysql_server_error_code` so a stray 1205/1213
+                // numeral cannot enter the retry budget; commit text excluded.
+                let code = mysql_error::mysql_server_error_code(msg);
+                let is_lock_wait = code == Some(1205)
                     && (msg.contains("Lock wait timeout") || msg.contains("lock wait timeout"));
-                let is_deadlock =
-                    (msg.contains("1213") || msg.contains("(1213)"))
-                        && (msg.contains("Deadlock") || msg.contains("deadlock"));
+                let is_deadlock = code == Some(1213)
+                    && (msg.contains("Deadlock") || msg.contains("deadlock"));
                 (is_lock_wait || is_deadlock)
                     && !msg.contains("commit mysql transaction")
                     && !msg.contains("commit transaction failed")

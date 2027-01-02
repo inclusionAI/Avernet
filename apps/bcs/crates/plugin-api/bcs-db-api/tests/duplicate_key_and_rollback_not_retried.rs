@@ -65,3 +65,57 @@ fn foreign_access_layer_commit_failure_text_is_never_retried() {
         );
     }
 }
+
+#[test]
+fn stray_numerals_matching_the_error_code_do_not_enter_retry_set() {
+    // The Backend fallback parses the structured `ERROR <code> (<sqlstate>)`
+    // header rather than the bare numeral, so a row count, duration, or
+    // identifier that merely contains 1205/1213 cannot be mistaken for a
+    // server error code and cannot push a non-retryable failure into the
+    // bounded replay budget — even when the surrounding text happens to
+    // mention "lock wait timeout" or "deadlock" wording.
+    let not_retryable = [
+        "Query OK, 1205 rows affected; noted a lock wait timeout advisory",
+        "fetch row id=1205 while a lock wait timeout was logged",
+        "row scan took 1213 us and saw a deadlock advisory",
+    ];
+    for msg in not_retryable {
+        assert!(
+            !DbError::Backend(msg.to_string()).is_lock_wait_timeout(),
+            "stray-numeral message must never enter the retry set: {msg}"
+        );
+    }
+}
+
+#[test]
+fn parses_error_code_from_inner_access_layer_wrappers() {
+    // Foreign access layers may wrap the driver header in their own prefix
+    // text (e.g. a ZDAS-shaped `tx.error: ERROR HY000 (1205): ...`); the
+    // parser scans past the wrapper to the canonical header and still
+    // classifies the lock wait, while an unrelated non-driver message stays
+    // fail-closed.
+    assert!(
+        DbError::Backend(
+            "db access layer: tx.error: ERROR HY000 (1205): Lock wait timeout exceeded".to_string()
+        )
+        .is_lock_wait_timeout()
+    );
+    assert!(
+        !DbError::Backend(
+            "db access layer: tx.error: bad handshake, code 1205 not relevant".to_string()
+        )
+        .is_lock_wait_timeout()
+    );
+}
+
+#[test]
+fn a_real_driver_lock_wait_header_through_a_wrapper_is_still_retryable() {
+    // A lock wait timeout reported through a foreign access-layer wrapper
+    // (the production shape) must stay classified as a retryable lock wait.
+    assert!(
+        DbError::Backend(
+            "db access layer: tx.error: ERROR HY000 (1205): Lock wait timeout exceeded; try restarting transaction".to_string()
+        )
+        .is_lock_wait_timeout()
+    );
+}
