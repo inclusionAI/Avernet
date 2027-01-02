@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { guardianRsiApi, type GuardianRepairEpisode as RepairEpisode, type GuardianRepairEpisodeStats as RepairEpisodeStats, type GuardianRepairEpisodeDetail, type GuardianMechanismRevision } from '../api/guardian-rsi'
+import { guardianRsiApi, type GuardianRepairEpisode as RepairEpisode, type GuardianRepairEpisodeListItem as RepairEpisodeListItem, type GuardianRepairEpisodeStats as RepairEpisodeStats, type GuardianRepairEpisodeDetail, type GuardianMechanismRevision } from '../api/guardian-rsi'
 import GuardianRsiExperimentPaperView from '../components/GuardianRsiExperimentPaperView'
 
 function percent(value: number): string {
@@ -11,10 +11,15 @@ function time(value: number): string {
   try { return new Date(value).toLocaleString() } catch { return String(value) }
 }
 
-function duration(value: number): string {
-  if (!Number.isFinite(value) || value < 0) return '—'
+function duration(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value) || value < 0) return '—'
   if (value < 1000) return `${value} ms`
   return `${(value / 1000).toFixed(1)} s`
+}
+
+function signedPercent(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return '—'
+  return `${value >= 0 ? '+' : ''}${(value * 100).toFixed(1)}%`
 }
 
 function resolutionLabel(value: RepairEpisode['resolution']): string {
@@ -55,7 +60,7 @@ export default function GuardianRsiDashboard(props: GuardianRsiDashboardProps = 
   const [loadedStats, setLoadedStats] = useState<RepairEpisodeStats | null>(null)
   const [loadedMechanisms, setLoadedMechanisms] = useState<GuardianMechanismRevision[]>([])
   const [dataScopeKey, setDataScopeKey] = useState<string | null>(null)
-  const [episodes, setEpisodes] = useState<RepairEpisode[]>([])
+  const [episodes, setEpisodes] = useState<RepairEpisodeListItem[]>([])
   const [error, setError] = useState('')
   const [mechanismError, setMechanismError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -192,6 +197,9 @@ export default function GuardianRsiDashboard(props: GuardianRsiDashboardProps = 
         <StatCard label="Lesson Precision" value={percent(stats.lessonPrecision)} detail={`${stats.lessonPrecisionNumerator} / ${stats.lessonPrecisionDenominator} 个 settled lesson 命中`} tone="violet" />
         <StatCard label="Failure-Signature Recurrence" value={percent(stats.failureSignatureRecurrenceRate)} detail={`${stats.failureSignatureRecurrenceNumerator} / ${stats.failureSignatureRecurrenceDenominator} 个救回后再次出现`} tone="amber" />
         <StatCard label="Time to Recovery" value={duration(stats.timeToRecoveryMs)} detail={`${stats.timeToRecoveryMsDenominator} 个可配对的 proposal → rescue`} tone="violet" />
+        <StatCard label="Recovery P50 / P95" value={`${duration(stats.timeToRecoveryP50Ms)} / ${duration(stats.timeToRecoveryP95Ms)}`} detail="匹配 proposal → rescue 的恢复时延分位数" tone="violet" />
+        <StatCard label="Learning Gain" value={signedPercent(stats.learningGain)} detail="candidate rescue rate − baseline rescue rate" tone="green" />
+        <StatCard label="Blast Radius" value={`${stats.blastRadiusWorkflowCount ?? "—"} / ${stats.blastRadiusBotCount ?? "—"} / ${stats.blastRadiusRunCount ?? "—"}`} detail="workflow / bot / run 去重计数" tone="amber" />
         <StatCard label="Fallback Rate" value={percent(stats.fallbackRate)} detail={`${stats.fallbackNumerator} / ${stats.fallbackDenominator} 个 episode 分析降级`} tone="amber" />
         <StatCard label="Cost per Rescue" value={duration(stats.costPerRescueMs)} detail="以 Guardian analysis latency 作为计算成本代理" tone="blue" />
       </section>

@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { guardianRsiExperimentApi, type GuardianRsiExperimentView } from '../api/guardian-rsi-experiment'
 
+import GuardianRsiPairEvidence from './GuardianRsiPairEvidence'
+
 const panel = 'rounded-2xl border border-input bg-card p-5 shadow-sm'
 
 type Props = { workflowId?: string; globalMode?: boolean }
@@ -24,8 +26,12 @@ function interval(value: GuardianRsiExperimentView['overall']['rescueRate']['con
 }
 
 export default function GuardianRsiExperimentPaperView({ workflowId, globalMode = false }: Props) {
-  const [experiment, setExperiment] = useState<GuardianRsiExperimentView | null>(null)
-  const [error, setError] = useState('')
+  if (!globalMode && !workflowId) return null
+  return <ScopedPaperView key={globalMode ? 'global' : `workflow:${workflowId}`} workflowId={globalMode ? undefined : workflowId} globalMode={globalMode} />
+}
+
+function ScopedPaperView({ workflowId, globalMode }: Props) {
+  const [result, setResult] = useState<{ key: string; experiment?: GuardianRsiExperimentView; error?: string } | null>(null)
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [range, setRange] = useState<TimeRange>({ requestId: 0 })
@@ -35,16 +41,18 @@ export default function GuardianRsiExperimentPaperView({ workflowId, globalMode 
     ? { ...baseScope, ...(range.fromMs === undefined ? {} : { fromMs: range.fromMs }), ...(range.toMs === undefined ? {} : { toMs: range.toMs }) }
     : null
 
+  const requestKey = JSON.stringify([globalMode, globalMode ? null : workflowId, range.fromMs, range.toMs, range.requestId])
+  const experiment = result?.key === requestKey ? result.experiment : null
+  const error = result?.key === requestKey ? result.error : null
+
   useEffect(() => {
     let active = true
-    setExperiment(null)
-    setError('')
     if (!scope) return () => { active = false }
     void guardianRsiExperimentApi.get(scope)
-      .then(result => { if (active) setExperiment(result.experiment) })
-      .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : String(cause)) })
+      .then(result => { if (active) setResult({ key: requestKey, experiment: result.experiment }) })
+      .catch(cause => { if (active) setResult({ key: requestKey, error: cause instanceof Error ? cause.message : String(cause) }) })
     return () => { active = false }
-  }, [globalMode, workflowId, range.fromMs, range.toMs, range.requestId])
+  }, [requestKey])
 
   if (!baseScope) return null
   const applyRange = (event: FormEvent<HTMLFormElement>) => {
@@ -122,6 +130,7 @@ export default function GuardianRsiExperimentPaperView({ workflowId, globalMode 
       <span>pairs: {paired.comparablePairCount}/{paired.pairCount}</span>
       <span>artifact refs: {experiment.references.artifactRefs.length}</span>
     </div>
+    <GuardianRsiPairEvidence key={requestKey} pairs={paired.pairs} workflowId={baseScope.workflowId ?? null} />
     <div className="mt-3 rounded-xl border border-input bg-muted/50 px-3 py-2.5 text-xs text-muted-foreground" aria-label="Guardian RSI immutable experiment binding">
       <div className="flex flex-wrap gap-x-5 gap-y-1">
         <span>binding evidence: {assignment.recorded ? '已记录' : '未确认'}</span>

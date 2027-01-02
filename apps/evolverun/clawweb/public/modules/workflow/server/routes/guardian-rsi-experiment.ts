@@ -1,8 +1,12 @@
 import { Router, type Request, type Response } from "express";
+import { captureApiError } from "./error-log-format.js";
 import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-handler";
 import type { BotWorkflowPermissionRepository } from "@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository";
 import { requireWorkflowAccess } from "@avernet/clawweb-shared/server/services/workflow-access";
-import { GuardianRsiRepository } from "../repositories/guardian-rsi-repository.js";
+import {
+  guardianRsiEpisodeCollectionHash,
+  GuardianRsiRepository,
+} from "../repositories/guardian-rsi-repository.js";
 import { buildGuardianRsiExperimentView } from "../services/guardian-rsi-experiment-view.js";
 import {
   buildGuardianRsiEvidencePackage,
@@ -79,18 +83,28 @@ async function loadExperiment(
   }
   try {
     const query = { workflowId, ...(fromMs === undefined ? {} : { fromMs }), ...(toMs === undefined ? {} : { toMs }) };
-    const [stats, listed] = await Promise.all([
-      repo.getRepairEpisodeStats(query),
-      repo.listRepairEpisodes({ ...query, limit: MAX_EXPERIMENT_EPISODES, offset: 0 }),
-    ]);
-    if (listed.total > MAX_EXPERIMENT_EPISODES) {
-      res.status(413).json({
-        error: "Payload Too Large",
-        message: `Guardian RSI evidence scope contains ${listed.total} episodes; narrow the time range to at most ${MAX_EXPERIMENT_EPISODES} episodes`,
+    const snapshot = await repo.getRepairEpisodeExperimentSnapshot({ ...query, limit: MAX_EXPERIMENT_EPISODES, offset: 0 });
+    if (snapshot.invalidRows > 0) {
+      console.error("[guardian-rsi-experiment] malformed evidence rows:", { invalidRows: snapshot.invalidRows, scope: workflowId });
+      res.status(409).json({
+        error: "Conflict",
+        message: "Guardian RSI evidence contains malformed historical rows; repair the evidence scope and retry",
       });
       return null;
     }
-    if (listed.total !== listed.rows.length || stats.total !== listed.total) {
+    if (snapshot.total > MAX_EXPERIMENT_EPISODES) {
+      res.status(413).json({
+        error: "Payload Too Large",
+        message: `Guardian RSI evidence scope contains more than ${MAX_EXPERIMENT_EPISODES} episodes; narrow the time range to at most ${MAX_EXPERIMENT_EPISODES} episodes`,
+      });
+      return null;
+    }
+    const expectedVersion = `guardian-rsi-episode-snapshot/v1:${snapshot.collectionHash}`;
+    const rowsHash = guardianRsiEpisodeCollectionHash(snapshot.rows);
+    if (snapshot.total !== snapshot.rows.length
+      || snapshot.stats.total !== snapshot.total
+      || rowsHash !== snapshot.collectionHash
+      || snapshot.snapshotVersion !== expectedVersion) {
       res.status(409).json({
         error: "Conflict",
         message: "Guardian RSI evidence changed while the bounded snapshot was being read; retry the request",
@@ -98,17 +112,18 @@ async function loadExperiment(
       return null;
     }
     const view = buildGuardianRsiExperimentView({
-      stats,
-      episodes: listed.rows,
+      stats: snapshot.stats,
+      episodes: snapshot.rows,
       workflowId,
       fromMs,
       toMs,
       detailPath: episode => detailPath(workflowId, episode.episodeId),
       truncated: false,
     });
-    return { view, episodes: listed.rows };
+    return { view, episodes: snapshot.rows };
   } catch (error) {
-    res.status(500).json({ error: "Internal Server Error", message: error instanceof Error ? error.message : String(error) });
+    console.error("[guardian-rsi-experiment] load failed:", captureApiError(res, error));
+    res.status(500).json({ error: "Internal Server Error", message: "Internal error" });
     return null;
   }
 }

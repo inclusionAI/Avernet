@@ -33,6 +33,7 @@ it('renders the mechanism version and status from the protected registry read', 
   expect(await screen.findByText('Guardian Mechanism Registry')).toBeTruthy()
   expect(screen.getByText('guardian-policy@candidate-7')).toBeTruthy()
   expect(screen.getByText('candidate')).toBeTruthy()
+  expect(screen.getByText('— / — / —')).toBeTruthy() // Older servers did not report blast radius.
 })
 
 it('keeps core telemetry visible when mechanism registry fails independently', async () => {
@@ -45,7 +46,7 @@ it('keeps core telemetry visible when mechanism registry fails independently', a
     timeToRecoveryMsNumerator: 0, timeToRecoveryMsDenominator: 0, timeToRecoveryMs: 0,
     fallbackNumerator: 0, fallbackDenominator: 0, fallbackRate: 0,
     costPerRescueMsNumerator: 0, costPerRescueMsDenominator: 0, costPerRescueMs: 0,
-    byAction: [], byResolution: [],
+    blastRadiusBotCount: 0, byAction: [], byResolution: [],
   } })
   guardianRsiApi.listEpisodes.mockResolvedValue({ total: 1, limit: 30, offset: 0, episodes: [] })
   guardianRsiApi.getMechanisms.mockRejectedValue(new Error('mechanism registry unavailable'))
@@ -54,6 +55,7 @@ it('keeps core telemetry visible when mechanism registry fails independently', a
 
   expect(await screen.findByText('Runtime Rescue Rate')).toBeTruthy()
   expect(screen.getByText(/机制登记读取失败，已保留统计和救援记录：mechanism registry unavailable/)).toBeTruthy()
+  expect(screen.getByText('— / 0 / —')).toBeTruthy()
   expect(screen.queryByText(/加载 Guardian RSI 数据失败/)).toBeNull()
 })
 
@@ -61,7 +63,7 @@ it('renders rescue statistics and the latest redacted episode', async () => {
   guardianRsiApi.getStats.mockResolvedValue({ stats: {
     total: 2, received: 2, applied: 1, succeeded: 1, failed: 0, rescued: 1,
     notApplied: 1, analysisDegraded: 0, proposed: 1, settled: 1, unverified: 0,
-    appliedRate: 0.5, successRate: 1, rescueRate: 0.25, failureSignatureRecurrenceNumerator: 0, failureSignatureRecurrenceDenominator: 1, failureSignatureRecurrenceRate: 0, lessonPrecisionNumerator: 1, lessonPrecisionDenominator: 2, lessonPrecision: 0.5, byAction: [{ action: 'patch-prompt', total: 1, applied: 1, succeeded: 1 }],
+    appliedRate: 0.5, successRate: 1, rescueRate: 0.25, failureSignatureRecurrenceNumerator: 0, failureSignatureRecurrenceDenominator: 1, failureSignatureRecurrenceRate: 0, lessonPrecisionNumerator: 1, lessonPrecisionDenominator: 2, lessonPrecision: 0.5, timeToRecoveryMs: 2000, timeToRecoveryP50Ms: 1500, timeToRecoveryP95Ms: 3000, learningGain: 0.125, blastRadiusWorkflowCount: 2, blastRadiusBotCount: 1, blastRadiusRunCount: 3, byAction: [{ action: 'patch-prompt', total: 1, applied: 1, succeeded: 1 }],
     byResolution: [{ resolution: 'rescued', total: 1 }],
   } })
   guardianRsiApi.listEpisodes.mockResolvedValue({ total: 1, limit: 30, offset: 0, episodes: [{
@@ -77,6 +79,12 @@ it('renders rescue statistics and the latest redacted episode', async () => {
   expect(screen.getByText('25.0%')).toBeTruthy()
   expect(screen.getByText('Lesson Precision')).toBeTruthy()
   expect(screen.getByText('Failure-Signature Recurrence')).toBeTruthy()
+  expect(screen.getByText('Recovery P50 / P95')).toBeTruthy()
+  expect(screen.getByText('1.5 s / 3.0 s')).toBeTruthy()
+  expect(screen.getByText('Learning Gain')).toBeTruthy()
+  expect(screen.getByText('+12.5%')).toBeTruthy()
+  expect(screen.getByText('Blast Radius')).toBeTruthy()
+  expect(screen.getByText('2 / 1 / 3')).toBeTruthy()
   expect(screen.getByText('L-1')).toBeTruthy()
   expect(screen.getByText('output-contract · embedded-agent · node-1')).toBeTruthy()
 })

@@ -1,5 +1,7 @@
 import {
   GUARDIAN_EXPERIMENT_ARMS,
+  GUARDIAN_EXPERIMENT_PAIR_KEY_SCHEMA,
+  parseGuardianExperimentAssignmentEvidence,
   type GuardianExperimentArm,
   type GuardianExperimentCohort,
   type GuardianExperimentConfidenceInterval,
@@ -9,7 +11,6 @@ import {
   type GuardianRsiExperimentView,
 } from "../contracts/guardian-rsi-experiment.js";
 import {
-  isGuardianRsiDigest,
   isGuardianRsiEvidenceIdentifier,
   type GuardianRepairEpisode,
 } from "../contracts/guardian-rsi.js";
@@ -19,6 +20,7 @@ type ExperimentEvidence = {
   experimentId?: string;
   manifestDigest?: string;
   mechanismRevisionId?: string;
+  botId?: string;
   /** Whether the raw episode carried any immutable experiment-assignment field. */
   assignmentMetadataPresent: boolean;
   pairKey?: string;
@@ -41,23 +43,11 @@ export function asGuardianExperimentEvidence(episode: GuardianRepairEpisode): Ex
   const raw = episode.evidence as unknown;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { assignmentMetadataPresent: false };
   const value = raw as Record<string, unknown>;
-  const arm = value.experimentArm ?? value.arm;
-  const experimentArm = typeof arm === "string" && GUARDIAN_EXPERIMENT_ARMS.includes(arm as GuardianExperimentArm)
-    ? arm as GuardianExperimentArm
+  const assignment = parseGuardianExperimentAssignmentEvidence(raw);
+  const botIdCandidate = value.botId ?? value.bot_id;
+  const botId = isGuardianRsiEvidenceIdentifier(botIdCandidate)
+    ? botIdCandidate
     : undefined;
-  const boundedIdentifier = (key: "experimentId" | "mechanismRevisionId") => {
-    const candidate = value[key];
-    return isGuardianRsiEvidenceIdentifier(candidate)
-      ? candidate
-      : undefined;
-  };
-  const digest = isGuardianRsiDigest(value.manifestDigest)
-    ? value.manifestDigest
-    : undefined;
-  // Legacy records that only carry experimentArm remain derived-contract data;
-  // immutable assignment consistency starts once one of the new binding fields is present.
-  const assignmentMetadataPresent = (["experimentId", "manifestDigest", "mechanismRevisionId"] as const)
-    .some(key => Object.prototype.hasOwnProperty.call(value, key));
   const refs = (key: "artifactRefs" | "traceRefs"): string[] => {
     const candidate = value[key];
     if (!Array.isArray(candidate)) return [];
@@ -68,27 +58,38 @@ export function asGuardianExperimentEvidence(episode: GuardianRepairEpisode): Ex
     ? value.pairKey.trim().slice(0, 512)
     : undefined;
   return {
-    experimentArm,
-    experimentId: boundedIdentifier("experimentId"),
-    manifestDigest: digest,
-    mechanismRevisionId: boundedIdentifier("mechanismRevisionId"),
-    assignmentMetadataPresent,
+    experimentArm: assignment?.experimentArm,
+    experimentId: assignment?.experimentId,
+    manifestDigest: assignment?.manifestDigest,
+    mechanismRevisionId: assignment?.mechanismRevisionId,
+    botId,
+    assignmentMetadataPresent: assignment?.assignmentMetadataPresent ?? false,
     pairKey,
     artifactRefs: refs("artifactRefs"),
     traceRefs: refs("traceRefs"),
   };
 }
 
-function pairingKey(episode: GuardianRepairEpisode, evidence: ExperimentEvidence): string {
-  const pairKey = evidence.pairKey
-    ?? [episode.flowId, episode.runId ?? "", episode.nodeId, episode.failureSignature].join("\u001f");
+function hasCompleteBinding(evidence: ExperimentEvidence): boolean {
+  return GUARDIAN_EXPERIMENT_PAIR_KEY_SCHEMA.assignedPairRequires.every(field => Boolean(evidence[field]));
+}
+
+function hasIncompleteBinding(evidence: ExperimentEvidence): boolean {
+  return evidence.assignmentMetadataPresent && !hasCompleteBinding(evidence);
+}
+
+/** Keep the v1 scoped key available for audit, independently of pairing eligibility. */
+export function deriveGuardianRsiPairKey(episode: GuardianRepairEpisode, evidence = asGuardianExperimentEvidence(episode)): string {
+  const schema = GUARDIAN_EXPERIMENT_PAIR_KEY_SCHEMA;
+  const pairKey = evidence.pairKey ?? schema.defaultComponents
+    .map(field => episode[field] ?? schema.missingComponentValue).join(schema.defaultComponentSeparator);
   // Explicit pair keys are only meaningful inside the workflow and experiment
   // identity that produced them. Keep legacy records in their own bucket so
   // they remain pairable without allowing them to mix with assigned records.
   const assignmentScope = evidence.assignmentMetadataPresent
-    ? ["assigned", evidence.experimentId ?? "", evidence.manifestDigest ?? ""]
+    ? ["assigned", evidence.experimentId ?? schema.missingComponentValue, evidence.manifestDigest ?? schema.missingComponentValue]
     : ["legacy"];
-  return [episode.workflowId, ...assignmentScope, pairKey].join("\u001f");
+  return [episode.workflowId, ...assignmentScope, pairKey].map(encodeURIComponent).join(schema.outerSeparator);
 }
 
 function binomialInterval(successes: number, total: number): GuardianExperimentConfidenceInterval | null {
@@ -136,26 +137,64 @@ function cohort(arm: GuardianExperimentArm, entries: EpisodeWithMetadata[]): Gua
 }
 
 function pairedComparison(entries: EpisodeWithMetadata[]): GuardianExperimentPairedComparison {
-  const byKey = new Map<string, { baseline?: GuardianRepairEpisode; candidate?: GuardianRepairEpisode }>();
+  type PairBucket = {
+    baseline?: GuardianRepairEpisode;
+    candidate?: GuardianRepairEpisode;
+    revisions: Partial<Record<"baseline" | "candidate", string>>;
+    conflicted: boolean;
+  };
+  const byKey = new Map<string, PairBucket>();
   for (const entry of entries) {
+    if (entry.arm !== "baseline" && entry.arm !== "candidate") continue;
+    if (hasIncompleteBinding(entry.evidence)) continue;
+    let pair = byKey.get(entry.pairKey);
+    if (!pair) {
+      pair = { revisions: {}, conflicted: false };
+      byKey.set(entry.pairKey, pair);
+    }
+    if (pair.conflicted) continue;
+    // A fully bound observation identifies the arm's revision even before it
+    // settles. Conflicting identities disqualify this key, not the whole scope.
+    const revision = entry.evidence.mechanismRevisionId;
+    if (revision !== undefined) {
+      const prior = pair.revisions[entry.arm];
+      if (prior !== undefined && prior !== revision) {
+        pair.conflicted = true;
+        continue;
+      }
+      pair.revisions[entry.arm] = revision;
+    }
     if (entry.episode.phase !== "settled"
       || (entry.episode.resolution !== "rescued" && entry.episode.resolution !== "failed")) continue;
-    if (entry.arm !== "baseline" && entry.arm !== "candidate") continue;
-    const pair = byKey.get(entry.pairKey) ?? {};
-    if (!pair[entry.arm] || entry.episode.createdAt < pair[entry.arm]!.createdAt
-      || (entry.episode.createdAt === pair[entry.arm]!.createdAt && entry.episode.episodeId < pair[entry.arm]!.episodeId)) {
+    const earliest = pair[entry.arm];
+    if (!earliest || entry.episode.createdAt < earliest.createdAt
+      || (entry.episode.createdAt === earliest.createdAt && entry.episode.episodeId < earliest.episodeId)) {
       pair[entry.arm] = entry.episode;
     }
-    byKey.set(entry.pairKey, pair);
   }
-  const pairs = [...byKey.values()].filter(pair => pair.baseline && pair.candidate) as Array<{ baseline: GuardianRepairEpisode; candidate: GuardianRepairEpisode }>;
+  // Materialize trace rows once from eligible, non-conflicting buckets, then use
+  // those same rows for every count, the point estimate and the interval.
+  const pairs = [...byKey.entries()]
+    .flatMap(([pairKey, pair]) => {
+      if (pair.conflicted || !pair.baseline || !pair.candidate) return [];
+      const baselineOutcome = pair.baseline.resolution === "rescued" ? 1 : 0;
+      const candidateOutcome = pair.candidate.resolution === "rescued" ? 1 : 0;
+      const difference = candidateOutcome - baselineOutcome;
+      const outcome = difference > 0 ? "candidate-win" : difference < 0 ? "baseline-win" : "tie";
+      return [{
+        pairKey,
+        baselineEpisodeId: pair.baseline.episodeId,
+        candidateEpisodeId: pair.candidate.episodeId,
+        outcome,
+      } as const];
+    })
+    // JS code-unit order keeps the trace deterministic without locale dependence.
+    .sort((a, b) => (a.pairKey < b.pairKey ? -1 : a.pairKey > b.pairKey ? 1 : 0));
   let candidateWins = 0;
   let baselineWins = 0;
   let ties = 0;
-  const differences = pairs.map(({ baseline, candidate }) => {
-    const baselineOutcome = baseline.resolution === "rescued" ? 1 : 0;
-    const candidateOutcome = candidate.resolution === "rescued" ? 1 : 0;
-    const difference = candidateOutcome - baselineOutcome;
+  const differences = pairs.map(({ outcome }) => {
+    const difference = outcome === "candidate-win" ? 1 : outcome === "baseline-win" ? -1 : 0;
     if (difference > 0) candidateWins += 1;
     else if (difference < 0) baselineWins += 1;
     else ties += 1;
@@ -190,6 +229,7 @@ function pairedComparison(entries: EpisodeWithMetadata[]): GuardianExperimentPai
     ties,
     effect,
     confidenceInterval,
+    pairs,
   };
 }
 
@@ -199,7 +239,7 @@ export function buildGuardianRsiExperimentView(input: GuardianRsiExperimentBuild
     return {
       episode,
       arm: evidence.experimentArm ?? null,
-      pairKey: pairingKey(episode, evidence),
+      pairKey: deriveGuardianRsiPairKey(episode, evidence),
       artifactRefs: evidence.artifactRefs ?? [],
       traceRefs: evidence.traceRefs ?? [],
       evidence,
@@ -218,7 +258,8 @@ export function buildGuardianRsiExperimentView(input: GuardianRsiExperimentBuild
   };
   const assignedEpisodes = entries.filter(entry => entry.arm !== null).length;
   const unassignedEpisodes = entries.length - assignedEpisodes;
-  const status = assignedEpisodes === 0 ? "unassigned" : unassignedEpisodes > 0 ? "partial" : "ready";
+  const incompleteBindings = entries.some(entry => entry.arm !== null && hasIncompleteBinding(entry.evidence));
+  const status = assignedEpisodes === 0 ? "unassigned" : unassignedEpisodes > 0 || incompleteBindings ? "partial" : "ready";
   // Include every episode carrying immutable assignment metadata, even when its arm is
   // missing or invalid. Otherwise a mixed set can look like a complete experiment
   // because only the explicitly assigned subset participates in consistency checks.
@@ -229,10 +270,7 @@ export function buildGuardianRsiExperimentView(input: GuardianRsiExperimentBuild
   const mechanismRevisionIds = [...new Set(assignmentEvidence.map(item => item.mechanismRevisionId).filter((item): item is string => !!item))].sort();
   const metadataObserved = assignmentEvidence.some(item => item.assignmentMetadataPresent);
   const completeBinding = entries.length > 0
-    && entries.every(entry => entry.arm !== null
-      && entry.evidence.experimentId
-      && entry.evidence.manifestDigest
-      && entry.evidence.mechanismRevisionId);
+    && entries.every(entry => entry.arm !== null && hasCompleteBinding(entry.evidence));
   const revisionsByArm = new Map<GuardianExperimentArm, Set<string>>();
   assignmentEntries.filter(entry => entry.arm !== null).forEach(entry => {
     const revisions = revisionsByArm.get(entry.arm!) ?? new Set<string>();
@@ -280,9 +318,11 @@ export function buildGuardianRsiExperimentView(input: GuardianRsiExperimentBuild
       status,
       reason: status === "unassigned"
         ? "当前 Guardian RSI episode 未携带 experimentArm；不会把未分组的线上数据伪装成 baseline、candidate 或 holdout。"
-        : status === "partial"
-          ? "仅部分 episode 携带 experimentArm，未分组数据已从 cohort 和 paired comparison 中排除。"
-          : null,
+        : incompleteBindings
+          ? "实验绑定不完整的记录仅保留作观测，不参与配对比较；未分组记录不计入分组统计。"
+          : unassignedEpisodes > 0
+            ? "仅部分 episode 携带 experimentArm，未分组数据已从 cohort 和 paired comparison 中排除。"
+            : null,
       assignedEpisodes,
       unassignedEpisodes,
     },
