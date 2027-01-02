@@ -288,3 +288,16 @@ it("returns a read-only detail for a non-owner administrator", async () => {
     expect(await (await fetch(detail)).json()).toMatchObject({ canOperate: true });
   } finally { close(); }
 });
+
+it("propagates the legacy retired 410 classification through the route error mapping", async () => {
+  // `listen()` wires a real RepairTaskService; loadTask() classifies the legacy
+  // `REPAIR-<uuid>` shape as 410 shape-based (no store lookup) on its own, so the
+  // public detail route must surface that 410 through the error mapping.
+  const { url, close } = await listen();
+  try {
+    const detail = url.replace("/internal/monitoring", "") + "/REPAIR-1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d";
+    const replied = await fetch(detail);
+    expect(replied.status).toBe(410);
+    expect(await replied.json()).toMatchObject({ error: "repair_legacy_task_gone" });
+  } finally { close(); }
+});
