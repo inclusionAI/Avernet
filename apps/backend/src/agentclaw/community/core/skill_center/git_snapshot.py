@@ -11,7 +11,12 @@ from agentclaw.community.core.skill_center.skill_package import (
 
 
 def _normalized_relative_path(value: str, *, allow_root: bool) -> str:
-    if not isinstance(value, str) or "\\" in value or value.startswith("/"):
+    if (
+        not isinstance(value, str)
+        or "\x00" in value
+        or "\\" in value
+        or value.startswith("/")
+    ):
         raise SkillPathInvalidError("unsafe_file_path")
     path = PurePosixPath(value)
     if any(part in {"..", ""} for part in path.parts):
@@ -24,6 +29,11 @@ def _normalized_relative_path(value: str, *, allow_root: bool) -> str:
     return normalized.rstrip("/")
 
 
+def normalize_skill_source_subdir(value: str) -> str:
+    """Validate and normalize a requested relative Git Skill subdirectory."""
+    return _normalized_relative_path(value, allow_root=True)
+
+
 def select_skill_source_subdir(
     manifest_paths: tuple[str, ...], *, requested_subdir: str | None
 ) -> str:
@@ -33,7 +43,7 @@ def select_skill_source_subdir(
         _normalized_relative_path(path, allow_root=False) for path in manifest_paths
     }
     if requested_subdir is not None:
-        subdir = _normalized_relative_path(requested_subdir, allow_root=True)
+        subdir = normalize_skill_source_subdir(requested_subdir)
         expected = f"{subdir}/SKILL.md" if subdir else "SKILL.md"
         if expected not in normalized_manifests:
             raise SkillManifestMissingError("missing_skill_file")
