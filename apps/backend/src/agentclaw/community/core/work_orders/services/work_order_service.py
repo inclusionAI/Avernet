@@ -808,9 +808,11 @@ class WorkOrderService(WorkOrderServiceProtocol):
             limit=page_size,
         )
         return total, [
-            self._present_space_join_item(
-                self._present_bot_collaborator_item(
-                    self._present_skill_collaborator_item(item)
+            self._present_friend_request_item(
+                self._present_space_join_item(
+                    self._present_bot_collaborator_item(
+                        self._present_skill_collaborator_item(item)
+                    )
                 )
             )
             for item in items
@@ -824,6 +826,9 @@ class WorkOrderService(WorkOrderServiceProtocol):
 
     def _present_space_join_item(self, item):
         return self._presentation.present_space_join_item(item)
+
+    def _present_friend_request_item(self, item):
+        return self._presentation.present_friend_request_item(item)
 
     def _rebuild_space_join_pending_copy(
         self, *, applicant_user_id, space_name, stored_text

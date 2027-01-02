@@ -473,6 +473,39 @@ impl DbConnectService {
         // back to None (the adapter then renders the actor id) on any miss.
         let applicant_name = self.resolve_actor_display_name(applicant_actor_id).await;
         let target_bot_name = self.resolve_actor_display_name(target_bot_id).await;
+        // The approval card also identifies the requested Bot's current Owner.
+        // Reuse the strict authority read when it is wired; otherwise fall back
+        // to the notification recipient, which is exactly the Owner (or the
+        // legacy `created_by`) selected by `target_notification_recipients`.
+        let authority_owner_user_id = match &self.authority {
+            Some(authority) => match authority.ownership(target_bot_id).await {
+                Ok(view) if !view.owner_user_id.is_empty() => Some(view.owner_user_id),
+                Ok(_) => None,
+                Err(error) => {
+                    warn!(
+                        target_bot_id = %target_bot_id,
+                        env = %self.env,
+                        error = %error,
+                        "authority ownership read failed while resolving friend notification owner"
+                    );
+                    None
+                }
+            },
+            None => None,
+        };
+        let target_bot_owner_user_id =
+            authority_owner_user_id.or_else(|| recipient_user_ids.first().cloned());
+        let target_bot_owner_name = match target_bot_owner_user_id.as_deref() {
+            Some(owner_user_id) => {
+                let owner_actor_id = if owner_user_id.starts_with("human_") {
+                    owner_user_id.to_string()
+                } else {
+                    format!("human_{owner_user_id}")
+                };
+                self.resolve_actor_display_name(&owner_actor_id).await
+            }
+            None => None,
+        };
         let command = FriendConnectNotificationCommand {
             kind,
             env: self.env.clone(),
@@ -484,6 +517,8 @@ impl DbConnectService {
             request_auth,
             applicant_name,
             target_bot_name,
+            target_bot_owner_name,
+            target_bot_owner_user_id,
             applicant_user_id: None,
         };
         if authenticated_legacy_bot {

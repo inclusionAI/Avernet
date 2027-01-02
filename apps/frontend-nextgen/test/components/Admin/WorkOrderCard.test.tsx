@@ -155,3 +155,31 @@ describe('通知列表不再展示分类图标', () => {
     expect(container.querySelector('img')).toBeNull();
   });
 });
+
+describe('好友申请审批卡片身份信息', () => {
+  it('同时展示发起人姓名/工号与被申请 Bot 名称/Owner，且保留原申请文案', () => {
+    const content =
+      '我的星耀计划2作业申请添加你的 Bot「赛博念念」为好友，请及时处理。\n' +
+      '发起人：张三（工号 199671，人工发起）\n' +
+      '被申请 Bot：赛博念念（Owner：卓人）';
+
+    render(
+      <WorkOrderCard
+        workOrder={buildWorkOrder({
+          biz_type: 'BOT_FRIEND',
+          event_type: 'HUMAN2BOT_FRIEND_APPLIED',
+          title: '人机好友申请待审批',
+          content,
+        })}
+      />,
+    );
+
+    const body = screen.getByText((_, element) => element?.tagName === 'DIV' && element.textContent === content);
+    expect(body).toHaveClass('whitespace-pre-wrap');
+    expect(body.textContent).toContain('我的星耀计划2作业申请添加你的 Bot「赛博念念」为好友，请及时处理。');
+    expect(body.textContent).toContain('发起人：张三（工号 199671，人工发起）');
+    expect(body.textContent).toContain('被申请 Bot：赛博念念（Owner：卓人）');
+    expect(screen.getByRole('button', { name: '同意' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '驳回' })).toBeInTheDocument();
+  });
+});
