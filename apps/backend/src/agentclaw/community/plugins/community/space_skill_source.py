@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import os
+import selectors
 import signal
 import socket
 import subprocess
@@ -36,7 +37,12 @@ from agentclaw.community.plugin_api.space_skill_source import (
 
 
 MAX_GIT_ACQUISITION_BYTES = 2 * MAX_EXPANDED_BYTES + MAX_COMPRESSED_BYTES
+MAX_LS_TREE_OUTPUT_BYTES = MAX_EXPANDED_BYTES
+MAX_GIT_COMMAND_STDOUT_BYTES = 1024 * 1024
 GIT_SNAPSHOT_TIMEOUT_SECONDS = 45.0
+_STDOUT_READ_CHUNK_BYTES = 64 * 1024
+_WATCHDOG_POLL_INTERVAL_SECONDS = 0.1
+_KILL_WAIT_TIMEOUT_SECONDS = 5.0
 _REGULAR_GIT_FILE_MODES = frozenset({"100644", "100755"})
 
 
@@ -123,6 +129,7 @@ class CommunitySpaceSkillSource(SpaceSkillSourcePlugin):
                     ls_tree_command,
                     cwd=checkout,
                     environment=environment,
+                    max_stdout_bytes=MAX_LS_TREE_OUTPUT_BYTES,
                     deadline=deadline,
                 )
             )
@@ -193,7 +200,13 @@ class CommunitySpaceSkillSource(SpaceSkillSourcePlugin):
         return package
 
     def _validated_url(self, value: str) -> tuple[str, str]:
-        normalized = value.strip() if isinstance(value, str) else ""
+        if not isinstance(value, str) or any(
+            ord(character) < 32 or ord(character) == 127 for character in value
+        ):
+            raise GitSnapshotInvalidError("Git URL must be a credential-free HTTPS URL")
+        normalized = value.strip()
+        if not normalized or any(character.isspace() for character in normalized):
+            raise GitSnapshotInvalidError("Git URL must be a credential-free HTTPS URL")
         parsed = urlsplit(normalized)
         if (
             parsed.scheme != "https"
@@ -289,6 +302,7 @@ class CommunitySpaceSkillSource(SpaceSkillSourcePlugin):
         environment: dict[str, str],
         resource_root: Path | None = None,
         max_bytes: int | None = None,
+        max_stdout_bytes: int | None = MAX_GIT_COMMAND_STDOUT_BYTES,
         deadline: float | None = None,
     ) -> str:
         effective_deadline = (
@@ -309,15 +323,78 @@ class CommunitySpaceSkillSource(SpaceSkillSourcePlugin):
             )
         except OSError as exc:
             raise GitSnapshotError("Git snapshot command failed") from exc
+        output = bytearray()
         completed = False
+        stdout_stream = process.stdout
+        if stdout_stream is None:
+            CommunitySpaceSkillSource._kill(process)
+            raise GitSnapshotError("Git snapshot command failed")
         try:
+            stdout_fd = stdout_stream.fileno()
+            os.set_blocking(stdout_fd, False)
+            next_disk_check = time.monotonic() + _WATCHDOG_POLL_INTERVAL_SECONDS
+            with selectors.DefaultSelector() as selector:
+                selector.register(stdout_fd, selectors.EVENT_READ)
+                while True:
+                    now = time.monotonic()
+                    remaining = effective_deadline - now
+                    if remaining <= 0:
+                        raise GitSnapshotError("Git snapshot command timed out")
+                    events = selector.select(
+                        timeout=min(_WATCHDOG_POLL_INTERVAL_SECONDS, remaining)
+                    )
+                    if events:
+                        if max_stdout_bytes is not None:
+                            read_size = min(
+                                _STDOUT_READ_CHUNK_BYTES,
+                                max(1, (max_stdout_bytes - len(output)) + 1),
+                            )
+                        else:
+                            read_size = _STDOUT_READ_CHUNK_BYTES
+                        try:
+                            chunk = os.read(stdout_fd, read_size)
+                        except BlockingIOError:
+                            chunk = None
+                        except OSError as exc:
+                            raise GitSnapshotError(
+                                "Git snapshot command failed"
+                            ) from exc
+                        if chunk == b"":
+                            break
+                        if chunk:
+                            output.extend(chunk)
+                            if (
+                                max_stdout_bytes is not None
+                                and len(output) > max_stdout_bytes
+                            ):
+                                raise GitSnapshotInvalidError(
+                                    "Git repository exceeds acquisition limit"
+                                )
+                    now = time.monotonic()
+                    if (
+                        resource_root is not None
+                        and max_bytes is not None
+                        and (not events or now >= next_disk_check)
+                    ):
+                        next_disk_check = now + _WATCHDOG_POLL_INTERVAL_SECONDS
+                        if (
+                            CommunitySpaceSkillSource._tree_size(resource_root)
+                            > max_bytes
+                        ):
+                            raise GitSnapshotInvalidError(
+                                "Git repository exceeds acquisition limit"
+                            )
+            try:
+                stdout_stream.close()
+            except OSError:
+                pass
             while True:
                 remaining = effective_deadline - time.monotonic()
                 if remaining <= 0:
                     raise GitSnapshotError("Git snapshot command timed out")
                 try:
-                    raw_stdout, _stderr = process.communicate(
-                        timeout=min(0.1, remaining)
+                    process.wait(
+                        timeout=min(_WATCHDOG_POLL_INTERVAL_SECONDS, remaining)
                     )
                     completed = True
                     break
@@ -343,7 +420,7 @@ class CommunitySpaceSkillSource(SpaceSkillSourcePlugin):
         if process.returncode != 0:
             raise GitSnapshotError("Git snapshot command failed")
         try:
-            return raw_stdout.decode("utf-8")
+            return bytes(output).decode("utf-8")
         except UnicodeDecodeError as exc:
             raise GitSnapshotInvalidError(
                 "Git repository contains unsupported path encoding"
@@ -378,8 +455,13 @@ class CommunitySpaceSkillSource(SpaceSkillSourcePlugin):
         if process.poll() is None:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
-            except (ProcessLookupError, OSError):
+            except ProcessLookupError:
                 pass
+            except OSError:
+                try:
+                    process.kill()
+                except (ProcessLookupError, OSError):
+                    pass
         for stream in (process.stdin, process.stdout, process.stderr):
             if stream is None:
                 continue
@@ -388,8 +470,8 @@ class CommunitySpaceSkillSource(SpaceSkillSourcePlugin):
             except OSError:
                 pass
         try:
-            process.wait()
-        except OSError:
+            process.wait(timeout=_KILL_WAIT_TIMEOUT_SECONDS)
+        except (subprocess.TimeoutExpired, OSError):
             pass
 
     @staticmethod

@@ -18,6 +18,7 @@ from agentclaw.community.plugin_api.space_skill_source import (
 from agentclaw.community.plugins.community.space_skill_source import (
     CommunitySpaceSkillSource,
     GIT_SNAPSHOT_TIMEOUT_SECONDS,
+    MAX_LS_TREE_OUTPUT_BYTES,
 )
 
 
@@ -103,6 +104,7 @@ def test_git_root_selection_preserves_nested_skill_documents(monkeypatch) -> Non
             return "a" * 40 + "\n"
         if "ls-tree" in command:
             assert "--literal-pathspecs" in command
+            assert limits["max_stdout_bytes"] == MAX_LS_TREE_OUTPUT_BYTES
             return (
                 f"100644 blob {'1' * 40}\tSKILL.md\0"
                 f"100644 blob {'2' * 40}\tnested/SKILL.md\0"
@@ -520,17 +522,168 @@ def test_git_snapshot_rejects_every_non_public_resolved_address(
         )
 
 
+def test_git_run_aborts_and_kills_subprocess_when_stdout_exceeds_limit(
+    monkeypatch,
+) -> None:
+    source = CommunitySpaceSkillSource()
+    spawned: list[subprocess.Popen[bytes]] = []
+    real_popen = subprocess.Popen
+
+    def tracking_popen(*args, **kwargs):
+        proc = real_popen(*args, **kwargs)
+        spawned.append(proc)
+        return proc
+
+    monkeypatch.setattr(subprocess, "Popen", tracking_popen)
+    started = time.monotonic()
+
+    with pytest.raises(GitSnapshotInvalidError, match="acquisition limit"):
+        source._run(
+            [
+                sys.executable,
+                "-c",
+                "import sys\nwhile True:\n sys.stdout.buffer.write(b'a' * 65536)\n sys.stdout.buffer.flush()\n",
+            ],
+            cwd=None,
+            environment={},
+            max_stdout_bytes=16 * 1024,
+            deadline=time.monotonic() + 10.0,
+        )
+
+    assert time.monotonic() - started < 5.0
+    assert len(spawned) == 1
+    proc = spawned[0]
+    assert proc.poll() is not None
+    assert proc.returncode == -signal.SIGKILL
+    assert proc.stdout is not None and proc.stdout.closed
+
+
+def test_git_run_drains_exact_limit_stdout_even_when_child_exits_early() -> None:
+    source = CommunitySpaceSkillSource()
+    payload = "x" * 4096
+
+    result = source._run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.stdout.buffer.write(b'x' * 4096)",
+        ],
+        cwd=None,
+        environment={},
+        max_stdout_bytes=4096,
+    )
+
+    assert result == payload
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "https://example.com/repo\x00.git",
+        "https://example.com/repo.git\n",
+        "\rhttps://example.com/repo.git",
+        "https://example.com/re\tpo.git",
+        "https://example.com/repo\x7f.git",
+        "https://example.com/my repo.git",
+        "https://example.com/repo\u00a0.git",
+    ],
+)
+def test_git_snapshot_rejects_control_nul_and_whitespace_urls(
+    monkeypatch, bad_url: str
+) -> None:
+    source = CommunitySpaceSkillSource()
+    monkeypatch.setattr(source, "_resolved_addresses", lambda _host: ("8.8.8.8",))
+    source._run = lambda *_args, **_kwargs: pytest.fail("git must not run")
+
+    with pytest.raises(GitSnapshotInvalidError):
+        source.fetch_git_snapshot(git_url=bad_url, branch=None, subdir=None)
+
+
+def test_kill_falls_back_to_process_kill_when_killpg_raises_permission_error(
+    monkeypatch,
+) -> None:
+    closed_streams: list[str] = []
+    waited_timeouts: list[float | None] = []
+    direct_killed: list[bool] = []
+
+    class _Stream:
+        def __init__(self, name: str):
+            self._name = name
+
+        def close(self) -> None:
+            closed_streams.append(self._name)
+
+    class _RestrictedProcess:
+        pid = 456
+        stdin = _Stream("stdin")
+        stdout = _Stream("stdout")
+        stderr = _Stream("stderr")
+
+        @staticmethod
+        def poll():
+            return None
+
+        @staticmethod
+        def kill():
+            direct_killed.append(True)
+
+        @staticmethod
+        def wait(timeout=None):
+            waited_timeouts.append(timeout)
+            return -signal.SIGKILL
+
+    monkeypatch.setattr(
+        "os.killpg",
+        lambda _pid, _sig: (_ for _ in ()).throw(PermissionError("EPERM")),
+    )
+
+    CommunitySpaceSkillSource._kill(_RestrictedProcess())
+
+    assert direct_killed == [True]
+    assert closed_streams == ["stdin", "stdout", "stderr"]
+    assert len(waited_timeouts) == 1
+    assert waited_timeouts[0] is not None and waited_timeouts[0] > 0
+
+
+def test_kill_swallows_wait_timeout_without_masking_errors(monkeypatch) -> None:
+    waited_timeouts: list[float | None] = []
+
+    class _UninterruptibleProcess:
+        pid = 789
+        stdin = None
+        stdout = None
+        stderr = None
+
+        @staticmethod
+        def poll():
+            return None
+
+        @staticmethod
+        def wait(timeout=None):
+            waited_timeouts.append(timeout)
+            raise subprocess.TimeoutExpired(["git", "clone"], timeout or 0)
+
+    monkeypatch.setattr("os.killpg", lambda _pid, _sig: None)
+
+    CommunitySpaceSkillSource._kill(_UninterruptibleProcess())
+
+    assert len(waited_timeouts) == 1
+    assert waited_timeouts[0] is not None and waited_timeouts[0] > 0
+
+
 def test_git_clone_watchdog_kills_acquisition_that_exceeds_disk_budget(
     monkeypatch, tmp_path: Path
 ) -> None:
     source = CommunitySpaceSkillSource()
     (tmp_path / "oversized.pack").write_bytes(b"xx")
+    read_fd, write_fd = os.pipe()
+    read_stream = os.fdopen(read_fd, "rb")
 
     class RunningClone:
         pid = 123
         returncode = None
         stdin = None
-        stdout = None
+        stdout = read_stream
         stderr = None
         waited = False
 
@@ -539,32 +692,32 @@ def test_git_clone_watchdog_kills_acquisition_that_exceeds_disk_budget(
             return cls.returncode
 
         @classmethod
-        def wait(cls):
+        def wait(cls, timeout=None):
             cls.waited = True
             cls.returncode = -signal.SIGKILL
             return cls.returncode
-
-        @staticmethod
-        def communicate(timeout=None):
-            if timeout is not None:
-                raise subprocess.TimeoutExpired(["git", "clone"], timeout)
-            return b"", b""
 
     monkeypatch.setattr(subprocess, "Popen", lambda *_args, **_kwargs: RunningClone())
     killed = []
     monkeypatch.setattr("os.killpg", lambda pid, sig: killed.append((pid, sig)))
 
-    with pytest.raises(GitSnapshotInvalidError, match="acquisition limit"):
-        source._run(
-            ["git", "clone"],
-            cwd=None,
-            environment={},
-            resource_root=tmp_path,
-            max_bytes=1,
-        )
+    try:
+        with pytest.raises(GitSnapshotInvalidError, match="acquisition limit"):
+            source._run(
+                ["git", "clone"],
+                cwd=None,
+                environment={},
+                resource_root=tmp_path,
+                max_bytes=1,
+            )
+    finally:
+        os.close(write_fd)
+        if not read_stream.closed:
+            read_stream.close()
 
     assert killed == [(123, signal.SIGKILL)]
     assert RunningClone.waited is True
+    assert read_stream.closed is True
 
 
 def test_exact_package_download_stops_before_buffering_oversized_response(
