@@ -57,13 +57,21 @@ class ServicePublicationFacadeProtocol(Protocol):
         actor_id: str,
         owner_id: str,
     ) -> dict[str, Any]:
-        """Check whether a SUCCESS publication can roll back to the previous version.
+        """Check whether a SUCCESS or FAILED publication can roll back.
 
         ADMIN-gated. Returns ``{can_rollback, target_publish_id?, target_version?, reason?}``.
         ``can_rollback`` is true only when domain ``PublishRollbackMixin.can_rollback``'s
-        six conditions all hold (SUCCESS / has predecessor / no rollback_restored_from
-        marker / version chain not extended / predecessor UPGRADED / predecessor has
-        build artifact).
+        conditions all hold: the publication is SUCCESS, or FAILED with
+        ``source_status`` = ONLINE_PUB (covers online-gray failure and post-publish
+        restart failure; verify failures stay on retry/reset_to_draft); a predecessor
+        exists (``last_pub_id > 0``); no ``rollback_restored_from`` marker; the version
+        chain has not been extended by a newer record; the target record exists; the
+        paired target status matches (current SUCCESS → predecessor UPGRADED; current
+        FAILED → predecessor SUCCESS for the online-gray failure where supersede
+        did not trigger, or predecessor UPGRADED for the post-publish restart
+        failure where supersede fired); and the target carries a build artifact.
+        Other states return the domain reason and never surface the rollback
+        action.
         """
         ...
 
@@ -84,7 +92,9 @@ class ServicePublicationFacadeProtocol(Protocol):
         or asymmetric no-op (previous kept SUCCESS: 灰度失败回滚) — then re-deploys
         the target version's artifact to the live in-place sandbox and enqueues
         progress poll to drive ONLINE_PUB→SUCCESS. Returns the rollback result
-        (rolled_back/target publish ids + deploy status).
+        (rolled_back/target publish ids + deploy status). A refused rollback raises
+        ``ServicePublicationRollbackConflictError`` carrying the same controlled
+        reason the can_rollback read reports.
         """
         ...
 

@@ -13,6 +13,18 @@ class ServicePublicationConflictError(ServicePublicationError):
     """The requested action conflicts with the publication's current state."""
 
 
+class ServicePublicationRollbackConflictError(ServicePublicationConflictError):
+    """Rollback is refused for a controlled, client-visible reason.
+
+    回滚不可受理（状态白名单或领域 can_rollback 条件组拒绝）。受控原因经
+    回滚路由的 except 分支 + ``error_response_for(409, str(exc))`` 透传到
+    公共信封 message（领域条件拒绝与 can-rollback 读接口的 reason 同源，
+    状态白名单拒绝则具体指出当前状态）；本类仍属 conflict 族——若逃逸至
+    @envelope_errors，会按父类固定文案映射为同状态码的通用 409，
+    不改变错误类与状态码契约。
+    """
+
+
 class ServicePublicationStaleVersionError(ServicePublicationError):
     """The addressed publication record is not the chain's latest record.
 

@@ -34,7 +34,10 @@ from agentclaw.community.api.service_edit_lock_service import (
 from agentclaw.community.log import get_logger
 from agentclaw.community.adapters.http.openapi_v1.response_envelope import trace_id
 from agentclaw.community.adapters.http.openapi_v1.responses import error_response_for, mapped_error_response
-from agentclaw.community.core.service_bot.errors import ServicePublicationStaleVersionError
+from agentclaw.community.core.service_bot.errors import (
+    ServicePublicationRollbackConflictError,
+    ServicePublicationStaleVersionError,
+)
 from agentclaw.community.core.service_bot.baas_service_errors import BaasDeviceRetryError
 from agentclaw.community.core.service_bot.services.publish_exceptions import PublishNotFoundError
 from agentclaw.community.core.service_bot.services.publish_flow.errors import PublishFlowServiceError
@@ -274,13 +277,38 @@ async def rollback_publication(
     (rolled_back/target publish ids, deploy status). The progress of the target
     version can be tracked via GET /{publication_id}/progress using
     target_publish_id.
+
+    When the rollback is refused, the 409 message carries a controlled
+    reason instead of the generic conflict text: domain can_rollback refusals
+    embed the same reason the can-rollback read endpoint reports; the seam's
+    own status-whitelist refusal names the publication's current status. Only
+    the remaining query-time races (record vanished/state drifted between the
+    read and the call) fall back to the generic conflict message.
     """
-    result = await facade.rollback_publish(
-        bot_id,
-        publication_id,
-        actor_id=actor_id,
-        owner_id=owner_id,
-    )
+    logger = get_logger()
+    started = monotonic()
+    fields = {
+        "system": "backend", "direction": "inbound",
+        "operation": "rollback_publication", "method": "POST",
+        "route": "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/rollback",
+        "trace_id": trace_id(request), "actor_id": actor_id, "bot_id": bot_id,
+        "publication_id": publication_id,
+    }
+    try:
+        result = await facade.rollback_publish(
+            bot_id,
+            publication_id,
+            actor_id=actor_id,
+            owner_id=owner_id,
+        )
+    except ServicePublicationRollbackConflictError as exc:
+        # 回滚不可受理：受控原因（与 can-rollback 读接口同源）直接透传公共
+        # 信封，不落 conflict 族固定文案（镜像 reset-to-draft 的路由级先例）。
+        logger.warning(
+            "service_publication.rollback.failed fields=%s error_type=%s status=409 elapsed_ms=%.3f",
+            fields, type(exc).__name__, (monotonic() - started) * 1000,
+        )
+        return error_response_for(409, str(exc), request)
     return accepted(result, request)
 
 
