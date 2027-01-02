@@ -34,8 +34,19 @@ export function legacyFlowScope(tx: IDatabase, flowId: string, parentFlowId?: st
 /** Serialize legacy writers with registration, admission and v2 execution.
  * Use the legacy UPDATE's collation to resolve the parent, not the v2 API's exact ID.
  * Preserve historical orphan writes, but still check for an ownership marker.
- * The callback must perform its SQL on tx, not on the root connection. */
-export function withLegacyFlowWrite<T>(db: IDatabase, flowId: string, blocked: T,
+ * The callback must perform its SQL on tx, not on the root connection.
+ *
+ * The result-save-failure marker short-circuit lives only in the retry-admission entry
+ * points (flow-retry-request-repository.create / resumeWithoutCheckpoint /
+ * resumeWithCheckpoint / reconcileTerminalNodes), which are where concurrent retries pile
+ * up on the same stuck run and drive the flow_runs FOR UPDATE lock contention. The legacy
+ * write path is intentionally NOT given a pre-transaction root-connection read: that read
+ * would race the live schema upgrade guarded by epoch-schema-race (a SELECT ... FROM
+ * flow_runs fired before the parent lock would let ALTER TABLE retry_epoch slip in ahead
+ * of an in-flight old-schema write) and would add an extra big-field read to every
+ * non-marked legacy write. The authoritative hasResultSaveFailure below re-checks under
+ * the parent lock with a current read. */
+export async function withLegacyFlowWrite<T>(db: IDatabase, flowId: string, blocked: T,
   write: (tx: IDatabase, parentFlowId: string | undefined) => Promise<T>): Promise<T> {
   return db.transaction(async tx => {
     const [row] = await tx.query<{ flow_id: string }>(`SELECT flow_id FROM flow_runs
