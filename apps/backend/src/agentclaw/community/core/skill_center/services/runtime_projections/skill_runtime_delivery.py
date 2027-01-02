@@ -4,6 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from agentclaw.community.core.devices.services.device_context import (
+    ConnInfoBuildError,
+    DeviceConnectionUnavailableError,
+    DeviceNotBoundError,
+    DeviceOfflineError,
+)
 from agentclaw.community.core.devices.services.device_context_resolver import (
     DeviceContextResolver,
 )
@@ -58,6 +64,207 @@ from agentclaw.community.core.skills_pool.types import (
 from agentclaw.community.core.workspace.skill_layout import (
     runtime_layout_engine_for_bot,
 )
+from agentclaw.community.plugin_api.device_adapter_transport import (
+    DeviceAdapterHTTPStatusError,
+    DeviceAdapterTimeoutError,
+)
+
+#: Adapter HTTP statuses the runtime layout probe already classifies as a
+#: transient control-plane condition; anything else is a hard rejection.
+_TRANSIENT_ADAPTER_HTTP_STATUSES: frozenset[int] = frozenset({408, 425, 429})
+
+#: Runtime-call failure classes the delivery boundary treats as recoverable:
+#: the adapter transport's explicit request-deadline class, and the
+#: device-resolution connection/unbound/offline classes. The device entries
+#: are defensive for the WRAPPED form only: ``PerDomainRuntimeProjection.apply``
+#: places dedicated ``except DeviceOfflineError`` /
+#: ``DeviceConnectionUnavailableError`` / ``DeviceNotBoundError`` handlers
+#: above the reconcile-wrap handler, so the UNWRAPPED device errors never
+#: reach this classifier — but a device error that the runtime layer carries
+#: as the ``__cause__`` of a ``SkillSetRuntimeReconcileError`` wrap is a
+#: different exception type and bypasses those dedicated handlers, so the
+#: cause is re-classified here. In the production-bound ``SkillsPoolRuntime``
+#: the runtime's own ``publish_mappings`` / ``verify_mappings`` / ``probe``
+#: swallow a device resolution failure into a PENDING result before it can
+#: propagate, so the wrapped device cause is a guard for the escape that does
+#: not swallow, not the per-batch path (see the real-runtime reproduction in
+#: the degrade suite). ``DeviceAdapterHTTPStatusError`` is deliberately
+#: absent — its recoverability depends on the instance's status code, which
+#: is checked separately.
+_RECOVERABLE_RECONCILE_CAUSES: tuple[type[BaseException], ...] = (
+    DeviceAdapterTimeoutError,
+    DeviceConnectionUnavailableError,
+    DeviceNotBoundError,
+    DeviceOfflineError,
+)
+
+
+def is_recoverable_reconcile_failure(
+    error: SkillSetRuntimeReconcileError,
+) -> bool:
+    """Whether a reconcile wrap is a classified, known-recoverable failure.
+
+    ``_apply_pool_mappings`` wraps whatever the underlying runtime call
+    raised, so the wrapper type alone classifies nothing: the decision is
+    re-derived from the underlying cause carried on the wrap — the chained
+    ``__cause__`` instance, or the ``cause_type`` class the raise site
+    recorded when no instance survived the chain. Known recoverable causes
+    are the delivery boundary's transient classes: an adapter request
+    deadline (timeout), the device-resolution connection failures the
+    projections already converge as pending, and an adapter HTTP status the
+    layout probe also classifies as transient (>= 500 or 408/425/429). A
+    carried adapter-status class without its instance cannot prove the
+    status was transient, so it never qualifies. A ``501`` is excluded even
+    though it sits in the 5xx range: the publish/verify semantics map it to
+    ``ENGINE_SKILL_MAPPING_UNSUPPORTED``, a permanent "this Engine cannot
+    serve skill mappings" condition an Engine upgrade, not a batch retry,
+    would fix — so it is a hard, non-retryable rejection, not a recoverable
+    transient. Everything else — programming errors like ``TypeError``,
+    ``ValueError`` or ``AttributeError``, and any unchained wrap without a
+    carried cause — is unexpected and answers ``False`` so callers stay
+    fail-closed.
+    """
+    cause = error.__cause__
+    if isinstance(cause, BaseException):
+        if isinstance(cause, DeviceAdapterHTTPStatusError):
+            # 501 = ENGINE_SKILL_MAPPING_UNSUPPORTED (permanent,
+            # non-retryable): excluded from the recoverable 5xx range.
+            if cause.status_code == 501:
+                return False
+            return (
+                cause.status_code >= 500
+                or cause.status_code in _TRANSIENT_ADAPTER_HTTP_STATUSES
+            )
+        return isinstance(cause, _RECOVERABLE_RECONCILE_CAUSES)
+    carried: object = getattr(error, "cause_type", None)
+    if isinstance(carried, type) and issubclass(carried, BaseException):
+        return issubclass(carried, _RECOVERABLE_RECONCILE_CAUSES)
+    return False
+
+
+def _is_recoverable_adapter_transport(error: BaseException) -> bool:
+    """Whether ``error`` is itself a recoverable adapter transport failure.
+
+    The shared transport-only recoverable set used by both the wrapped and
+    the unwrapped catch-all verdicts: the adapter transport's explicit
+    request-deadline class (``DeviceAdapterTimeoutError``) and an adapter HTTP
+    status the runtime layout probe also classifies as transient (``>= 500``
+    or ``408``/``425``/``429``). A ``501`` is excluded even though it sits in
+    the 5xx range: the publish/verify semantics map it to
+    ``ENGINE_SKILL_MAPPING_UNSUPPORTED``, a permanent condition an Engine
+    upgrade — not a batch retry — would fix, so it is a hard, non-retryable
+    rejection. Device-resolution errors (offline / not-bound /
+    connection-unavailable) are NOT transport failures and stay out of this
+    set: the projection's own dedicated handlers placed above the catch-all
+    converge those as pending before the catch-all can see them.
+    """
+    if isinstance(error, DeviceAdapterTimeoutError):
+        return True
+    if isinstance(error, DeviceAdapterHTTPStatusError):
+        # 501 = ENGINE_SKILL_MAPPING_UNSUPPORTED (permanent,
+        # non-retryable): excluded from the recoverable 5xx range.
+        if error.status_code == 501:
+            return False
+        return (
+            error.status_code >= 500
+            or error.status_code in _TRANSIENT_ADAPTER_HTTP_STATUSES
+        )
+    return False
+
+
+def is_recoverable_runtime_transport_failure(error: BaseException) -> bool:
+    """Whether an UNWRAPPED runtime exception is a recoverable transport failure.
+
+    Companion to ``is_recoverable_reconcile_failure`` for the projection's
+    outer catch-all: this classifies the raw exception that escaped the
+    delivery boundary WITHOUT a ``SkillSetRuntimeReconcileError`` wrap (for
+    example an adapter error raised by a delivery route that does not itself
+    swallow the transport call), the path that produces the historical
+    ``[PerDomainRuntimeProjection] skill projection unavailable`` storm
+    signature. The recoverable set here is transport-only: the adapter
+    transport's explicit request-deadline class (``DeviceAdapterTimeoutError``)
+    and an adapter HTTP status the layout probe also classifies as transient
+    (``>= 500`` or ``408``/``425``/``429``), with ``501`` excluded for the
+    same permanent ``ENGINE_SKILL_MAPPING_UNSUPPORTED`` reason as the wrapped
+    verdict. Device-resolution errors (offline / not-bound /
+    connection-unavailable) are deliberately absent: the projection catches
+    those through its own dedicated handlers placed above the catch-all, so
+    they never reach this classifier. Everything else — programming
+    errors like ``TypeError``/``ValueError``/``AttributeError``, a hard 4xx
+    adapter rejection, a not-found endpoint, or any unclassified exception —
+    answers ``False`` so the catch-all stays fail-closed at ERROR and keeps
+    the full traceback plus the historical storm signature intact.
+
+    A generic ``ConnInfoBuildError`` that escapes ``deliver`` UNWRAPPED is the
+    production-realistic resolver raise site the catch-all actually sees:
+    ``SkillRuntimeDelivery.deliver`` calls
+    ``self._device_contexts.resolve_for_bot`` BEFORE the runtime ``try`` the
+    boundary wraps in ``SkillSetRuntimeReconcileError``, so a conn-info build
+    failure escapes the boundary un-wrapped, and the projection's dedicated
+    device handlers above the catch-all only match the offline / connection /
+    not-bound SUBCLASSES — a base-class build failure (the downstream info
+    call that failed without proving the device is offline) is not one of
+    those subclasses. Each conn-info builder raises that base class with the
+    underlying failure chained as ``__cause__`` (``raise ConnInfoBuildError(...)
+    from e``), so the verdict is re-derived from that cause the same way the
+    wrapped-cause classifier re-derives its verdict from a chained cause: a
+    downstream info call that failed on a recoverable adapter transport
+    (an adapter request deadline, or a transient adapter HTTP status) is the
+    same one-batch WARNING as a direct transport escape — the production
+    recovery contract for a transient downstream BaaS/adapter 5xx during
+    resolution — while a permanent 4xx, a ``501`` mapping-unsupported, a
+    programming error, or a build failure with no recoverable cause keeps the
+    fail-closed ERROR plus the historical storm signature and the full
+    chained traceback.
+    """
+    if _is_recoverable_adapter_transport(error):
+        return True
+    # A generic conn-info build failure reaches the catch-all after the
+    # dedicated device handlers caught their subclasses; re-derive the
+    # verdict from the underlying failure the builder chained as __cause__,
+    # not from the wrapper type. ``ConnInfoBuildError`` itself is a
+    # ``RuntimeError`` subclass, and the dedicated handlers above caught
+    # ``DeviceOfflineError`` / ``DeviceConnectionUnavailableError`` (its
+    # subclasses) and ``DeviceNotBoundError``, so any ``ConnInfoBuildError``
+    # reaching this point is the generic base-class form. A build failure
+    # without a recoverable transported cause answers False and keeps the
+    # fail-closed ERROR handler below.
+    if isinstance(error, ConnInfoBuildError):
+        cause = error.__cause__
+        if isinstance(cause, BaseException) and _is_recoverable_adapter_transport(cause):
+            return True
+    return False
+
+
+def summarize_recoverable_cause(error: BaseException | None) -> str:
+    """Structured, non-secret diagnostic for a recoverable runtime cause.
+
+    The recoverable WARNING line names the cause so a SUSTAINED warning rate
+    per ``bot_id``/``engine`` is the observable for a recoverable failure that
+    stops converging, but it must NOT replay the cause's own message: an
+    adapter ``DeviceAdapterHTTPStatusError`` embeds the response body in its
+    ``str()``, and a validation response can echo request fields including a
+    short-lived signed URL (the same hazard the runtime guards against at
+    ``skills_pool/runtime.py:124-129`` — "Preserve only structured non-secret
+    diagnostics"). Preserve only the class name and, for an HTTP-status error,
+    the numeric status code — never the raw message text. A
+    ``ConnInfoBuildError`` that carries the real adapter failure as
+    ``__cause__`` (the conn-info builders' ``raise ConnInfoBuildError(...) from
+    e`` form) is unwrapped to that cause first, so the reported detail is the
+    underlying transport failure's class + status, matching the recoverable
+    verdict ``is_recoverable_runtime_transport_failure`` re-derived from the
+    same cause; a ``ConnInfoBuildError`` with no chained cause reports its
+    own class.
+    """
+    if error is None:
+        return ""
+    if isinstance(error, ConnInfoBuildError):
+        error = error.__cause__ or error
+    name = type(error).__name__
+    status = getattr(error, "status_code", None)
+    if isinstance(status, int):
+        return f"{name}(HTTP_{status})"
+    return name
 
 
 class SkillRuntimeDelivery:
@@ -503,7 +710,13 @@ class SkillRuntimeDelivery:
             published = self._publish_result(raw_published)
             verified = self._verification_result(raw_verified)
         except Exception as exc:
-            raise SkillSetRuntimeReconcileError() from exc
+            # Wrap with the underlying cause class carried through, so the
+            # projection layer can re-derive the recoverable/transient
+            # classification from the real cause instead of trusting the
+            # wrapper type for an arbitrary wrapped exception.
+            raise SkillSetRuntimeReconcileError(
+                cause_type=type(exc)
+            ) from exc
         return self._mapping_result(
             mappings=mappings,
             published=published,
@@ -709,4 +922,9 @@ class SkillRuntimeDelivery:
         ]
 
 
-__all__ = ["SkillRuntimeDelivery"]
+__all__ = [
+    "SkillRuntimeDelivery",
+    "is_recoverable_reconcile_failure",
+    "is_recoverable_runtime_transport_failure",
+    "summarize_recoverable_cause",
+]

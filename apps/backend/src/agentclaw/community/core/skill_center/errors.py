@@ -346,10 +346,25 @@ class SkillSetControlPlaneConflictError(DomainError):
 
 
 class SkillSetRuntimeReconcileError(DomainError):
-    """Runtime reconciliation failed after desired-state compensation."""
+    """Runtime reconciliation failed after desired-state compensation.
 
-    def __init__(self, detail: str = "Skill set runtime sync failed") -> None:
+    The raise sites wrap whatever the runtime call actually raised, so the
+    wrapper type alone never classifies the failure: deciding whether this is
+    a recoverable transient must be re-derived from the underlying cause,
+    carried here as ``cause_type`` (the exception class recorded at the
+    delivery boundary) and as the chained ``__cause__`` instance where the
+    boundary used ``raise ... from exc``. Handlers that do not re-derive
+    this classification must stay fail-closed and keep the full traceback.
+    """
+
+    def __init__(
+        self,
+        detail: str = "Skill set runtime sync failed",
+        *,
+        cause_type: type[BaseException] | None = None,
+    ) -> None:
         super().__init__(detail)
+        self.cause_type = cause_type
 
 
 class SkillSetControlPlaneLockUnavailableError(DomainError):
