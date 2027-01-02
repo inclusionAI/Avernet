@@ -47,6 +47,12 @@ async def test_permission_extractors_fail_closed_on_repo_errors_and_missing_inje
     assert (await _extract_from_scan_id(7, ctx_no_inj)).owner_id is not None
     assert (await _extract_from_scan_id(7, ctx_fail)).owner_id is not None
 
+    # Empty/whitespace bot_id with empty entity_id honors fail_closed_if_empty.
+    for blank_bot_id in ("", "   ", None):
+        params = _resolve_authoritative_owner(blank_bot_id, "", ctx_no_inj, fail_closed_if_empty=True)
+        assert params.bot_id is None
+        assert params.owner_id is not None
+
     # _extract_from_patch_record_id edge cases: None, invalid int, missing injector, DB error.
     assert (await _extract_from_patch_record_id(None, ctx_no_inj)).bot_id is None
     assert (await _extract_from_patch_record_id("not-an-int", ctx_no_inj)).bot_id is None

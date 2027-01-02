@@ -220,6 +220,22 @@ def test_default_bot_rejects_query_body_entity_id_smuggling(client, bot_repo, en
     bot_repo.get_by_id.assert_not_called()
 
 
+def test_default_bot_rejects_repeated_query_entity_id_and_whitespace_padding(client, bot_repo):
+    # Repeated entity_id query parameter smuggling -> 404.
+    resp = client.get("/openapi/v1/bots/default/harness/dim-report?entity_id=u1&entity_id=victim")
+    assert resp.status_code == 404
+
+    # Whitespace-padded entity_id in query or JSON body -> 404 (exact match required).
+    assert client.get("/openapi/v1/bots/default/harness/dim-report?entity_id=u1%20").status_code == 404
+    assert client.get("/openapi/v1/bots/default/harness/dim-report?entity_id=%20u1").status_code == 404
+    resp = client.post(
+        "/openapi/v1/bots/default/harness/apply",
+        json={"entity_type": "staff", "entity_id": " u1 ", "patch_id_list": [1]},
+    )
+    assert resp.status_code == 404
+    bot_repo.get_by_id.assert_not_called()
+
+
 def test_default_bot_refuses_ungranted_application(client, bot_repo):
     from types import SimpleNamespace
 
@@ -297,6 +313,131 @@ def test_apply_by_record_id_rejects_mismatched_bot_id(client, record_repo, engin
     )
     assert resp.status_code == 404
     engine.apply.assert_not_awaited()
+
+
+def test_default_bot_apply_record_id_enforces_entity_id_isolation(client, record_repo, patch_repo, engine):
+    engine.apply = AsyncMock(side_effect=lambda **kwargs: kwargs["record"])
+
+    # Cross-user default bot record -> masked 404.
+    victim_record = PatchRecord(
+        bot_id="default",
+        entity_id="victim",
+        patch_id=1,
+        layer=Layer.L1,
+        target=PatchTarget(files=["BOT.md"]),
+        status=PatchStatus.PLANNED,
+    )
+    victim_record.id = 11
+    record_repo.get_by_id.return_value = victim_record
+    resp = client.post(
+        "/openapi/v1/bots/default/harness/apply",
+        json={"entity_type": "staff", "entity_id": "u1", "record_id": 11},
+    )
+    assert resp.status_code == 404
+
+    # Default bot record missing entity_id -> fail-closed 404.
+    blank_record = PatchRecord(
+        bot_id="default",
+        entity_id="",
+        patch_id=1,
+        layer=Layer.L1,
+        target=PatchTarget(files=["BOT.md"]),
+        status=PatchStatus.PLANNED,
+    )
+    blank_record.id = 12
+    record_repo.get_by_id.return_value = blank_record
+    resp = client.post(
+        "/openapi/v1/bots/default/harness/apply",
+        json={"entity_type": "staff", "entity_id": "u1", "record_id": 12},
+    )
+    assert resp.status_code == 404
+
+    # Non-default bot record with mismatched entity_id -> masked 404.
+    mismatch_record = PatchRecord(
+        bot_id="b1",
+        entity_id="other-owner",
+        patch_id=1,
+        layer=Layer.L1,
+        target=PatchTarget(files=["BOT.md"]),
+        status=PatchStatus.PLANNED,
+    )
+    mismatch_record.id = 13
+    record_repo.get_by_id.return_value = mismatch_record
+    resp = client.post(
+        "/openapi/v1/bots/b1/harness/apply",
+        json={"entity_type": "staff", "entity_id": "u1", "record_id": 13},
+    )
+    assert resp.status_code == 404
+    engine.apply.assert_not_awaited()
+
+    # Own default bot record -> 200.
+    own_record = PatchRecord(
+        bot_id="default",
+        entity_id="u1",
+        patch_id=1,
+        layer=Layer.L1,
+        target=PatchTarget(files=["BOT.md"]),
+        status=PatchStatus.PLANNED,
+    )
+    own_record.id = 14
+    record_repo.get_by_id.return_value = own_record
+    resp = client.post(
+        "/openapi/v1/bots/default/harness/apply",
+        json={"entity_type": "staff", "entity_id": "u1", "record_id": 14},
+    )
+    assert resp.status_code == 200
+
+
+def test_preview_scan_id_enforces_default_bot_entity_id_isolation(client, patch_repo, engine):
+    from agentclaw.community.adapters.http.harness.router import _ScanProgress, _progress_store
+
+    patch_repo.get_by_id.return_value = PatchDefinition(
+        template_id=0, name="p", layer=Layer.L1, id=1, content=_ONE_OP_CONTENT
+    )
+    engine.preview = AsyncMock(return_value=("BOT.md", [("update_md", "BOT.md", "diff", "x")]))
+
+    _progress_store[701] = _ScanProgress(scan_id=701, bot_id="default", entity_id="victim")
+    _progress_store[702] = _ScanProgress(scan_id=702, bot_id="default", entity_id="u1")
+    try:
+        denied = client.post(
+            "/openapi/v1/bots/default/harness/preview",
+            json={"entity_type": "staff", "entity_id": "u1", "scan_id": 701, "patch_id_list": [1]},
+        )
+        assert denied.status_code == 404
+
+        allowed = client.post(
+            "/openapi/v1/bots/default/harness/preview",
+            json={"entity_type": "staff", "entity_id": "u1", "scan_id": 702, "patch_id_list": [1]},
+        )
+        assert allowed.status_code == 200
+    finally:
+        _progress_store.pop(701, None)
+        _progress_store.pop(702, None)
+
+
+def test_apply_maps_patch_engine_error_to_400(client, record_repo, patch_repo, engine):
+    # record_id mode
+    record = _planned_record()
+    record.id = 15
+    record_repo.get_by_id.return_value = record
+    engine.apply = AsyncMock(side_effect=PatchEngineError("write", "Managed arca sandbox required"))
+    resp = client.post(
+        "/openapi/v1/bots/b1/harness/apply",
+        json={"entity_type": "staff", "entity_id": "u1", "record_id": 15},
+    )
+    assert resp.status_code == 400
+
+    # patch_id_list mode
+    patch_repo.get_by_id.return_value = PatchDefinition(
+        template_id=0, name="p", layer=Layer.L1, id=1, content=_ONE_OP_CONTENT
+    )
+    record_repo.get_by_patch_id.return_value = None
+    record_repo.create.return_value = 16
+    resp = client.post(
+        "/openapi/v1/bots/b1/harness/apply",
+        json={"entity_type": "staff", "entity_id": "u1", "patch_id_list": [1]},
+    )
+    assert resp.status_code == 400
 
 
 def test_bot_without_owner_is_404(client, bot_repo):

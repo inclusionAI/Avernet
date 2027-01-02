@@ -499,10 +499,10 @@ class IdentityService(IdentityFileSnapshotPort):
             bot_id, owner_id, self._bot_repo
         )
         if device_provider != "arca" or not sandbox_id:
-            raise ValidationError(
-                f"Managed arca sandbox required for file access (provider={device_provider!r})"
-            )
+            raise ValidationError(f"Managed arca sandbox required (provider={device_provider!r})")
         ctx = self._resolver.resolve_for_bot(bot_id, owner_id)
+        if getattr(ctx, "provider", None) != "arca":
+            raise ValidationError(f"Resolved device is not arca (provider={getattr(ctx, 'provider', None)!r})")
         return self._device_fs_dispatcher.dispatch(ctx)
 
     async def read_file(

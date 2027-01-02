@@ -635,3 +635,189 @@ def test_harness_admin_can_read_cross_owner_diagnose_results_while_stranger_gets
         # Unauthenticated caller still receives 401.
         unauth = client.get(path, params=params)
         assert unauth.status_code == 401, f"unauth GET {path} -> {unauth.status_code}: {unauth.text}"
+
+
+def test_apply_spoofed_entity_id_and_blank_bot_id_guards(client, world):
+    """POST /apply uses authoritative owner lookup and rejects blank bot_id."""
+    ids = _seed_harness_world(world)
+
+    # Stranger spoofing entity_id=_STRANGER against _OWNER's bot must receive 403.
+    resp = client.post(
+        "/api/harness/apply",
+        headers={"x-user-id": _STRANGER},
+        json={"bot_id": _BOT_ID, "entity_id": _STRANGER, "patch_id_list": [ids["patch_id"]]},
+    )
+    assert resp.status_code == 403, resp.text
+
+    # Blank / whitespace bot_id is rejected with 400 on apply, admin/apply, preview, rollback.
+    for blank in ("", "   "):
+        assert (
+            client.post(
+                "/api/harness/apply",
+                headers={"x-user-id": _OWNER},
+                json={"bot_id": blank, "entity_id": _OWNER, "record_id": ids["planned_record_id"]},
+            ).status_code
+            == 400
+        )
+        assert (
+            client.post(
+                "/api/harness/admin/apply",
+                headers={"x-user-id": _ADMIN},
+                json={"bot_id": blank, "entity_id": _ADMIN, "record_id": ids["planned_record_id"]},
+            ).status_code
+            == 400
+        )
+        assert (
+            client.post(
+                "/api/harness/preview",
+                headers={"x-user-id": _OWNER},
+                json={"bot_id": blank, "entity_id": _OWNER, "patch_id_list": [ids["patch_id"]]},
+            ).status_code
+            == 400
+        )
+        assert (
+            client.post(
+                "/api/harness/rollback",
+                headers={"x-user-id": _OWNER},
+                json={"bot_id": blank, "entity_id": _OWNER, "patch_id": ids["patch_id"]},
+            ).status_code
+            == 400
+        )
+
+    # Patch record with empty bot_id fails closed with 403 on apply.
+    patch_record_repo = world.get(HarnessPatchRecordRepository)
+    orphan_record_id = patch_record_repo.create(
+        PatchRecord(
+            bot_id="",
+            entity_id=_OWNER,
+            patch_id=ids["patch_id"],
+            layer=Layer.L1,
+            target=PatchTarget(files=["AGENTS.md"]),
+            status=PatchStatus.PLANNED,
+        )
+    )
+    _acquire_edit_lock(world, user_id=_OWNER)
+    resp = client.post(
+        "/api/harness/apply",
+        headers={"x-user-id": _OWNER},
+        json={"bot_id": _BOT_ID, "entity_id": _OWNER, "record_id": orphan_record_id},
+    )
+    assert resp.status_code == 403, resp.text
+
+
+def test_default_bot_cross_user_record_and_scan_idor_blocked(client, world):
+    """Multi-user bot_id=='default' records/scans cannot be accessed across users."""
+    ids = _seed_harness_world(world)
+
+    async def _apply_ok(_self, *, record, **_kwargs):
+        record.status = PatchStatus.APPLIED
+        return record
+
+    bind_method(world, PatchEngineProtocol, "apply", _apply_ok)
+
+    patch_record_repo = world.get(HarnessPatchRecordRepository)
+    owner_default_rec = patch_record_repo.create(
+        PatchRecord(
+            bot_id="default",
+            entity_id=_OWNER,
+            patch_id=ids["patch_id"],
+            layer=Layer.L1,
+            target=PatchTarget(files=["AGENTS.md"]),
+            status=PatchStatus.PLANNED,
+        )
+    )
+    blank_eid_default_rec = patch_record_repo.create(
+        PatchRecord(
+            bot_id="default",
+            entity_id="",
+            patch_id=ids["patch_id"],
+            layer=Layer.L1,
+            target=PatchTarget(files=["AGENTS.md"]),
+            status=PatchStatus.PLANNED,
+        )
+    )
+    # Non-default bot record with mismatched entity_id.
+    mismatched_eid_rec = patch_record_repo.create(
+        PatchRecord(
+            bot_id=_BOT_ID,
+            entity_id=_STRANGER,
+            patch_id=ids["patch_id"],
+            layer=Layer.L1,
+            target=PatchTarget(files=["AGENTS.md"]),
+            status=PatchStatus.PLANNED,
+        )
+    )
+
+    scan_repo = world.get(HarnessScanRecordRepository)
+    owner_default_scan = scan_repo.create(
+        FindingsReport(
+            bot_id="default",
+            entity_id=_OWNER,
+            scan_type="full",
+            layer=Layer.L1,
+            health_score=90,
+            score_grade="excellent",
+            status="completed",
+        )
+    )
+    _progress_store[601] = _ScanProgress(scan_id=601, bot_id="default", entity_id=_OWNER)
+    _progress_store[602] = _ScanProgress(scan_id=602, bot_id="default", entity_id=_STRANGER)
+
+    # Stranger cannot apply _OWNER's default record or a default record missing entity_id.
+    for rec_id in (owner_default_rec, blank_eid_default_rec):
+        resp = client.post(
+            "/api/harness/apply",
+            headers={"x-user-id": _STRANGER},
+            json={"bot_id": "default", "entity_id": _STRANGER, "record_id": rec_id},
+        )
+        assert resp.status_code == 403, f"default apply rec={rec_id} -> {resp.status_code}: {resp.text}"
+
+    # Non-default bot record whose entity_id disagrees with request entity_id is rejected (403).
+    _acquire_edit_lock(world, user_id=_OWNER)
+    resp = client.post(
+        "/api/harness/apply",
+        headers={"x-user-id": _OWNER},
+        json={"bot_id": _BOT_ID, "entity_id": _OWNER, "record_id": mismatched_eid_rec},
+    )
+    assert resp.status_code == 403, resp.text
+
+    # Stranger cannot reference _OWNER's default scan in preview or generate-patches.
+    resp = client.post(
+        "/api/harness/preview",
+        headers={"x-user-id": _STRANGER},
+        json={"bot_id": "default", "entity_id": _STRANGER, "scan_id": 601, "patch_id_list": [ids["patch_id"]]},
+    )
+    assert resp.status_code == 403, resp.text
+
+    resp = client.post(
+        "/api/harness/generate-patches",
+        headers={"x-user-id": _STRANGER},
+        json={"bot_id": "default", "entity_id": _STRANGER, "scan_id": owner_default_scan},
+    )
+    assert resp.status_code == 403, resp.text
+
+    # Owner succeeds on their own default bot record/scan across apply, preview, generate-patches.
+    assert (
+        client.post(
+            "/api/harness/apply",
+            headers={"x-user-id": _OWNER},
+            json={"bot_id": "default", "entity_id": _OWNER, "record_id": owner_default_rec},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/harness/preview",
+            headers={"x-user-id": _OWNER},
+            json={"bot_id": "default", "entity_id": _OWNER, "scan_id": 601, "patch_id_list": [ids["patch_id"]]},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/harness/generate-patches",
+            headers={"x-user-id": _OWNER},
+            json={"bot_id": "default", "entity_id": _OWNER, "scan_id": owner_default_scan},
+        ).status_code
+        == 200
+    )

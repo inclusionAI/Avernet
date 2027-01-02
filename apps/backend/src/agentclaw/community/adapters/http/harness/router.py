@@ -160,8 +160,12 @@ def _resolve_authoritative_owner(
     Prevents callers from bypassing ownership checks by spoofing ``entity_id``
     for an existing bot belonging to another user.
     """
+    bot_id = bot_id.strip() if isinstance(bot_id, str) else bot_id
     if not bot_id:
-        return PermissionParams(bot_id=None, owner_id=entity_id or None)
+        resolved_owner = entity_id or None
+        if fail_closed_if_empty and not resolved_owner:
+            resolved_owner = _UNRESOLVED_OWNER_SENTINEL
+        return PermissionParams(bot_id=None, owner_id=resolved_owner)
 
     if bot_id != "default" and ctx.injector is not None:
         try:
@@ -258,6 +262,35 @@ async def _extract_from_patch_record_id(record_id: int | str | None, ctx) -> Per
         ctx,
         fail_closed_if_empty=True,
     )
+
+
+def _assert_record_scope(
+    record_bot_id: str | None,
+    record_entity_id: str | None,
+    *,
+    target_bot_id: str,
+    target_entity_id: str | None,
+    actor_id: str,
+    resource_label: str,
+) -> None:
+    """Ensure a record/scan belongs to the authorized target bot (and owner for ``default``)."""
+    if not record_bot_id or record_bot_id != target_bot_id:
+        raise HTTPException(
+            status_code=403,
+            detail=f"{resource_label} does not belong to target bot",
+        )
+    if target_bot_id == "default":
+        expected_entity_id = target_entity_id or actor_id
+        if not record_entity_id or record_entity_id != expected_entity_id:
+            raise HTTPException(
+                status_code=403,
+                detail=f"{resource_label} does not belong to target bot",
+            )
+    elif record_entity_id and target_entity_id and record_entity_id != target_entity_id:
+        raise HTTPException(
+            status_code=403,
+            detail=f"{resource_label} does not belong to target bot",
+        )
 
 
 def _compute_grade(score: int) -> str:
@@ -1204,6 +1237,8 @@ async def admin_apply_patch(
     _check_admin(user)
 
     # --- Same logic as apply_patch below ---
+    if not (body.bot_id or "").strip():
+        raise HTTPException(status_code=400, detail="bot_id is required")
     if not body.record_id and not body.patch_id_list:
         raise HTTPException(status_code=400, detail="Either record_id or patch_id_list must be provided")
 
@@ -1217,7 +1252,7 @@ async def admin_apply_patch(
             if record is None:
                 raise HTTPException(status_code=404, detail=f"Patch record {body.record_id} not found")
 
-            if body.bot_id and record.bot_id and record.bot_id != body.bot_id:
+            if not record.bot_id or record.bot_id != body.bot_id:
                 raise HTTPException(
                     status_code=403,
                     detail="Patch record does not belong to target bot",
@@ -2257,6 +2292,8 @@ async def preview_patch(
     patch_repo: HarnessPatchRepository = Injected(HarnessPatchRepository),
     lib: PatchLibraryProtocol = Injected(PatchLibraryProtocol),
 ):
+    if not (body.bot_id or "").strip():
+        raise HTTPException(status_code=400, detail="bot_id is required")
     if not body.patch_id_list:
         raise HTTPException(status_code=400, detail="patch_id_list is required")
 
@@ -2265,8 +2302,14 @@ async def preview_patch(
         scan_progress = _progress_store.get(body.scan_id)
         if scan_progress is None:
             raise HTTPException(status_code=404, detail=f"Scan record {body.scan_id} not found")
-        if scan_progress.bot_id and scan_progress.bot_id != body.bot_id:
-            raise HTTPException(status_code=403, detail="Scan record does not belong to target bot")
+        _assert_record_scope(
+            scan_progress.bot_id,
+            scan_progress.entity_id,
+            target_bot_id=body.bot_id,
+            target_entity_id=body.entity_id,
+            actor_id=user.staffId,
+            resource_label="Scan record",
+        )
 
     # Collect operations and risks from patches (ac_harness_patch)
     operations: list[PatchOperation] = []
@@ -2356,6 +2399,8 @@ async def rollback_patch(
     - If content has changed, rejects rollback with error
     - Otherwise restores to src_content
     """
+    if not (body.bot_id or "").strip():
+        raise HTTPException(status_code=400, detail="bot_id is required")
     # Fetch patch from ac_harness_patch
     patch = patch_repo.get_by_id(body.patch_id)
     if patch is None:
@@ -2413,8 +2458,8 @@ async def rollback_patch(
 
 @router.post("/apply", response_model=ApplyResponse)
 @with_interceptors(CollaboratorPermissionInterceptor(
-    bot_id="$body.bot_id",
-    owner_id="$body.entity_id",
+    params_extractor=_extract_bot_permission,
+    extractor_params={"bot_id": "$body.bot_id", "owner_id": "$body.entity_id"},
 ))
 async def apply_patch(
     body: ApplyRequest,
@@ -2429,6 +2474,8 @@ async def apply_patch(
     1. By record_id: Apply saved PatchRecord from ac_harness_patch_record (with stored operations)
     2. By patch_id_list: Apply patches from ac_harness_patch (with generated src_content/dst_content)
     """
+    if not (body.bot_id or "").strip():
+        raise HTTPException(status_code=400, detail="bot_id is required")
     # Validate at least one mode is provided
     if not body.record_id and not body.patch_id_list:
         raise HTTPException(status_code=400, detail="Either record_id or patch_id_list must be provided")
@@ -2443,11 +2490,14 @@ async def apply_patch(
             if record is None:
                 raise HTTPException(status_code=404, detail=f"Patch record {body.record_id} not found")
 
-            if body.bot_id and record.bot_id and record.bot_id != body.bot_id:
-                raise HTTPException(
-                    status_code=403,
-                    detail="Patch record does not belong to target bot",
-                )
+            _assert_record_scope(
+                record.bot_id,
+                record.entity_id,
+                target_bot_id=body.bot_id,
+                target_entity_id=body.entity_id,
+                actor_id=user.staffId,
+                resource_label="Patch record",
+            )
 
             if record.status not in (PatchStatus.PLANNED, PatchStatus.PREVIEWED):
                 raise HTTPException(
@@ -2585,8 +2635,14 @@ async def generate_patches(
     if not record:
         raise HTTPException(status_code=404, detail="No completed scan record found for this bot")
 
-    if record.get("bot_id") and record.get("bot_id") != body.bot_id:
-        raise HTTPException(status_code=403, detail="Scan record does not belong to target bot")
+    _assert_record_scope(
+        record.get("bot_id"),
+        record.get("entity_id"),
+        target_bot_id=body.bot_id,
+        target_entity_id=body.entity_id,
+        actor_id=user.staffId,
+        resource_label="Scan record",
+    )
 
     if record.get("status") != "completed":
         raise HTTPException(status_code=400, detail="Scan is not completed yet")

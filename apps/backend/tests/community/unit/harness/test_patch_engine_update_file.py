@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from agentclaw.community.core.errors import ValidationError
 from agentclaw.community.core.harness.models import (
     PatchDefinition,
     PatchOperation,
@@ -352,7 +353,7 @@ def test_validate_serialized_patch_content_rejects_malformed_json_shapes(invalid
 
 
 @pytest.mark.asyncio
-async def test_rollback_update_file_returns_false_when_write_raises_engine_error(
+async def test_rollback_update_file_returns_false_when_write_raises_validation_error(
     tmp_skill_path, bot_profile_mock,
 ):
     src_content = tmp_skill_path.read_text()
@@ -364,7 +365,7 @@ async def test_rollback_update_file_returns_false_when_write_raises_engine_error
         return dst_content
 
     async def write_file(file_path: Path, content: str, bot_id=None, owner_id=None):
-        raise PatchEngineError("write", "sandbox write denied")
+        raise ValidationError("Managed arca sandbox required (provider='baas')")
 
     identity.read_file = read_file
     identity.write_file = write_file
@@ -391,4 +392,27 @@ async def test_rollback_update_file_returns_false_when_write_raises_engine_error
     )
     ok, msg = await engine.rollback_by_patch(ENTITY_TYPE, ENTITY_ID, BOT_ID, patch_def)
     assert not ok
-    assert msg == "sandbox write denied"
+    assert msg == "Managed arca sandbox required (provider='baas')"
+
+
+@pytest.mark.asyncio
+async def test_apply_update_file_wraps_identity_validation_error_as_patch_engine_error(
+    bot_profile_mock,
+):
+    identity = MagicMock()
+
+    async def read_file(file_path: Path, bot_id=None, owner_id=None):
+        raise ValidationError("Managed arca sandbox required (provider='baas')")
+
+    identity.read_file = read_file
+
+    engine = PatchEngine(
+        bot_profile=bot_profile_mock,
+        scanner=MagicMock(),
+        db=MagicMock(),
+        patch_record_repo=MagicMock(),
+        identity_service=identity,
+    )
+    op = _make_update_file_op(SKILL_REL_PATH, "old", "new")
+    with pytest.raises(PatchEngineError, match="Managed arca sandbox required"):
+        await engine.apply(ENTITY_TYPE, ENTITY_ID, BOT_ID, _make_record(), [op])

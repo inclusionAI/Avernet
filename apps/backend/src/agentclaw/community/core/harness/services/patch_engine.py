@@ -14,6 +14,7 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agentclaw.community.core.errors import DomainError
 from agentclaw.community.core.harness.documents import MarkdownDocument
 from agentclaw.community.core.harness.models import (
     PatchDefinition,
@@ -384,9 +385,12 @@ class PatchEngine(PatchEngineProtocol):
         """Read file content, routing update_file via IdentityService."""
         if op.op == "update_file":
             safe_target = _validate_target_or_raise(op.target, stage="read")
-            return await self._identity.read_file(
-                Path(safe_target), bot_id=bot_id, owner_id=entity_id,
-            )
+            try:
+                return await self._identity.read_file(
+                    Path(safe_target), bot_id=bot_id, owner_id=entity_id,
+                )
+            except DomainError as e:
+                raise PatchEngineError("read", e.detail) from e
         ref = await self._bot_profile.read_file(
             entity_type, entity_id, bot_id, op.target, operator_id,
             publish_id=publish_id,
@@ -406,9 +410,12 @@ class PatchEngine(PatchEngineProtocol):
         """Write file content, routing update_file via IdentityService."""
         if op.op == "update_file":
             safe_target = _validate_target_or_raise(op.target, stage="write")
-            await self._identity.write_file(
-                Path(safe_target), content, bot_id=bot_id, owner_id=entity_id,
-            )
+            try:
+                await self._identity.write_file(
+                    Path(safe_target), content, bot_id=bot_id, owner_id=entity_id,
+                )
+            except DomainError as e:
+                raise PatchEngineError("write", e.detail) from e
             return
         doc = MarkdownDocument.parse(content, bot_id=bot_id, file_type=op.target)
         await self._bot_profile.write_file(

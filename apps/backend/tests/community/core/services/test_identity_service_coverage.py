@@ -72,7 +72,7 @@ async def test_generic_read_file_arca_branch():
     dispatcher = MagicMock()
     dispatcher.dispatch.return_value = device_fs
     resolver = MagicMock()
-    resolver.resolve_for_bot.return_value = MagicMock()
+    resolver.resolve_for_bot.return_value = MagicMock(provider="arca")
     svc = _svc(resolver=resolver, dispatcher=dispatcher, bot_repo=MagicMock())
     with patch("agentclaw.community.core.devices.services.device_info.get_device_info", return_value=("arca", "sbx-1")):
         out = await svc.read_file(Path("/x/RULES.md"), bot_id="b", owner_id="o")
@@ -122,11 +122,29 @@ async def test_generic_write_file_arca_branch():
     dispatcher = MagicMock()
     dispatcher.dispatch.return_value = device_fs
     resolver = MagicMock()
-    resolver.resolve_for_bot.return_value = MagicMock()
+    resolver.resolve_for_bot.return_value = MagicMock(provider="arca")
     svc = _svc(resolver=resolver, dispatcher=dispatcher, bot_repo=MagicMock())
     with patch("agentclaw.community.core.devices.services.device_info.get_device_info", return_value=("arca", "sbx-1")):
         await svc.write_file(Path("/x/RULES.md"), "# c", bot_id="b", owner_id="o")
     device_fs.write_file.assert_awaited_once_with("/x/RULES.md", b"# c")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("resolved_provider", ["local", "baas", "teclaw", None])
+async def test_generic_file_io_rejects_non_arca_resolved_context(resolved_provider):
+    dispatcher = MagicMock()
+    resolver = MagicMock()
+    resolver.resolve_for_bot.return_value = MagicMock(provider=resolved_provider)
+    svc = _svc(resolver=resolver, dispatcher=dispatcher, bot_repo=MagicMock())
+    with patch(
+        "agentclaw.community.core.devices.services.device_info.get_device_info",
+        return_value=("arca", "sbx-1"),
+    ):
+        with pytest.raises(ValidationError):
+            await svc.read_file(Path("/workspace/RULES.md"), bot_id="b", owner_id="o")
+        with pytest.raises(ValidationError):
+            await svc.write_file(Path("/workspace/RULES.md"), "# c", bot_id="b", owner_id="o")
+    dispatcher.dispatch.assert_not_called()
 
 
 @pytest.mark.asyncio
