@@ -80,34 +80,6 @@ pub(super) fn build_guarded_node_runs_inserts(
     }).collect()
 }
 
-pub(super) fn build_node_runs_insert(
-    env: &str,
-    run_id: &str,
-    nodes: &[StateMachineNodeRun],
-) -> Option<(String, Vec<DbValue>)> {
-    if nodes.is_empty() {
-        return None;
-    }
-    let placeholders = nodes
-        .iter()
-        .map(|_| "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')")
-        .collect::<Vec<_>>()
-        .join(", ");
-    let sql = format!(
-        "INSERT INTO bcs_state_machine_node_runs \
-         (env, run_id, node_id, status, attempt, node_timeout_ms, \
-          timeout_deadline_ms, max_attempts, assignee_bot_id, outcome, responded_by, \
-          delivery_request_id, bot_delivery_run_id, artifact_text, error_message, \
-          started_at_ms, completed_at_ms, record_status) \
-         VALUES {placeholders}"
-    );
-    let mut params = Vec::with_capacity(nodes.len() * 17);
-    for node in nodes {
-        params.extend(node_insert_params(env, run_id, node));
-    }
-    Some((sql, params))
-}
-
 fn node_insert_params(
     env: &str,
     run_id: &str,

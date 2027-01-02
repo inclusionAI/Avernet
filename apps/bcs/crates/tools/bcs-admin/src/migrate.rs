@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256};
 use crate::bcs_root;
 
 mod bot_policy;
+pub(crate) mod epoch_backfill_verify;
 mod history;
 mod index;
 use history::*;

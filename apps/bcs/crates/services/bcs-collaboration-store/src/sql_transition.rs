@@ -282,7 +282,19 @@ impl MySqlCollaborationStore {
                 })?;
             steps.extend(event_plan.steps);
         }
-        self.db.transaction(steps).await.map_err(|error| {
+        // CR fix (1205 rework, major): state-machine transitions embed the
+        // group scope shared-lock append plans, so the transaction shares
+        // the db-api bounded lock-wait replay budget. Every step is keyed or
+        // status-conditional, and — as before — any conflict that is not a
+        // statement phase 1205 surfaces as `Conflict` after a single
+        // attempt. Commit ambiguity is never replayed.
+        bcs_db_api::transaction_with_lock_wait_retry(
+            self.db.as_ref(),
+            steps,
+            bcs_db_api::LockWaitRetryBudget::DEFAULT_GROUP_APPEND,
+        )
+        .await
+        .map_err(|error| {
             ServiceError::Conflict(format!(
                 "state-machine transition changed concurrently: {error}"
             ))

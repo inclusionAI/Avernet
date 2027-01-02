@@ -79,13 +79,13 @@ fn mysql_v20_prefix_upgrade_reports_the_complete_pending_tail() -> Result<()> {
     let prefix = records.iter().filter(|record| record.version <= 20).cloned().collect();
     let before = build_mysql_migration_report("bcs".into(), plans.clone(), prefix, true)?;
     assert_eq!(before.current_version, Some(20));
-    assert_eq!(before.target_version, Some(55));
+    assert_eq!(before.target_version, Some(56));
     assert_eq!(before.pending_versions.iter().map(|plan| plan.version).collect::<Vec<_>>(),
-        (21..=55).collect::<Vec<_>>());
+        (21..=56).collect::<Vec<_>>());
 
     let after = build_mysql_migration_report("bcs".into(), plans, records, true)?;
     let report = format_mysql_apply_report(&after, &before.pending_versions);
-    assert!(report.contains("applied_versions=35\npending_versions=0"), "{report}");
+    assert!(report.contains("applied_versions=36\npending_versions=0"), "{report}");
     assert!(report.contains("- 044 actor_identity_no_pad checksum="), "{report}");
     assert!(report.contains("- 045 delivery_session_lookup checksum="), "{report}");
     assert!(report.contains("- 046 group_context_preset checksum="), "{report}");
@@ -98,6 +98,7 @@ fn mysql_v20_prefix_upgrade_reports_the_complete_pending_tail() -> Result<()> {
     assert!(report.contains("- 053 chat_dist_sessions checksum="), "{report}");
     assert!(report.contains("- 054 bot_policy_profile checksum="), "{report}");
     assert!(report.contains("- 055 profile_audit_user_ids checksum="), "{report}");
+    assert!(report.contains("- 056 event_scope_epoch_backfill checksum="), "{report}");
     let repeated = format_mysql_apply_report(&after, &[]);
     assert!(repeated.contains("applied_versions=0\npending_versions=0"), "{repeated}");
     Ok(())
@@ -228,9 +229,9 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
     let result: Result<()> = async {
         println!("[phase 1/4] applying the fresh MySQL migration chain");
         let report = apply_mysql_migrations(&args, global).await?;
-        assert!(report.contains("applied_versions=55\npending_versions=0"), "{report}");
+        assert!(report.contains("applied_versions=56\npending_versions=0"), "{report}");
         let versions = load_applied_mysql_migrations(db).await?.into_iter().map(|record| record.version).collect::<Vec<_>>();
-        assert_eq!(versions, (1..=55).collect::<Vec<_>>());
+        assert_eq!(versions, (1..=56).collect::<Vec<_>>());
         // The 001 baseline replays the legacy friendship tables into
         // existence on the full-chain path; the tail migration must retire
         // them on a fresh deployment.
@@ -370,13 +371,34 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
         retire_chain_contract::verify_retained_collation_friend_exactness(migrated_db.clone()).await?;
         // The retirement predecessor stops at 050, so this apply records the
         // 051 ETL cleanup, the 052 checkpoint version, the 053 chat dist
-        // sessions, the 054 name key and 055 audit widths.
-        etl_views_contract::verify_cleanup(db, bcs_db_api::DbSqlFlavor::Mysql, 5, async {
+        // sessions, the 054 name key, the 055 audit widths and the 056
+        // event-scope epoch backfill.
+        etl_views_contract::verify_cleanup(db, bcs_db_api::DbSqlFlavor::Mysql, 6, async {
             let report = apply_mysql_migrations(&args, global).await?;
-            assert!(report.contains("applied_versions=5\npending_versions=0"), "{report}");
+            assert!(report.contains("applied_versions=6\npending_versions=0"), "{report}");
             Ok(())
         }).await?;
         assert!(apply_mysql_migrations(&args, global).await?.contains("applied_versions=0\npending_versions=0"));
+
+        // The 056 event-scope epoch backfill cut-over gate: the migrated chain
+        // has real groups (seeded by the contracts above), every one with its
+        // scope epoch row, so `--verify-epoch-backfill` reports zero stragglers;
+        // reintroducing a group without its epoch row must fail the gate so a
+        // binary that ships before the backfill never cuts over silently.
+        let report = epoch_backfill_verify::verify_mysql_epoch_backfill(global).await?;
+        assert!(report.contains("stragglers=0"), "epoch backfill verify on the migrated mysql chain: {report}");
+        db.execute(DbStatement::new(
+            "INSERT INTO bcs_groups (group_id, status, driver_bot, env) \
+             VALUES ('stray-mysql-group', 'active', 'driver', 'test')",
+        ))
+        .await?;
+        let err = epoch_backfill_verify::verify_mysql_epoch_backfill(global)
+            .await
+            .expect_err("epoch backfill verify must fail on a mysql straggler");
+        let msg = err.to_string();
+        assert!(msg.contains("INCOMPLETE"), "{msg}");
+        assert!(msg.contains("stray-mysql-group"), "{msg}");
+        assert!(msg.contains("stragglers=1"), "{msg}");
         Ok(())
     }.await;
     let cleanup = drop_chain_tables(db).await;

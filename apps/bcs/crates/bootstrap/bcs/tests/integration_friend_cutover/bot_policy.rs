@@ -208,8 +208,12 @@ impl DbPlugin for RecordingDb {
         for step in &steps {
             let statement = match step {
                 DbTransactionStep::Query(statement)
+                | DbTransactionStep::QueryRequired { statement, .. }
                 | DbTransactionStep::Execute(statement)
                 | DbTransactionStep::ExecuteChecked { statement, .. } => statement,
+                // DbTransactionStep is #[non_exhaustive]; a variant this
+                // recorder does not recognize is a programming error.
+                _ => unreachable!("unsupported DbTransactionStep variant in friend-cutover recorder"),
             };
             self.traffic.record_statement(statement.sql());
         }
@@ -224,8 +228,12 @@ impl DbPlugin for RecordingDb {
         for step in &steps {
             let statement = match step {
                 DbTransactionStep::Query(statement)
+                | DbTransactionStep::QueryRequired { statement, .. }
                 | DbTransactionStep::Execute(statement)
                 | DbTransactionStep::ExecuteChecked { statement, .. } => statement,
+                // DbTransactionStep is #[non_exhaustive]; a variant this
+                // recorder does not recognize is a programming error.
+                _ => unreachable!("unsupported DbTransactionStep variant in friend-cutover recorder"),
             };
             self.traffic.record_statement(statement.sql());
         }

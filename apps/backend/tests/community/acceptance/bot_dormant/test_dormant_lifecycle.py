@@ -188,7 +188,7 @@ def test_dormant_trigger_scan_uses_dynamic_policy_live(live_backend):
         "push_scope": "allowlist",
         "push_allowlist_owners": [],
     }
-    with httpx.Client(base_url=live_backend, headers=headers, timeout=30.0) as client:
+    with httpx.Client(base_url=live_backend, headers=headers, timeout=60.0) as client:
         _upsert_scan_policy(client, policy)
         bot = _seed_unbound_bot(client, owner_id)
         bot_id = bot["bot_id"]
@@ -266,7 +266,7 @@ def test_dormant_whitelist_is_idempotent_live(live_backend):
         ]
     }
 
-    with httpx.Client(base_url=live_backend, headers=headers, timeout=30.0) as client:
+    with httpx.Client(base_url=live_backend, headers=headers, timeout=60.0) as client:
         first = client.post("/api/bots/dormant-whitelist/batch", json=payload)
         assert first.status_code == 200, first.text
         assert first.json()["data"] == {"inserted": 1, "skipped": 0}

@@ -92,8 +92,10 @@ impl DbPlugin for ScriptedDb {
     async fn transaction(&self, steps: Vec<DbTransactionStep>) -> DbResult<Vec<DbTransactionStepResult>> {
         let statement = match steps.first() {
             Some(DbTransactionStep::Query(statement))
+            | Some(DbTransactionStep::QueryRequired { statement, .. })
             | Some(DbTransactionStep::Execute(statement)) => statement,
             Some(DbTransactionStep::ExecuteChecked { statement, .. }) => statement,
+            Some(_) => panic!("unsupported DbTransactionStep variant in diagnostic logging scenarios"),
             None => panic!("empty transaction"),
         };
         match self.take("transaction", statement) {

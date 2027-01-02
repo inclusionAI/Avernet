@@ -50,7 +50,17 @@ impl MySqlGroupStore {
         )
         .map_err(|error| ServiceError::InternalError(error.to_string()))?;
         steps.extend(event_plan.steps);
-        self.db.plugin().transaction(steps).await.map_err(|error| {
+        // CR fix (1205 rework, major): provisioning finalization embeds the
+        // scope-epoch append plans, so it shares the bounded lock-wait
+        // replay budget; its writes are CAS/keyed and replay only happens
+        // after a statement phase 1205 rolled back fully.
+        bcs_db_api::transaction_with_lock_wait_retry(
+            self.db.plugin().as_ref(),
+            steps,
+            bcs_db_api::LockWaitRetryBudget::DEFAULT_GROUP_APPEND,
+        )
+        .await
+        .map_err(|error| {
             ServiceError::InternalError(format!("Group provisioning finalization failed: {error}"))
         })?;
         if let Some(group) = self.cache.write().await.get_mut(&command.group_id) {
@@ -560,7 +570,18 @@ impl MySqlGroupStore {
             )));
             Some(index)
         } else { None };
-        let results = match self.db.plugin().transaction(steps).await {
+        // CR fix (1205 rework, major): this UoW embeds the group scope
+        // shared-lock append plan, so it shares the db-api bounded lock-wait
+        // replay budget. All other failure classes (admission denial, CAS
+        // conflicts, commit outcomes) still fail closed through the original
+        // mapping below after a single attempt.
+        let results = match bcs_db_api::transaction_with_lock_wait_retry(
+            self.db.plugin().as_ref(),
+            steps,
+            bcs_db_api::LockWaitRetryBudget::DEFAULT_GROUP_APPEND,
+        )
+        .await
+        {
             Ok(results) => results,
             Err(error) => {
                 // Identify this transaction's policy steps first: a policy

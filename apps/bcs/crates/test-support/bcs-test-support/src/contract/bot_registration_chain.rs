@@ -204,8 +204,13 @@ impl DbPlugin for ChainFailDb {
         let hit = steps.iter().any(|step| {
             let sql = match step {
                 DbTransactionStep::Query(statement) => statement.sql(),
+                DbTransactionStep::QueryRequired { statement, .. } => statement.sql(),
                 DbTransactionStep::Execute(statement) => statement.sql(),
                 DbTransactionStep::ExecuteChecked { statement, .. } => statement.sql(),
+                // DbTransactionStep is #[non_exhaustive]; a variant this
+                // contract injection shim does not recognize is a
+                // programming error, not an armed SQL.
+                _ => unreachable!("unsupported DbTransactionStep variant in contract chain"),
             };
             self.armed(sql)
         });

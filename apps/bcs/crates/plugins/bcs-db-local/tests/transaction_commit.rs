@@ -38,3 +38,44 @@ async fn second_row_u64_decode_failure_rolls_back_prior_writes() -> DbResult<()>
     assert!(db.query(DbStatement::new("SELECT event FROM audit")).await?.is_empty());
     Ok(())
 }
+
+#[tokio::test]
+async fn query_required_zero_rows_rolls_back_earlier_writes_and_never_reaches_commit() -> DbResult<()> {
+    // CR fix (1205 rework, blocker): locking reads whose contract needs the
+    // row to exist (SELECT ... LOCK IN SHARE MODE on the scope epoch) must
+    // fail closed instead of silently skipping the lock.
+    let db = LocalSqliteDbPlugin::new()?;
+    db.execute(DbStatement::new("CREATE TABLE guard_rows (id TEXT PRIMARY KEY)")).await?;
+    db.execute(DbStatement::new("CREATE TABLE audit (event TEXT)")).await?;
+    let result = db.transaction(vec![
+        DbTransactionStep::Execute(DbStatement::new("INSERT INTO audit VALUES ('before-lock')")),
+        DbTransactionStep::QueryRequired {
+            statement: DbStatement::new("SELECT id FROM guard_rows"),
+            min_rows: 1,
+        },
+        DbTransactionStep::Execute(DbStatement::new("INSERT INTO audit VALUES ('after-lock')")),
+    ]).await;
+    match result {
+        Err(DbError::QueryRowsMissing { min_rows, actual, sql }) => {
+            assert_eq!((min_rows, actual), (1, 0));
+            assert!(sql.contains("guard_rows"), "the error names the locking SQL: {sql}");
+        }
+        other => panic!("unexpected result: {other:?}"),
+    }
+    assert!(db.query(DbStatement::new("SELECT event FROM audit")).await?.is_empty(),
+        "the earlier write must be rolled back, commit is never reached");
+
+    // With the row present the same transaction commits and keeps going.
+    db.execute(DbStatement::new("INSERT INTO guard_rows VALUES ('scope')")).await?;
+    db.transaction(vec![
+        DbTransactionStep::Execute(DbStatement::new("INSERT INTO audit VALUES ('before-lock')")),
+        DbTransactionStep::QueryRequired {
+            statement: DbStatement::new("SELECT id FROM guard_rows"),
+            min_rows: 1,
+        },
+        DbTransactionStep::Execute(DbStatement::new("INSERT INTO audit VALUES ('after-lock')")),
+    ]).await?;
+    let events = db.query(DbStatement::new("SELECT event FROM audit")).await?;
+    assert_eq!(events.len(), 2);
+    Ok(())
+}

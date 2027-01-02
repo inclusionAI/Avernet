@@ -316,6 +316,19 @@ impl MySqlGroupStore {
                     );
                 }
             }
+            // Create the group-scope epoch row in the SAME unit of work as
+            // the group INSERT (CR round 3, QR P0-2): the append plan takes
+            // the shared epoch lock as `QueryRequired` (min one row), so a
+            // group born through this production-default admission path
+            // without an epoch row would fail its first group-level append
+            // with `DbError::QueryRowsMissing`. Mirrors store_writes.rs and
+            // store_dm.rs; the upsert is idempotent and only takes the
+            // exclusive lock at creation time, never on the append path.
+            steps.push(bcs_event_store::group_scope_epoch_upsert_step(
+                env.as_str(),
+                group_id.as_str(),
+                self.flavor,
+            ));
             // Admission runs after the write, so a Provider rejection keeps
             // priority, but still inside the same transaction.
             let checks = self.append_admission(&mut steps, &ids).await?;

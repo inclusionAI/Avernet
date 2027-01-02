@@ -126,7 +126,8 @@ impl DbPlugin for RecordingDbPlugin {
 
         for step in steps {
             match step {
-                DbTransactionStep::Query(statement) => {
+                DbTransactionStep::Query(statement)
+                | DbTransactionStep::QueryRequired { statement, .. } => {
                     self.transaction_statements
                         .lock()
                         .expect("transaction statements")
@@ -152,6 +153,9 @@ impl DbPlugin for RecordingDbPlugin {
                         last_insert_id: None,
                     }));
                 }
+                // DbTransactionStep is #[non_exhaustive]; a variant this
+                // test recorder does not recognize is a programming error.
+                _ => unreachable!("unsupported DbTransactionStep variant in recording db"),
             }
         }
 

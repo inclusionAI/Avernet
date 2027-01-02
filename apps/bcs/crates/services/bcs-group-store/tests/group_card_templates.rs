@@ -177,7 +177,11 @@ impl DbPlugin for ProbeDb {
         let competing = std::mem::take(&mut *self.before_transaction.lock().unwrap());
         if !competing.is_empty() { self.inner.transaction(competing).await?; }
         let sql = steps.iter().map(|step| match step {
-            DbTransactionStep::Execute(s) | DbTransactionStep::Query(s) | DbTransactionStep::ExecuteChecked { statement: s, .. } => s.sql().to_owned(),
+            DbTransactionStep::Execute(s)
+            | DbTransactionStep::Query(s)
+            | DbTransactionStep::QueryRequired { statement: s, .. }
+            | DbTransactionStep::ExecuteChecked { statement: s, .. } => s.sql().to_owned(),
+            _ => unreachable!("unsupported DbTransactionStep variant in group card template recorder"),
         }).collect::<Vec<_>>();
         if self.fail_template.load(std::sync::atomic::Ordering::SeqCst) {
             for (step, sql) in steps.iter_mut().zip(&sql) {
@@ -243,7 +247,10 @@ async fn failures_and_cost(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) {
         repo.upsert(sized).await.unwrap();
         let tx = probe.transactions.lock().unwrap();
         let sql = tx.last().unwrap();
-        assert_eq!(sql.len(), 3 + count);
+        // CR fix (1205 rework): the creation UoW writes the scope epoch row
+        // in the same transaction, adding one statement regardless of size.
+        assert_eq!(sql.len(), 4 + count);
+        assert_eq!(sql.iter().filter(|s| s.contains("bcs_event_scope_epochs")).count(), 1);
         assert_eq!(sql.iter().filter(|s| s.contains("bcs_group_agent_cards")).count(), 1);
         assert!(!sql.iter().any(|s| s.contains("bcs_bots") || s.contains("bcs_collaboration_definitions")));
     }

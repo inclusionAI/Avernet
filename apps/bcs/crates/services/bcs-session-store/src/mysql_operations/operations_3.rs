@@ -88,7 +88,12 @@ impl MySqlSessionStore {
             ServiceError::InternalError(format!("prepare Session participant scope Event: {error}"))
         })?;
         steps.extend(event_plan.steps);
-        self.db.transaction(steps).await.map_err(|error| {
+        bcs_db_api::transaction_with_lock_wait_retry(
+            self.db.as_ref(),
+            steps,
+            bcs_db_api::LockWaitRetryBudget::DEFAULT_GROUP_APPEND,
+        )
+        .await.map_err(|error| {
             if transaction_lock_row_is_missing(&error) {
                 // The CAS lock row vanished: a concurrent writer changed or
                 // deleted the session between the pre-check read and the lock.

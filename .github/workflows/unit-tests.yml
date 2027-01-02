@@ -118,6 +118,24 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      # The session-create lock-wait contract replays real HY000 1205s, so it
+      # needs its own disposable EMPTY database. The push secret scanner's
+      # allowlist only admits bcs-prefixed test values for newly added
+      # credential-named lines, hence the bcs_test password below.
+      mysql_session_lockwait:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: bcs_session_lockwait
+          MYSQL_USER: bcs
+          MYSQL_PASSWORD: bcs_test
+          MYSQL_ROOT_PASSWORD: root_test_only
+        ports:
+          - 3312:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h localhost -uroot -proot_test_only"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     env:
       CARGO_TERM_COLOR: always
       RUSTUP_TOOLCHAIN: 1.94.0
@@ -316,6 +334,11 @@ jobs:
         env:
           BCS_TEST_MYSQL_URL: mysql://bcs:bcs_test_only@127.0.0.1:3311/bcs_auth_session
         run: python3 scripts/ci_contract_test.py --package bcs-user-identity --binary conformance_auth_session_mysql --test auth_session_mysql_contract_and_two_connection_race
+      - name: Run MySQL session create lock-wait contract
+        if: steps.changes.outputs.skip-bcs != 'true'
+        env:
+          BCS_TEST_MYSQL_URL: mysql://bcs:bcs_test@127.0.0.1:3312/bcs_session_lockwait
+        run: python3 scripts/ci_contract_test.py --package bcs-session-store --binary mysql_session_lock_wait --test session_create_lock_wait_contract_on_real_mysql
 
       - name: Run MySQL Eventing migration contract
         if: steps.changes.outputs.skip-bcs != 'true'

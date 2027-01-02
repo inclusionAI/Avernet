@@ -283,8 +283,13 @@ async fn bot_authority_upgrade_preserves_legacy_rows_and_extends_runtime() {
     let tail = history.last().expect("chain tail present");
     assert!(history.iter().any(|row| row.get("version") == Some(&DbValue::I64(49))
         && row.get("name") == Some(&DbValue::String("collaboration_checkpoint_progress_version".into()))));
-    assert_eq!(tail.get("version"), Some(&DbValue::I64(51)));
-    assert_eq!(tail.get("name"), Some(&DbValue::String("bot_policy_profile".into())));
+    assert!(history.iter().any(|row| row.get("version") == Some(&DbValue::I64(51))
+        && row.get("name") == Some(&DbValue::String("bot_policy_profile".into()))));
+    // The 1205 rework made the idempotent event-scope epoch backfill the
+    // chain tail (sqlite 052, alongside MySQL 056); the tail version is
+    // derived from the export the way the full-chain count above is.
+    assert_eq!(tail.get("version"), Some(&DbValue::I64(bcs::migrations::sqlite_target_version())));
+    assert_eq!(tail.get("name"), Some(&DbValue::String("event_scope_epoch_backfill".into())));
     assert!(history.iter().any(|row| row.get("name") == Some(&DbValue::String("auth_session_version".into()))), "session version migration recorded");
     assert!(history.iter().any(|row| row.get("name") == Some(&DbValue::String("group_agent_cards".into()))), "Group Card migration recorded");
     assert!(history.iter().any(|row| row.get("name") == Some(&DbValue::String("bot_avatar".into()))), "avatar migration recorded");

@@ -74,6 +74,17 @@ async fn sqlite_failure_action_contract_and_unknown_action_rejected() {
     let db = Arc::new(LocalSqliteDbPlugin::new().unwrap());
     bootstrap_migrations::run_sqlite_migrations(db.as_ref()).await.unwrap();
     let store = MySqlCollaborationStore::sqlite(db.clone(), "test".into());
+    // CR fix (1205 rework, blocker): the group-scoped append shared lock is
+    // fail-closed on a missing scope epoch row; production creation paths
+    // write the row in the same unit of work as the group row. Seed the
+    // test group's epoch row like the creation path / backfill migration
+    // would for an existing group.
+    db.execute(DbStatement::new(
+        "INSERT INTO bcs_event_scope_epochs (env, scope_type, scope_id, epoch) \
+         VALUES ('test', 'group', 'group-1', 0)",
+    ))
+    .await
+    .unwrap();
     failure_contract(&store, &DbEventStore::sqlite(db.clone())).await;
     db.execute(DbStatement::new("UPDATE bcs_state_machine_node_runs SET failure_action = 'unknown' WHERE node_id = 'fatal'")).await.unwrap();
     assert!(store.get_node_attempt_failure("failure-run", "fatal", 0).await.unwrap_err().to_string().contains("unknown"));

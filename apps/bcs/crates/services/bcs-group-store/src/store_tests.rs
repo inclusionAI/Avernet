@@ -390,6 +390,121 @@ async fn dm_insert_loser_participant_steps_are_guarded_by_group_row() {
 }
 
 #[tokio::test]
+async fn dm_insert_scope_epoch_step_is_guarded_by_canonical_group_row() {
+    // CR fix (1205 rework, follow-up): the DM creation epoch-row step must be
+    // guarded by the caller's canonical `bcs_groups` row, so a pair-key race
+    // loser — whose candidate `group_id` never wins the unique index — writes
+    // no scope epoch row instead of an orphan row for a nonexistent group.
+    // Mirrors the §3.2 participant-insert guard: the epoch INSERT must
+    // SELECT FROM bcs_groups under group_id+env+dm_pair_key rather than emit
+    // the row-agnostic `VALUES (...)` upsert that a loser would run on every
+    // attempt.
+    let db = Arc::new(RecordingDbPlugin::with_first_execute_affected_rows(0));
+    let repo = MySqlGroupStore::new(db.clone(), "race".to_string());
+    let pair_key = Group::compute_dm_pair_key("alice", "bob");
+    let participants = vec![
+        Participant {
+            bot_uuid: "alice".to_string(),
+            bot_name: None,
+            kind: None,
+            role: ParticipantRole::Driver,
+            actor_kind: ActorKind::Bot,
+            mode: None,
+            tags: Vec::new(),
+            message_view_scope: MessageViewScope::Full,
+        },
+        Participant {
+            bot_uuid: "bob".to_string(),
+            bot_name: None,
+            kind: None,
+            role: ParticipantRole::Consultant,
+            actor_kind: ActorKind::Bot,
+            mode: None,
+            tags: Vec::new(),
+            message_view_scope: MessageViewScope::Full,
+        },
+    ];
+    let mut group = Group::new("loser-group", "alice", participants);
+    group.group_kind = bcs_domain::GroupKind::Dm;
+    group.dm_pair_key = Some(pair_key);
+    repo.insert_dm_group_if_absent(group)
+        .await
+        .expect("insert dm group");
+
+    let sql = db.transaction_sql.lock().expect("transaction sql");
+    let epoch_step = sql
+        .iter()
+        .find(|statement| statement.contains("bcs_event_scope_epochs"))
+        .expect("scope epoch step must be in the DM creation transaction");
+    assert!(
+        epoch_step.contains("INSERT") && epoch_step.contains("FROM bcs_groups"),
+        "epoch step must be guarded by the canonical group row, got {epoch_step:?}"
+    );
+    assert!(
+        epoch_step.contains("group_id = ?")
+            && epoch_step.contains("env = ?")
+            && epoch_step.contains("dm_pair_key = ?"),
+        "epoch guard must key on group_id+env+dm_pair_key, got {epoch_step:?}"
+    );
+    assert!(
+        !epoch_step.contains("VALUES ("),
+        "epoch step must not be the unguarded row-agnostic upsert, got {epoch_step:?}"
+    );
+    // The guard mirrors the §3.2 participant insert: same target columns,
+    // same WHERE clause shape.
+    let participant_sql: Vec<_> = sql
+        .iter()
+        .filter(|statement| statement.contains("bcs_group_participants"))
+        .collect();
+    assert!(participant_sql.iter().all(|statement| {
+        statement.contains("FROM bcs_groups")
+            && statement.contains("group_id = ?")
+            && statement.contains("dm_pair_key = ?")
+    }));
+}
+
+#[tokio::test]
+async fn group_write_uses_a_non_locking_scope_epoch_insert_so_updates_do_not_serialize_appends() {
+    // 1205 rework regression (P2): the group-scope epoch creation step emitted
+    // by both the create and the update units of work (store_writes.rs upsert_sql)
+    // must use `INSERT IGNORE`, NOT `INSERT ... ON DUPLICATE KEY UPDATE epoch =
+    // epoch`. The append plan takes the epoch row with a shared lock
+    // (`SELECT ... LOCK IN SHARE MODE`); an `ON DUPLICATE KEY UPDATE` no-op still
+    // upgrades to an exclusive (X) lock on an existing row, so every later group
+    // UPDATE (`create_only == false`: participant/label changes, which does not
+    // route through the bounded lock-wait retry) would serialize against — and
+    // wait out — a concurrent append's shared lock on the SAME row, re-introducing
+    // the 1205 lock-wait the append shared-lock change removes. `INSERT IGNORE`
+    // inserts the row at creation (the intended linearization point) and takes
+    // only a shared lock when the row already exists, which is compatible with a
+    // concurrent append's shared lock. The step still runs on the update path so
+    // a legacy group persisted without an epoch row gets one written on its next
+    // upsert; the idempotent INSERT keeps the existing epoch when the row exists.
+    let db = Arc::new(RecordingDbPlugin::with_first_execute_affected_rows(1));
+    let repo = MySqlGroupStore::new(db.clone(), "race".to_string());
+    let group = Group::new(
+        "epoch-insert-ignore",
+        "driver",
+        vec![Participant::bot("driver", ParticipantRole::Driver)],
+    );
+    repo.upsert(group).await.expect("group write via the legacy path");
+
+    let sql = db.transaction_sql.lock().expect("transaction sql");
+    let epoch_step = sql
+        .iter()
+        .find(|statement| statement.contains("bcs_event_scope_epochs"))
+        .expect("the group write unit of work must create the scope epoch row");
+    assert!(
+        epoch_step.contains("INSERT IGNORE"),
+        "the scope epoch step must use INSERT IGNORE (no per-update exclusive lock), got {epoch_step:?}"
+    );
+    assert!(
+        !epoch_step.contains("ON DUPLICATE KEY UPDATE"),
+        "the scope epoch step must NOT use ON DUPLICATE KEY UPDATE (that X-locks the row against a concurrent append's shared lock and re-introduces 1205), got {epoch_step:?}"
+    );
+}
+
+#[tokio::test]
 async fn dm_insert_persists_the_requested_context() {
     let db = Arc::new(RecordingDbPlugin::with_first_execute_affected_rows(1));
     let repo = MySqlGroupStore::new(db.clone(), "local".to_string());

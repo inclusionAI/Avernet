@@ -33,20 +33,45 @@ pub use sql_script::split_sql_statements;
 
 mod transaction;
 pub use transaction::{
-    DbExecuteResult, DbStatement, DbTransactionOptions, DbTransactionParam,
-    DbTransactionStep, DbTransactionStepResult,
+    DbExecuteResult, DbStatement, DbTransactionOptions, DbTransactionParam, DbTransactionStep,
+    DbTransactionStepResult, LockWaitRetryBudget, transaction_with_lock_wait_retry,
 };
+mod mysql_error;
 
 /// Result type for database plugin operations.
 pub type DbResult<T> = Result<T, DbError>;
 
 /// Database plugin failures.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum DbError {
     /// A transactional conditional write did not match its required row count.
     /// This error must be returned before committing, with all steps rolled back.
     #[error("transaction condition failed: expected {expected} affected rows, got {actual}")]
     ConditionFailed { expected: u64, actual: u64 },
+    /// A transactional [`DbTransactionStep::QueryRequired`] returned fewer
+    /// rows than its contract requires. The step failed before any later
+    /// step ran and the whole transaction was rolled back; commit was never
+    /// reached. The SQL is included verbatim so the missing row's scope is
+    /// directly readable from logs.
+    #[error("transaction query returned {actual} rows, required at least {min_rows}: {sql}")]
+    QueryRowsMissing { min_rows: usize, actual: usize, sql: String },
+    /// A statement phase MySQL/InnoDB/OceanBase transaction lock conflict that
+    /// is safe to boundedly replay: a lock wait timeout (server code 1205) or
+    /// a deadlock victim (server code 1213). In both cases the failing
+    /// statement was aborted before it took effect and the whole transaction
+    /// rolled back (for 1213 InnoDB chooses a victim and rolls it back before
+    /// surfacing). Bounded replay of byte-identical idempotent steps is safe
+    /// after a confirmed rollback
+    /// (see [`crate::transaction_with_lock_wait_retry`]); commit phase
+    /// failures never use this variant.
+    #[error("database lock wait timeout: {0}")]
+    LockWaitTimeout(String),
+    /// A transaction failed while committing. The commit outcome is unknown
+    /// and the transaction must never be auto-replayed; callers must
+    /// surface the failure for manual reconciliation.
+    #[error("database commit failed: {0}")]
+    CommitFailed(String),
     /// The caller provided invalid SQL, parameters, or transaction steps.
     #[error("invalid database input: {0}")]
     InvalidInput(String),
@@ -87,6 +112,156 @@ impl DbError {
             _ => false,
         }
     }
+
+    /// Returns true if this error represents an InnoDB/OceanBase transaction
+    /// phase lock conflict that is safe to boundedly replay: a lock wait
+    /// timeout (MySQL error 1205, surfaced through ZDAS as
+    /// `ERROR HY000 (1205): Lock wait timeout exceeded`) **or** a deadlock
+    /// victim (MySQL error 1213, `ERROR 1213 (40001): Deadlock found when
+    /// trying to get lock`). Both abort the failing statement before it
+    /// takes effect and roll the whole transaction back — for 1213 InnoDB
+    /// picks a victim and fully rolls it back before surfacing the error — so
+    /// bounded replay of the same idempotent steps is safe after a *confirmed*
+    /// rollback; every other failure (including ambiguous commit outcomes,
+    /// and any error whose own rollback also failed leaving the end state
+    /// unknown) must not be auto-retried.
+    ///
+    /// The bundled MySQL plugin reports statement phase 1205/1213
+    /// structurally as [`Self::LockWaitTimeout`]; the string fallback below
+    /// still covers foreign access layers that pass the raw backend text
+    /// through as [`Self::Backend`]. Commit phase failures are excluded on
+    /// purpose in both shapes: a failure while committing leaves the outcome
+    /// unknown ([`Self::CommitFailed`]) and must never be replayed.
+    pub fn is_lock_wait_timeout(&self) -> bool {
+        match self {
+            Self::LockWaitTimeout(_) => true,
+            Self::CommitFailed(_) => false,
+            Self::Backend(msg) => {
+                if msg.contains("1062") || msg.contains("UNIQUE constraint failed") {
+                    return false;
+                }
+                // Parse the structured MySQL server-error header via
+                // `mysql_error::mysql_server_error_code` so a stray 1205/1213
+                // numeral cannot enter the retry budget; commit text excluded.
+                let code = mysql_error::mysql_server_error_code(msg);
+                let is_lock_wait = code == Some(1205)
+                    && (msg.contains("Lock wait timeout") || msg.contains("lock wait timeout"));
+                let is_deadlock = code == Some(1213)
+                    && (msg.contains("Deadlock") || msg.contains("deadlock"));
+                (is_lock_wait || is_deadlock)
+                    && !msg.contains("commit mysql transaction")
+                    && !msg.contains("commit transaction failed")
+                    && !msg.contains("Failed to commit transaction")
+                    && !msg.contains("rollback")
+            }
+            _ => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod lock_wait_tests {
+    use super::DbError;
+
+    #[test]
+    fn matches_both_driver_and_access_layer_timeout_forms() {
+        assert!(
+            DbError::Backend(
+                "tx.error: ERROR HY000 (1205): Lock wait timeout exceeded;                  try restarting transaction"
+                    .to_string()
+            )
+            .is_lock_wait_timeout()
+        );
+        assert!(
+            DbError::Backend(
+                "mysql transaction query failed: ERROR 1205 (HY000):                  Lock wait timeout exceeded; try restarting transaction"
+                    .to_string()
+            )
+            .is_lock_wait_timeout()
+        );
+    }
+
+    #[test]
+    fn never_matches_other_timeouts_duplicate_keys_or_commit_failures() {
+        assert!(!DbError::Backend(
+            "ERROR 1205 (HY000): Some unrelated wait timeout wording".to_string()
+        )
+        .is_lock_wait_timeout());
+        assert!(!DbError::Backend(
+            "ERROR 1062 (23000): Duplicate entry for key 'PRIMARY'".to_string()
+        )
+        .is_lock_wait_timeout());
+        assert!(!DbError::Backend(
+            "commit mysql transaction failed: ERROR 1205 (HY000):              Lock wait timeout exceeded"
+                .to_string()
+        )
+        .is_lock_wait_timeout());
+    }
+
+    #[test]
+    fn structured_lock_wait_timeout_variant_matches() {
+        assert!(
+            DbError::LockWaitTimeout(
+                "mysql transaction execute failed: ERROR HY000 (1205): Lock wait timeout exceeded"
+                    .to_string()
+            )
+            .is_lock_wait_timeout()
+        );
+    }
+
+    #[test]
+    fn matches_1213_deadlock_text_from_foreign_access_layers() {
+        // The shared-scope-lock append plan upgrades S locks to X locks on the
+        // event stream row; InnoDB picks a 1213 deadlock victim under
+        // concurrent multi-event appends. Foreign access layers pass the raw
+        // driver text through as Backend, so the predicate must classify the
+        // 1213 form (the bundled MySQL plugin classifies it structurally).
+        assert!(
+            DbError::Backend(
+                "tx.error: ERROR 1213 (40001): Deadlock found when trying to get lock; try restarting transaction".to_string()
+            )
+            .is_lock_wait_timeout()
+        );
+        assert!(
+            DbError::Backend(
+                "mysql prepared transaction execute failed: ERROR HY000 (1213): Deadlock found when trying to get lock"
+                    .to_string()
+            )
+            .is_lock_wait_timeout()
+        );
+    }
+
+    #[test]
+    fn never_matches_1213_unrelated_wording_or_commit_deadlock() {
+        assert!(!DbError::Backend(
+            "ERROR 1213 (40001): some unrelated retryable wording".to_string()
+        )
+        .is_lock_wait_timeout());
+        assert!(!DbError::Backend(
+            "commit mysql transaction failed: ERROR 1213 (40001): Deadlock found when trying to get lock"
+                .to_string()
+        )
+        .is_lock_wait_timeout());
+    }
+
+    #[test]
+    fn commit_failed_variant_is_never_retried_even_with_timeout_text() {
+        assert!(!DbError::CommitFailed(
+            "commit mysql transaction: ERROR HY000 (1205): Lock wait timeout exceeded"
+                .to_string()
+        )
+        .is_lock_wait_timeout());
+    }
+
+    #[test]
+    fn query_rows_missing_is_not_a_lock_wait_timeout() {
+        assert!(!DbError::QueryRowsMissing {
+            min_rows: 1,
+            actual: 0,
+            sql: "SELECT epoch FROM bcs_event_scope_epochs".to_string(),
+        }
+        .is_lock_wait_timeout());
+    }
 }
 
 /// Database scalar value used for SQL parameters and row columns.
@@ -102,7 +277,6 @@ pub enum DbValue {
 }
 
 /// SQL syntax flavor selected by service-owned stores.
-///
 /// This is not a backend capability negotiation mechanism. `DbPlugin` still
 /// receives raw SQL as-is; services use this enum only to choose their own SQL
 /// branch when they intentionally support both MySQL-compatible backends and local SQLite.

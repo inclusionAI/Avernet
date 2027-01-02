@@ -616,7 +616,17 @@ impl MySqlMessageStore {
         let db = self.db.clone();
         let held = guards.clone();
         let transaction = tokio::spawn(async move {
-            let result = db.transaction(steps).await;
+            // CR fix (1205 rework, major): the delivery write embeds the
+            // group scope shared-lock append plans, so it shares the db-api
+            // bounded lock-wait replay budget inside this guarded task;
+            // the capacity/session guards are only dropped after the whole
+            // budget (including backoff) settles.
+            let result = bcs_db_api::transaction_with_lock_wait_retry(
+                db.as_ref(),
+                steps,
+                bcs_db_api::LockWaitRetryBudget::DEFAULT_GROUP_APPEND,
+            )
+            .await;
             drop(held);
             result
         }.in_current_span()).await.map_err(storage)?;

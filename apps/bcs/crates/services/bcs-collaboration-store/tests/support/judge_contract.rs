@@ -108,6 +108,17 @@ async fn sqlite_judge_result_audit_and_public_event_commit_atomically() {
     bootstrap_migrations::run_sqlite_migrations(db.as_ref()).await.unwrap();
     let store = MySqlCollaborationStore::sqlite(db.clone(), "test".into());
     let mut run = test_run(); run.status = StateMachineRunStatus::Running;
+    // CR fix (1205 rework, blocker): the group-scoped append shared lock is
+    // fail-closed on a missing scope epoch row; production creation paths
+    // write the row in the same unit of work as the group row. Seed the
+    // test group's epoch row like the creation path / backfill migration
+    // would for an existing group.
+    db.execute(DbStatement::new(
+        "INSERT INTO bcs_event_scope_epochs (env, scope_type, scope_id, epoch) \
+         VALUES ('test', 'group', 'group-1', 0)",
+    ))
+    .await
+    .unwrap();
     let id = run.run_id.clone();
     let node = serde_json::from_value(json!({"run_id": id, "node_id": "judge", "status": "running", "attempt": 0})).unwrap();
     store.create_run(run, vec![node]).await.unwrap();

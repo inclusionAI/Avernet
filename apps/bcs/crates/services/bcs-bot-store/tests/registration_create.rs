@@ -416,12 +416,14 @@ impl DbPlugin for ControlledDb {
             .iter()
             .map(|step| match step {
                 DbTransactionStep::Query(statement)
+                | DbTransactionStep::QueryRequired { statement, .. }
                 | DbTransactionStep::Execute(statement) => {
                     statement.sql().to_string()
                 }
                 DbTransactionStep::ExecuteChecked { statement, .. } => {
                     statement.sql().to_string()
                 }
+                _ => unreachable!("unsupported DbTransactionStep variant in registration create recorder"),
             })
             .collect();
         {

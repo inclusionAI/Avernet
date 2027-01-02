@@ -201,7 +201,7 @@ mod sql_events;
 
 mod sql_mapping;
 use sql_mapping::{
-    snapshot_column, current_millis, optional_u64_value, run_insert_params, build_guarded_node_runs_inserts, build_node_runs_insert, row_to_state_machine_run, row_to_state_machine_node_run, row_to_delivery_correlation, row_to_collaboration_event, db_plugin_error, db_string, db_u64, run_status_to_str, parse_node_status,
+    snapshot_column, current_millis, optional_u64_value, run_insert_params, build_guarded_node_runs_inserts, row_to_state_machine_run, row_to_state_machine_node_run, row_to_delivery_correlation, row_to_collaboration_event, db_plugin_error, db_string, db_u64, run_status_to_str, parse_node_status,
 };
 
 mod sql_node_state;
