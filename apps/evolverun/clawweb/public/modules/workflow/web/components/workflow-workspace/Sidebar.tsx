@@ -6,6 +6,7 @@ type WorkspaceIcon = WorkspaceView
 type NavItem = { key: WorkspaceView; label: string; icon: WorkspaceIcon; count?: number }
 
 interface SidebarProps {
+  guardianRsiEnabled?: boolean
   activeView: WorkspaceView
   onViewChange: (view: WorkspaceView) => void
   isAdmin: boolean
@@ -43,14 +44,14 @@ function NavButton({ item, active, onClick, compact = false }: { item: NavItem; 
   </button>
 }
 
-export default function Sidebar({ activeView, onViewChange, isAdmin, isBenchAdmin = false, hasWorkflow, counts, compact = false }: SidebarProps) {
+export default function Sidebar({ guardianRsiEnabled = true, activeView, onViewChange, isAdmin, isBenchAdmin = false, hasWorkflow, counts, compact = false }: SidebarProps) {
   const analysisItems: NavItem[] = [
     { key: 'overview', label: '运行概览', icon: 'overview' },
     { key: 'compression', label: '上下文压缩', icon: 'compression' },
     { key: 'diagnosis', label: '问题与优化', icon: 'diagnosis', count: counts?.diagnosis },
     { key: 'remedies', label: '可复用经验', icon: 'remedies', count: counts?.remedies },
-    { key: 'guardian-rsi', label: 'Guardian RSI', icon: 'guardian-rsi' },
   ]
+  if (guardianRsiEnabled) analysisItems.push({ key: 'guardian-rsi', label: 'Guardian RSI', icon: 'guardian-rsi' })
   const configItems: NavItem[] = [
     { key: 'editor', label: '编辑器', icon: 'editor' },
     { key: 'management', label: '管理设置', icon: 'management' },
@@ -69,7 +70,7 @@ export default function Sidebar({ activeView, onViewChange, isAdmin, isBenchAdmi
         {isAdmin && <NavButton compact={compact} item={{ key: 'dashboard', label: '数据大盘', icon: 'dashboard' }} active={activeView === 'dashboard'} onClick={() => onViewChange('dashboard')} />}
         <NavButton compact={compact} item={{ key: 'workbench', label: '工作台', icon: 'workbench' }} active={activeView === 'workbench'} onClick={() => onViewChange('workbench')} />
         {isAdmin && <NavButton compact={compact} item={{ key: 'todo-admin', label: '待办管理', icon: 'todo-admin' }} active={activeView === 'todo-admin'} onClick={() => onViewChange('todo-admin')} />}
-        {isAdmin && <NavButton compact={compact} item={{ key: 'guardian-rsi-global', label: 'Guardian RSI 全局', icon: 'guardian-rsi-global' }} active={activeView === 'guardian-rsi-global'} onClick={() => onViewChange('guardian-rsi-global')} />}
+        {guardianRsiEnabled && isAdmin && <NavButton compact={compact} item={{ key: 'guardian-rsi-global', label: 'Guardian RSI 全局', icon: 'guardian-rsi-global' }} active={activeView === 'guardian-rsi-global'} onClick={() => onViewChange('guardian-rsi-global')} />}
         {(isAdmin || isBenchAdmin) && <NavButton compact={compact} item={{ key: 'compression-experiment', label: '上下文压缩实验', icon: 'compression-experiment' }} active={activeView === 'compression-experiment'} onClick={() => onViewChange('compression-experiment')} />}
       </div>
 

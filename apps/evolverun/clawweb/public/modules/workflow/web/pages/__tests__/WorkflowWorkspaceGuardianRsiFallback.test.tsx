@@ -53,6 +53,7 @@ vi.mock('../Dashboard', () => ({ default: () => <div>管理员大盘内容</div>
 import WorkflowWorkspace from '../WorkflowWorkspace'
 
 afterEach(() => {
+  queryHooks.user.mockReset()
   vi.clearAllMocks()
   vi.unstubAllGlobals()
 })
@@ -72,4 +73,20 @@ it('uses the real workflow Guardian dashboard after a non-admin scope=all fallba
   expect(screen.queryByText('全局视图（仅管理员）')).toBeNull()
   expect(guardianRsiApi.getStats).toHaveBeenCalledWith({ workflowId: 'wf-1' })
   expect(guardianRsiApi.listEpisodes).toHaveBeenCalledWith({ workflowId: 'wf-1', limit: 30 })
+})
+
+it.each([
+  [true, '&scope=all'],
+  [true, ''],
+  [false, ''],
+  [false, '&scope=all'],
+] as const)('hides both Guardian views and falls back on unsupported hosts (admin=%s, scope=%s)', (isAdmin, scope) => {
+  queryHooks.user.mockReturnValue({ userId: 'user-1', isAdmin })
+  const path = `/workflows/workspace?workflowId=wf-1&tab=guardian-rsi${scope}`
+  render(<MemoryRouter initialEntries={[path]}><WorkflowWorkspace guardianRsiEnabled={false} /></MemoryRouter>)
+
+  expect(screen.getByText('运行概览内容')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Guardian RSI/ })).not.toBeInTheDocument()
+  expect(guardianRsiApi.getStats).not.toHaveBeenCalled()
+  expect(guardianRsiApi.listEpisodes).not.toHaveBeenCalled()
 })
