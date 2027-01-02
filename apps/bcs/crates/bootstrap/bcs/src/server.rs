@@ -349,7 +349,7 @@ mod tests {
         assert!(outcome.deleted);
         assert_eq!(
             cleanup.deleted_bot_ids.lock().await.as_slice(),
-            &[bot.bot_uuid, "bot-ref-1".to_string()]
+            &[bot.bot_uuid]
         );
     }
 

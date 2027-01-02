@@ -238,7 +238,7 @@ async fn delete_provider_bot_cleans_channel_bindings_for_deleted_bot() {
     assert_eq!(outcome.bot_uuid, bot_uuid);
     assert_eq!(
         ctx.cleanup.deleted_bot_ids.lock().await.as_slice(),
-        &[bot_uuid.clone(), "bot-ref-1".to_string()]
+        &[bot_uuid.clone()]
     );
     assert_eq!(
         ctx.catalog_cleanup.deleted_bot_ids.lock().await.as_slice(),
@@ -290,8 +290,9 @@ async fn delete_provider_bot_keeps_bindings_for_other_bots() {
         .expect("delete provider bot");
 
     let cleaned = ctx.cleanup.deleted_bot_ids.lock().await.clone();
-    assert_eq!(cleaned, vec![bot_uuid_1, "bot-ref-1".to_string()]);
+    assert_eq!(cleaned, vec![bot_uuid_1]);
     assert!(!cleaned.contains(&bot_uuid_2));
+    assert!(!cleaned.contains(&"bot-ref-1".to_string()));
     assert!(!cleaned.contains(&"bot-ref-2".to_string()));
 }
 
@@ -428,7 +429,8 @@ async fn delete_provider_bot_channel_bindings_enforces_scope_and_is_idempotent()
     let (provider_id, admin_token) = register_provider(&ctx).await;
     let (other_provider_id, other_token) = register_provider(&ctx).await;
 
-    // 1. Registered bot on non-allowlisted provider cleans both bot_uuid and provider_bot_ref.
+    // 1. Registered bot on non-allowlisted provider cleans ONLY its resolved bot_uuid
+    // (never an arbitrary self-chosen provider_bot_ref).
     let bot_uuid = register_provider_bot(&ctx, &provider_id, &admin_token, "bot_a:u1").await;
     let outcome = ctx
         .management
@@ -440,10 +442,10 @@ async fn delete_provider_bot_channel_bindings_enforces_scope_and_is_idempotent()
         })
         .await
         .expect("clean registered bot bindings");
-    assert_eq!(outcome.deleted_count, 2);
+    assert_eq!(outcome.deleted_count, 1);
     assert_eq!(
         ctx.cleanup.deleted_bot_ids.lock().await.as_slice(),
-        &[bot_uuid.clone(), "bot_a:u1".to_string()]
+        &[bot_uuid.clone()]
     );
 
     // 2. Non-allowlisted provider cannot clean an unregistered bot target.
@@ -565,8 +567,17 @@ async fn delete_provider_bot_channel_bindings_enforces_scope_and_is_idempotent()
         &[plugin_owned_ref.to_string()]
     );
 
-    // 4c. Malformed provider_bot_ref is rejected with InvalidOperation.
-    for bad_ref in ["", "bot_a:u1/../../x", "bot_a:u1 bad", "bot_a:u1?q=1"] {
+    // 4c. Malformed provider_bot_ref (including semicolons, spaces, traversal, overlong)
+    // is rejected with InvalidOperation.
+    let overlong = format!("bot:{}", "a".repeat(260));
+    for bad_ref in [
+        "",
+        "bot_a:u1/../../x",
+        "bot_a:u1 bad",
+        "bot_a:u1?q=1",
+        "bot_a:u1;admin=1",
+        overlong.as_str(),
+    ] {
         let err = ctx
             .management
             .delete_provider_bot_channel_bindings(DeleteProviderBotChannelBindingsCommand {
@@ -607,5 +618,144 @@ async fn delete_provider_bot_channel_bindings_enforces_scope_and_is_idempotent()
     assert_eq!(
         ctx.cleanup.deleted_bot_ids.lock().await.as_slice(),
         &["unregistered:u1".to_string(), "unregistered:u1".to_string()]
+    );
+}
+
+#[tokio::test]
+async fn non_allowlisted_provider_cannot_spoof_external_target_via_provider_bot_ref() {
+    let ctx = test_context();
+    let (attacker_provider_id, attacker_token) = register_provider(&ctx).await;
+
+    // Non-allowlisted provider registers self-chosen provider_bot_refs colliding with
+    // external unregistered owner-suffixed and bare targets (receiving random bot_uuids).
+    for spoofed_ref in ["victim_unregistered:alice", "default"] {
+        ctx.cleanup.deleted_bot_ids.lock().await.clear();
+        let attacker_bot_uuid =
+            register_provider_bot(&ctx, &attacker_provider_id, &attacker_token, spoofed_ref).await;
+        assert_ne!(attacker_bot_uuid, spoofed_ref);
+
+        let cb_outcome = ctx
+            .management
+            .delete_provider_bot_channel_bindings(DeleteProviderBotChannelBindingsCommand {
+                provider_id: attacker_provider_id.clone(),
+                provider_admin_token: attacker_token.clone(),
+                provider_bot_ref: spoofed_ref.to_string(),
+                allow_unbound_owner_suffixed_bot: false,
+            })
+            .await
+            .expect("clean own registered bot_uuid");
+        assert_eq!(cb_outcome.deleted_count, 1);
+        assert_eq!(
+            ctx.cleanup.deleted_bot_ids.lock().await.as_slice(),
+            &[attacker_bot_uuid.clone()]
+        );
+
+        ctx.cleanup.deleted_bot_ids.lock().await.clear();
+        ctx.management
+            .delete_provider_bot(DeleteProviderBotCommand {
+                provider_id: attacker_provider_id.clone(),
+                provider_admin_token: attacker_token.clone(),
+                provider_bot_ref: spoofed_ref.to_string(),
+                allow_unbound_owner_suffixed_bot: false,
+            })
+            .await
+            .expect("delete own registered bot");
+        assert_eq!(
+            ctx.cleanup.deleted_bot_ids.lock().await.as_slice(),
+            &[attacker_bot_uuid]
+        );
+    }
+}
+
+#[tokio::test]
+async fn allowlisted_provider_extra_ref_cleanup_protects_active_independent_bot() {
+    let ctx = test_context();
+    let (provider_id, admin_token) = register_provider(&ctx).await;
+
+    // Case 1: Active independent (non-provider) bot occupies `independent_victim:alice`,
+    // while allowlisted provider has a distinct bot_uuid bound to that same provider_bot_ref.
+    let independent_id = "independent_victim:alice";
+    ctx.registry
+        .register_with_owner_and_token(
+            independent_id.to_string(),
+            BotCapabilities::default(),
+            "alice",
+            "independent-token",
+        )
+        .await
+        .expect("seed active independent bot");
+
+    let provider_bot_uuid =
+        register_provider_bot(&ctx, &provider_id, &admin_token, independent_id).await;
+    assert_ne!(provider_bot_uuid, independent_id);
+
+    ctx.cleanup.deleted_bot_ids.lock().await.clear();
+    let cb_outcome = ctx
+        .management
+        .delete_provider_bot_channel_bindings(DeleteProviderBotChannelBindingsCommand {
+            provider_id: provider_id.clone(),
+            provider_admin_token: admin_token.clone(),
+            provider_bot_ref: independent_id.to_string(),
+            allow_unbound_owner_suffixed_bot: true,
+        })
+        .await
+        .expect("clean only provider bot_uuid");
+    assert_eq!(cb_outcome.deleted_count, 1);
+    assert_eq!(
+        ctx.cleanup.deleted_bot_ids.lock().await.as_slice(),
+        &[provider_bot_uuid.clone()]
+    );
+
+    ctx.cleanup.deleted_bot_ids.lock().await.clear();
+    ctx.management
+        .delete_provider_bot(DeleteProviderBotCommand {
+            provider_id: provider_id.clone(),
+            provider_admin_token: admin_token.clone(),
+            provider_bot_ref: independent_id.to_string(),
+            allow_unbound_owner_suffixed_bot: true,
+        })
+        .await
+        .expect("delete provider bot without touching independent bot");
+    assert_eq!(
+        ctx.cleanup.deleted_bot_ids.lock().await.as_slice(),
+        &[provider_bot_uuid]
+    );
+
+    // Case 2: Allowlisted provider with distinct bot_uuid and no active independent/foreign
+    // bot at the owner-suffixed ref cleans both bot_uuid and provider_bot_ref.
+    let alias_ref = "legacy_alias:bob";
+    let alias_bot_uuid = register_provider_bot(&ctx, &provider_id, &admin_token, alias_ref).await;
+    assert_ne!(alias_bot_uuid, alias_ref);
+
+    ctx.cleanup.deleted_bot_ids.lock().await.clear();
+    let alias_outcome = ctx
+        .management
+        .delete_provider_bot_channel_bindings(DeleteProviderBotChannelBindingsCommand {
+            provider_id: provider_id.clone(),
+            provider_admin_token: admin_token.clone(),
+            provider_bot_ref: alias_ref.to_string(),
+            allow_unbound_owner_suffixed_bot: true,
+        })
+        .await
+        .expect("allowlisted provider cleans both bot_uuid and free owner-suffixed ref");
+    assert_eq!(alias_outcome.deleted_count, 2);
+    assert_eq!(
+        ctx.cleanup.deleted_bot_ids.lock().await.as_slice(),
+        &[alias_bot_uuid.clone(), alias_ref.to_string()]
+    );
+
+    ctx.cleanup.deleted_bot_ids.lock().await.clear();
+    ctx.management
+        .delete_provider_bot(DeleteProviderBotCommand {
+            provider_id,
+            provider_admin_token: admin_token,
+            provider_bot_ref: alias_ref.to_string(),
+            allow_unbound_owner_suffixed_bot: true,
+        })
+        .await
+        .expect("allowlisted provider delete cleans both targets");
+    assert_eq!(
+        ctx.cleanup.deleted_bot_ids.lock().await.as_slice(),
+        &[alias_bot_uuid, alias_ref.to_string()]
     );
 }

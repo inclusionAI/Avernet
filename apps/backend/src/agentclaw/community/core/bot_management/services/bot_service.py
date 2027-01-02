@@ -4825,6 +4825,13 @@ class BotService(BotServiceProtocol):
         bot: Dict[str, Any] | None = None,
     ) -> None:
         """Best-effort sync of local bot deletion and BCN channel-binding cleanup."""
+        if bot_id == "default":
+            logger.info(
+                "[bot_service._sync_provider_bot_delete_to_bcn] "
+                "Skipping BCN provider delete for protected default bot: owner_workno=%s",
+                user_id,
+            )
+            return
         address = {} if provider_bot_ref is None else {"provider_bot_ref": provider_bot_ref}
         primary_ref = (
             provider_bot_ref if provider_bot_ref is not None else f"{bot_id}:{user_id}"
@@ -4859,7 +4866,7 @@ class BotService(BotServiceProtocol):
                 exc_info=True,
             )
 
-        if skipped or bot_id == "default":
+        if skipped:
             return
 
         cleanup_targets: list[str] = []

@@ -79,10 +79,30 @@ class TestBcnChannelBindingTargetsHelper:
         assert bcn_channel_binding_targets(default_bot, "u001", "default:u001") == []
 
     def test_channel_cleanup_identity_ids_deduplicates_and_excludes_shared_default(self):
-        bot = {"owner_id": "u001", "entity_id": "staff_u001"}
+        bot = {
+            "bot_id": "svc_1",
+            "owner_id": "u001",
+            "entity_id": "staff_u001",
+            "ext": {"bcn_provider_bot_ref": "svc_1:old_personal_owner"},
+        }
         assert channel_cleanup_identity_ids(
             bot, "u001", ("aideskdingding", "staff_u001", "")
-        ) == ["staff_u001", "u001"]
+        ) == ["staff_u001", "u001", "old_personal_owner"]
+
+        # Mismatched bot_id or shared template suffix in stored ref must be ignored.
+        mismatched = {
+            "bot_id": "svc_1",
+            "owner_id": "u001",
+            "ext": {"bcn_provider_bot_ref": "other_bot:foreign_owner"},
+        }
+        assert channel_cleanup_identity_ids(mismatched, "u001") == ["u001"]
+
+        shared_ref = {
+            "bot_id": "svc_1",
+            "owner_id": "u001",
+            "ext": {"bcn_provider_bot_ref": "svc_1:aideskdingding"},
+        }
+        assert channel_cleanup_identity_ids(shared_ref, "u001") == ["u001"]
 
 
 class TestBcnServiceChannelBindingsCleanup:
@@ -165,9 +185,13 @@ class TestBcnServiceChannelBindingsCleanup:
             ("bot_001", "u001", "bot_001:u001?x=1"),
             ("bot_001", "u001", "bot_001:u001#frag"),
             ("bot_001", "u001", "bot_001:u001 space"),
+            ("bot_001", "u001", "bot_001:u001;admin=1"),
+            ("bot_001", "u001", "bot_001:" + "a" * 260),
+            ("bot_001", "u001", "bot_001:u001@host"),
             ("", "u001", None),
             ("bot_001", "", None),
             ("bot_001", "u001/../x", None),
+            ("bot_001", "u001;x=1", None),
         ],
     )
     def test_rejects_invalid_or_unsafe_provider_bot_ref(
@@ -343,7 +367,71 @@ class TestBotServiceDeleteBcnChannelCleanup:
         ]
         assert called_refs == ["bot001:staff_user001", "bot001:user001"]
 
-    def test_default_bot_skips_local_and_extra_bcn_channel_cleanup(self):
+    def test_delete_handed_off_service_bot_cleans_original_owner_channel_rows(
+        self, tmp_path
+    ):
+        db = _make_db(tmp_path)
+        channel_repo = ChannelRepository(db)
+        cleanup_service = BotCleanupService(
+            skill_repo=MagicMock(delete_by_bot_id=MagicMock(return_value=0)),
+            skill_set_repo=MagicMock(delete_by_bot_id=MagicMock(return_value=0)),
+            desired_state_repo=MagicMock(
+                purge_bot_installations=MagicMock(return_value={"skills": 0, "mcps": 0})
+            ),
+            startup_script_purge=MagicMock(delete=MagicMock(return_value=False)),
+            channel_repo=channel_repo,
+        )
+        ch_old_owner = channel_repo.insert_channel(
+            type="dingding",
+            description="personal-stage-bcn",
+            identity_id="staff_original_owner",
+            bind_bot_id="svc_handoff_1",
+            config={"binding_mode": "bcn_gateway", "robot_code": "r_old"},
+            status="1",
+            stage="draft",
+        )
+        ch_new_owner = channel_repo.insert_channel(
+            type="dingding",
+            description="service-stage-bcn",
+            identity_id="svc_entity_1",
+            bind_bot_id="svc_handoff_1",
+            config={"binding_mode": "bcn_gateway", "robot_code": "r_new"},
+            status="1",
+            stage="online",
+        )
+        ch_shared = channel_repo.insert_channel(
+            type="dingding",
+            description="shared-template",
+            identity_id="aideskdingding",
+            bind_bot_id="svc_handoff_1",
+            config={"binding_mode": "bcn_gateway"},
+            status="1",
+        )
+
+        svc = _make_service()
+        svc._cleanup_service = cleanup_service
+        bot = _make_bot(
+            bot_id="svc_handoff_1",
+            binding_id=None,
+            owner_id="new_owner_002",
+            entity_id="svc_entity_1",
+            bot_type="service",
+            ext={"bcn_provider_bot_ref": "svc_handoff_1:staff_original_owner"},
+        )
+        svc._repository.get_by_id_and_owner.return_value = bot
+        svc._passport_plugin.destroy_passport.return_value = None
+        svc._repository.soft_delete_by_owner.return_value = True
+        svc._bcn_service.delete_provider_bot.return_value = {"deleted": True}
+        svc._bcn_service.delete_provider_bot_channel_bindings.return_value = {
+            "deleted_count": 0
+        }
+
+        assert svc.delete_bot("svc_handoff_1", "new_owner_002") is True
+        assert channel_repo.get_by_id(ch_old_owner).deleted == 1
+        assert channel_repo.get_by_id(ch_new_owner).deleted == 1
+        assert channel_repo.get_by_id(ch_shared).deleted == 0
+
+    def test_default_bot_skips_bcn_and_local_channel_cleanup(self):
         svc = _make_service()
         bot = _make_bot(
             bot_id="default",
@@ -354,9 +442,9 @@ class TestBotServiceDeleteBcnChannelCleanup:
         svc._repository.get_by_id_and_owner.return_value = bot
         svc._passport_plugin.destroy_passport.return_value = None
         svc._repository.soft_delete_by_owner.return_value = True
-        svc._bcn_service.delete_provider_bot.return_value = {"deleted": True}
 
         assert svc.delete_bot("default", "user001") is True
+        svc._bcn_service.delete_provider_bot.assert_not_called()
         svc._bcn_service.delete_provider_bot_channel_bindings.assert_not_called()
         svc._cleanup_service.cleanup_single_bot_data.assert_not_called()
         svc._cleanup_service.cleanup_bot_channels.assert_not_called()
@@ -513,3 +601,103 @@ class TestDesktopBotDeleteBcnAndChannelCleanup:
         )
         mocks["bot_service"]._sync_provider_bot_delete_to_bcn.assert_not_called()
         mocks["bot_service"]._cleanup_bot_associated_data.assert_not_called()
+
+    def test_desktop_delete_cleans_real_channel_repository_rows_and_preserves_other_bots(
+        self, tmp_path
+    ):
+        db = _make_db(tmp_path)
+        channel_repo = ChannelRepository(db)
+        cleanup_service = BotCleanupService(
+            skill_repo=MagicMock(delete_by_bot_id=MagicMock(return_value=0)),
+            skill_set_repo=MagicMock(delete_by_bot_id=MagicMock(return_value=0)),
+            desired_state_repo=MagicMock(
+                purge_bot_installations=MagicMock(return_value={"skills": 0, "mcps": 0})
+            ),
+            startup_script_purge=MagicMock(delete=MagicMock(return_value=False)),
+            channel_repo=channel_repo,
+        )
+        ch_entity = channel_repo.insert_channel(
+            type="dingding",
+            description="desktop-entity-bcn",
+            identity_id="staff_u001",
+            bind_bot_id="desktop_bot_real",
+            config={"binding_mode": "bcn_gateway", "robot_code": "r_desk_1"},
+            status="1",
+            stage="draft",
+        )
+        ch_owner = channel_repo.insert_channel(
+            type="dingding",
+            description="desktop-owner-bcn",
+            identity_id="u001",
+            bind_bot_id="desktop_bot_real",
+            config={"binding_mode": "bcn_gateway", "robot_code": "r_desk_2"},
+            status="1",
+            stage=None,
+        )
+        ch_other_bot = channel_repo.insert_channel(
+            type="dingding",
+            description="other-desktop-bot",
+            identity_id="staff_u001",
+            bind_bot_id="desktop_bot_other",
+            config={"binding_mode": "bcn_gateway", "robot_code": "r_other"},
+            status="1",
+        )
+        ch_shared = channel_repo.insert_channel(
+            type="dingding",
+            description="shared-default",
+            identity_id="aideskdingding",
+            bind_bot_id="desktop_bot_real",
+            config={"binding_mode": "bcn_gateway"},
+            status="1",
+        )
+
+        real_bot_service = _make_service()
+        real_bot_service._cleanup_service = cleanup_service
+        real_bot_service._bcn_service.delete_provider_bot.return_value = {"deleted": True}
+        real_bot_service._bcn_service.delete_provider_bot_channel_bindings.return_value = {
+            "deleted_count": 1
+        }
+
+        desktop_service, mocks = _make_desktop_service_with_mocks()
+        desktop_service._bot_service_provider = lambda: real_bot_service
+
+        binding = MagicMock(
+            id=7,
+            bot_id="desktop_bot_real",
+            device_id="m-007",
+            entity_id="staff_u001",
+            entity_type="staff",
+            status="ACTIVE",
+            device_props={},
+        )
+        bot = {
+            "bot_id": "desktop_bot_real",
+            "device_id": "m-007",
+            "binding_id": 7,
+            "owner_id": "u001",
+            "entity_id": "staff_u001",
+            "bot_type": "desktop",
+            "env": "pre",
+            "ext": {},
+        }
+        mocks["bot_repo"].get_by_id_and_owner.return_value = bot
+        mocks["bot_repo"].soft_delete_by_owner.return_value = True
+        mocks["binding_repo"].get_by_id.return_value = binding
+        mocks["baas"].destroy_bot.return_value = {}
+
+        result = desktop_service.delete(bot_id="desktop_bot_real", user_id="u001")
+
+        assert result["status"] == "DELETED"
+        assert channel_repo.get_by_id(ch_entity).deleted == 1
+        assert channel_repo.get_by_id(ch_owner).deleted == 1
+        assert channel_repo.get_by_id(ch_other_bot).deleted == 0
+        assert channel_repo.get_by_id(ch_shared).deleted == 0
+        real_bot_service._bcn_service.delete_provider_bot.assert_called_once_with(
+            teamclaw_bot_uuid="desktop_bot_real",
+            owner_workno="u001",
+        )
+        real_bot_service._bcn_service.delete_provider_bot_channel_bindings.assert_called_once_with(
+            teamclaw_bot_uuid="desktop_bot_real",
+            owner_workno="u001",
+            provider_bot_ref="desktop_bot_real:staff_u001",
+        )

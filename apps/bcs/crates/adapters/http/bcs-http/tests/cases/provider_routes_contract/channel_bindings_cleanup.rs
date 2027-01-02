@@ -212,3 +212,96 @@ async fn delete_provider_bot_channel_bindings_route_cleans_idempotently_and_guar
         vec!["bnd_other".to_string()]
     );
 }
+
+#[tokio::test]
+async fn delete_provider_bot_channel_bindings_route_returns_403_and_400_guardrail_errors() {
+    let provider_a = "prv_cleanup_owner_a".to_string();
+    let provider_b = "prv_cleanup_owner_b".to_string();
+    let token_a = "admin-token-a";
+    let token_b = "admin-token-b";
+    let TestApp {
+        app,
+        provider_repo,
+        provider_credentials,
+        channel_binding_cleanup,
+        _temp_dir,
+        ..
+    } = test_app_with_allowed_switch_provider_ids(vec![provider_a.clone(), provider_b.clone()]);
+    seed_allowed_provider(&provider_repo, &provider_credentials, &provider_a, token_a).await;
+    seed_allowed_provider(&provider_repo, &provider_credentials, &provider_b, token_b).await;
+
+    let bot_a = register_provider_bot(&app, &provider_a, token_a, "owned_a:staff_u1").await;
+    assert_eq!(bot_a["bot_uuid"], "owned_a:staff_u1");
+    channel_binding_cleanup
+        .seed("owned_a:staff_u1", &["bnd_a1"])
+        .await;
+
+    // 1. Cross-provider (allowlisted provider_b targeting provider_a's bot) -> 403 provider_id_mismatch.
+    let mismatch = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!(
+                    "/providers/{provider_b}/bots/owned_a:staff_u1/channel-bindings"
+                ))
+                .header("authorization", format!("Bearer {token_b}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mismatch.status(), StatusCode::FORBIDDEN);
+    let mismatch_body = response_json(mismatch).await;
+    assert_eq!(mismatch_body["error"], "provider_id_mismatch");
+    assert_eq!(
+        channel_binding_cleanup.remaining("owned_a:staff_u1").await,
+        vec!["bnd_a1".to_string()]
+    );
+
+    // 2. Invalid provider_bot_ref (semicolon) and bare non-owner-suffixed ref -> 400.
+    for bad_ref in ["bad_ref;admin=1", "bare_bot_id"] {
+        let bad = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(format!(
+                        "/providers/{provider_a}/bots/{bad_ref}/channel-bindings"
+                    ))
+                    .header("authorization", format!("Bearer {token_a}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad.status(), StatusCode::BAD_REQUEST, "ref={bad_ref}");
+    }
+
+    // 3. Disabled provider -> 403 provider_disabled.
+    provider_repo
+        .update_provider_disabled(&provider_a, true, 1)
+        .await
+        .expect("disable provider")
+        .expect("provider record exists");
+    let disabled = app
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!(
+                    "/providers/{provider_a}/bots/owned_a:staff_u1/channel-bindings"
+                ))
+                .header("authorization", format!("Bearer {token_a}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(disabled.status(), StatusCode::FORBIDDEN);
+    let disabled_body = response_json(disabled).await;
+    assert_eq!(disabled_body["error"], "provider_disabled");
+    assert_eq!(
+        channel_binding_cleanup.remaining("owned_a:staff_u1").await,
+        vec!["bnd_a1".to_string()]
+    );
+}

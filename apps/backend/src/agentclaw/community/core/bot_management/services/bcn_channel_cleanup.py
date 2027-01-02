@@ -7,6 +7,7 @@ error contracts.
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any, Dict
 
 import httpx
@@ -27,16 +28,12 @@ if TYPE_CHECKING:
 logger = get_logger()
 
 
-def _has_unsafe_ref_chars(value: str) -> bool:
-    if ".." in value:
-        return True
-    return any(
-        ch in ("/", "\\", "?", "#", "%")
-        or ch.isspace()
-        or ord(ch) < 32
-        or ord(ch) == 127
-        for ch in value
-    )
+# Matches BCS ``validate_external_id``: 1..=256 ASCII alphanumeric or ``- _ . :``.
+_EXTERNAL_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,256}$")
+
+
+def _is_valid_external_ref(value: str) -> bool:
+    return ".." not in value and bool(_EXTERNAL_ID_RE.match(value))
 
 
 def _resolve_provider_bot_ref(
@@ -69,7 +66,7 @@ def _resolve_provider_bot_ref(
         ):
             raise BcnServiceError("Invalid provider_bot_ref")
         resolved = provider_bot_ref
-    if _has_unsafe_ref_chars(resolved):
+    if not _is_valid_external_ref(resolved):
         raise BcnServiceError("Invalid provider_bot_ref")
     return resolved
 

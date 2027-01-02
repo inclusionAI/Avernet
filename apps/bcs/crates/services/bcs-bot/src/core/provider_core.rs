@@ -644,7 +644,7 @@ fn generated_id(prefix: &str) -> String {
     format!("{}_{}", prefix, uuid::Uuid::new_v4().simple())
 }
 
-fn validate_external_id(kind: &str, value: &str) -> ServiceResult<()> {
+pub(crate) fn validate_external_id(kind: &str, value: &str) -> ServiceResult<()> {
     let valid = !value.is_empty()
         && value.len() <= 256
         && value

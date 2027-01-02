@@ -88,13 +88,30 @@ def channel_cleanup_identity_ids(
 ) -> list[str]:
     """Return deduplicated ``ac_channel_config.identity_id`` values scoped to this Bot.
 
-    Excludes the shared default template identity ``aideskdingding``.
+    Includes any valid original-owner suffix preserved in
+    ``ext["bcn_provider_bot_ref"]`` (for personal-to-service bots handed off to
+    a new owner) and excludes the shared default template identity
+    ``aideskdingding``.
     """
+    bot_id = str(bot.get("bot_id") or "").strip()
+    ext = bot.get("ext")
+    stored_ref = ext.get("bcn_provider_bot_ref") if isinstance(ext, Mapping) else None
+    stored_identity: str | None = None
+    if (
+        bot_id
+        and isinstance(stored_ref, str)
+        and stored_ref.startswith(f"{bot_id}:")
+    ):
+        suffix = stored_ref[len(bot_id) + 1 :]
+        if suffix.strip() and suffix == suffix.strip():
+            stored_identity = suffix
+
     identities: list[str] = []
     for raw in (
         bot.get("entity_id"),
         bot.get("owner_id"),
         owner_id,
+        stored_identity,
         *extra_identity_ids,
     ):
         if not isinstance(raw, str):

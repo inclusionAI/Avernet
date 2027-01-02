@@ -88,19 +88,25 @@ impl ProviderManagement {
         provider_bot_ref: &str,
         allow_unbound_owner_suffixed_bot: bool,
     ) -> ServiceResult<bool> {
-        if provider_bot_ref.trim().is_empty() {
+        // Non-allowlisted providers receive BCS-assigned bot_uuids and may only
+        // clean bindings for their resolved bot_uuid, never an arbitrary
+        // self-chosen provider_bot_ref.
+        if !allow_unbound_owner_suffixed_bot {
             return Ok(false);
         }
-        if self.has_foreign_provider_binding(provider_id, provider_bot_ref).await? {
-            return Ok(false);
-        }
-        if allow_unbound_owner_suffixed_bot
-            && bcs_service_api::core::provider::is_owner_suffixed_bot_id(provider_bot_ref)
+        if provider_bot_ref.trim().is_empty()
+            || !bcs_service_api::core::provider::is_owner_suffixed_bot_id(provider_bot_ref)
         {
-            return Ok(true);
+            return Ok(false);
         }
-        // For non-allowlisted providers, only clean bindings stored under
-        // provider_bot_ref when no distinct active bot owns that exact ID.
+        if self
+            .has_foreign_provider_binding(provider_id, provider_bot_ref)
+            .await?
+        {
+            return Ok(false);
+        }
+        // When provider_bot_ref != bot_uuid, never touch an active independent
+        // (or non-provider-owned) bot occupying that exact ID.
         Ok(self.registry.try_get(provider_bot_ref).await?.is_none())
     }
 
@@ -754,17 +760,7 @@ impl ProviderManagementService for ProviderManagement {
         self.ensure_provider_admin_active(&command.provider_id, &command.provider_admin_token)
             .await?;
         let provider_bot_ref = command.provider_bot_ref.as_str();
-        let valid_ref = !provider_bot_ref.is_empty()
-            && provider_bot_ref.len() <= 256
-            && provider_bot_ref
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | ':'));
-        if !valid_ref {
-            return Err(ServiceError::InvalidOperation {
-                message: format!("invalid provider_bot_ref: '{provider_bot_ref}'"),
-                request_id: None,
-            });
-        }
+        crate::core::provider_core::validate_external_id("provider_bot_ref", provider_bot_ref)?;
 
         let mut targets: Vec<String> = Vec::new();
         if let Some(bot_uuid) = self
