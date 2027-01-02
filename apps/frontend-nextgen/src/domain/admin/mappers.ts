@@ -211,6 +211,18 @@ export function mapWorkOrderDto(dto: BackendUnknownRecord): { item: WorkOrder; w
   const applicantUserId =
     asString(dto.applicant_user_id) ?? (contentObj ? asString(contentObj.applicant_user_id) : undefined);
   const applicantName = asString(dto.applicant_name) ?? (contentObj ? asString(contentObj.applicant_name) : undefined);
+  // 好友申请审批卡片需要同时展示发起人与被申请 Bot 的身份。BCS 把这两个
+  // 对象写进 content 的结构化字段（与 text 并存），这里原样映射给展示层。
+  const applicantActorId =
+    asString(dto.applicant_actor_id) ?? (contentObj ? asString(contentObj.applicant_actor_id) : undefined);
+  const targetBotId =
+    asString(dto.target_bot_id) ?? (contentObj ? asString(contentObj.target_bot_id) : undefined);
+  const targetBotName =
+    asString(dto.target_bot_name) ?? (contentObj ? asString(contentObj.target_bot_name) : undefined);
+  const targetOwnerUserId =
+    asString(dto.target_owner_user_id) ?? (contentObj ? asString(contentObj.target_owner_user_id) : undefined);
+  const targetOwnerName =
+    asString(dto.target_owner_name) ?? (contentObj ? asString(contentObj.target_owner_name) : undefined);
   // session_url：详情藏 content 对象内，列表 VO 可能在顶层；顶层优先、对象兜底。仅非空字符串透传，抽屉据此渲染外链按钮。
   const sessionUrl = asString(dto.session_url) ?? (contentObj ? asString(contentObj.session_url) : undefined);
   // detail_url（bot-public-risk-check）：BOT_PUBLIC_RISK 通知的检测工单外链藏在 content 对象内；顶层优先、对象兜底。
@@ -233,7 +245,12 @@ export function mapWorkOrderDto(dto: BackendUnknownRecord): { item: WorkOrder; w
     bizId: asString(dto.biz_id) ?? String(asNumber(dto.biz_id) ?? ''),
     applicantUserId,
     applicantName,
+    applicantActorId,
     applyReason,
+    targetBotId,
+    targetBotName,
+    targetOwnerUserId,
+    targetOwnerName,
     reviewerUserId: asString(dto.reviewer_user_id),
     reviewerUserName: asString(dto.reviewer_user_name),
     reviewRemark: asString(dto.review_remark),

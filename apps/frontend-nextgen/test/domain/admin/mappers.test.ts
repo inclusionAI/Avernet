@@ -112,6 +112,30 @@ describe('mapWorkOrderDto', () => {
     expect(friend.typeLabel).toBe('好友申请');
   });
 
+  it('好友申请 content 的结构化身份字段映射为发起人与被申请 Bot', () => {
+    const friend = mapWorkOrderDto({
+      ...workOrderDto,
+      event_type: 'BOT2BOT_FRIEND_APPLIED',
+      content: {
+        text: '我的星耀计划2作业申请添加你的 Bot「赛博念念」为好友，请及时处理。',
+        applicant_actor_id: 'bot_1001',
+        applicant_name: '我的星耀计划2作业',
+        target_bot_id: 'bot_2001',
+        target_bot_name: '赛博念念',
+        target_owner_user_id: '447147',
+        target_owner_name: '李四',
+      },
+    }).item;
+
+    expect(friend.applicantActorId).toBe('bot_1001');
+    expect(friend.applicantName).toBe('我的星耀计划2作业');
+    expect(friend.targetBotId).toBe('bot_2001');
+    expect(friend.targetBotName).toBe('赛博念念');
+    expect(friend.targetOwnerUserId).toBe('447147');
+    expect(friend.targetOwnerName).toBe('李四');
+    expect(friend.content).toContain('赛博念念');
+  });
+
   it('BBS 通知 content.target 解析为站内跳转目标', () => {
     const topicOnly = mapWorkOrderDto({
       ...workOrderDto,

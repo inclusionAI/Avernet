@@ -71,6 +71,60 @@ describe('WorkOrderCard 详情入口', () => {
     expect(screen.queryByRole('button', { name: '查看' })).not.toBeInTheDocument();
   });
 
+  it('好友申请审批卡片同时展示发起人、被申请 Bot 与 Owner', () => {
+    render(
+      <WorkOrderCard
+        workOrder={buildWorkOrder({
+          biz_type: 'BOT_FRIEND',
+          event_type: 'BOT2BOT_FRIEND_APPLIED',
+          title: 'Bot 好友申请待审批',
+          content: {
+            text: '我的星耀计划2作业申请添加你的 Bot「赛博念念」为好友，请及时处理。',
+            applicant_actor_id: 'bot_1001',
+            applicant_name: '我的星耀计划2作业',
+            target_bot_id: 'bot_2001',
+            target_bot_name: '赛博念念',
+            target_owner_user_id: '447147',
+            target_owner_name: '李四',
+          },
+        })}
+      />,
+    );
+
+    expect(screen.getByText('发起 Bot')).toBeInTheDocument();
+    expect(screen.getByText('我的星耀计划2作业')).toBeInTheDocument();
+    expect(screen.getByText('被申请 Bot')).toBeInTheDocument();
+    expect(screen.getByText('赛博念念')).toBeInTheDocument();
+    expect(screen.getByText('Bot 归属')).toBeInTheDocument();
+    expect(screen.getByText('李四')).toBeInTheDocument();
+  });
+
+  it('人机好友申请卡片展示发起人姓名与账号标识', () => {
+    render(
+      <WorkOrderCard
+        workOrder={buildWorkOrder({
+          biz_type: 'BOT_FRIEND',
+          event_type: 'HUMAN2BOT_FRIEND_APPLIED',
+          title: '人机好友申请待审批',
+          content: {
+            text: '张三申请添加你的 Bot「赛博念念」为好友，请及时处理。',
+            applicant_actor_id: 'human_1001',
+            applicant_name: '张三',
+            applicant_user_id: '1001',
+            target_bot_id: 'bot_2001',
+            target_bot_name: '赛博念念',
+            target_owner_user_id: '447147',
+            target_owner_name: '李四',
+          },
+        })}
+      />,
+    );
+
+    expect(screen.getByText('发起人')).toBeInTheDocument();
+    expect(screen.getByText('张三')).toBeInTheDocument();
+    expect(screen.getByText(/账号 1001/)).toBeInTheDocument();
+  });
+
   it('通知正文保留原始换行且不做单行截断', () => {
     const text =
       '群：测试消息视角1（ID：bcs_grp_44cfd103f69941f0a922d0a55dc3b40b）\n' +

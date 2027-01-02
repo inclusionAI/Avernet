@@ -75,8 +75,18 @@ export interface WorkOrder {
   applicantUserId?: string;
   /** 申请人展示名（详情 content.applicant_name；列表不返回，展示时回退 applicantUserId） */
   applicantName?: string;
+  /** 申请人 actor 标识（content.applicant_actor_id；human_<工号> 或 bot_<id>），用于区分本人/ Bot 代发 */
+  applicantActorId?: string;
   /** 申请理由 */
   applyReason?: string;
+  /** 被申请 Bot 的 id（好友申请 content.target_bot_id） */
+  targetBotId?: string;
+  /** 被申请 Bot 的名称（好友申请 content.target_bot_name） */
+  targetBotName?: string;
+  /** 被申请 Bot 的归属人 id（好友申请 content.target_owner_user_id） */
+  targetOwnerUserId?: string;
+  /** 被申请 Bot 的归属人展示名（好友申请 content.target_owner_name） */
+  targetOwnerName?: string;
   /** 审批人用户 id（未处理时为 null/undefined） */
   reviewerUserId?: string;
   /** 审批人展示名（工单详情 VO reviewer_user_name；展示时优先，回退 reviewerUserId） */

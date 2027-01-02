@@ -35,6 +35,11 @@ pub struct FriendConnectNotificationCommand {
     /// Resolved display name of the target bot. When `None`, the adapter
     /// falls back to `target_bot_id`.
     pub target_bot_name: Option<String>,
+    /// Resolved display name of the target Bot's Owner. Populated for
+    /// approval notifications so the approval card can show the Bot's
+    /// ownership without a second lookup. When `None`, the adapter falls
+    /// back to the Owner user id carried in `recipient_user_ids`.
+    pub target_owner_name: Option<String>,
     /// Resolved `applicant_user_id` to send to the backend work-order
     /// API. Only meaningful for a HUMAN applicant: the adapter maps the
     /// command value first, then strips `human_` to a staff_no.
