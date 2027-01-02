@@ -25,3 +25,18 @@ it.each([
   expect(stopExecution).toHaveBeenCalledWith("job", expected);
   expect(report).toHaveBeenCalledOnce();
 });
+
+it("degrades a transient listing-query reset without aborting the scan", async () => {
+  // ECONNRESET on the step-listing SELECT used to propagate out of reconcileAgentExecutions and
+  // surface as a session-recovery maintenance_failed CDO alarm; it is now logged and the tick skips.
+  const db = { query: vi.fn().mockRejectedValueOnce(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" })) } as unknown as IDatabase;
+  const repo = { findTask: vi.fn(), findStep: vi.fn() } as unknown as EvolveRepository;
+  const stopExecution = vi.fn().mockResolvedValue(undefined), report = vi.fn();
+  await expect(reconcileAgentExecutions({ db, repo, controlPlaneEnvironment: "prod", nowSeconds: () => 2,
+    providers: { session_recovery: { getJobStatusDetail: async () => ({ status: "running", rawStatus: "queued", errorMessage: null }), stopExecution } },
+    handlers: { session_recovery: report } })).resolves.toBeUndefined();
+  expect(repo.findTask).not.toHaveBeenCalled();
+  expect(stopExecution).not.toHaveBeenCalled();
+  expect(report).not.toHaveBeenCalled();
+});
+

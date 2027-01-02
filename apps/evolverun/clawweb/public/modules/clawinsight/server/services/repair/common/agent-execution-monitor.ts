@@ -25,10 +25,23 @@ export async function reconcileAgentExecutions(deps: {
       let cursor = 0;
       for (;;) {
         deps.assertHeld?.();
-        const rows = await deps.db.query<{ id: number; step_id: string; task_id: string }>(
-          "SELECT s.id, s.step_id, s.task_id FROM ce_steps s JOIN ce_tasks t ON s.task_id = t.task_id WHERE t.task_type = ? AND s.step_type = 'agent_execution' AND s.status IN ('created','dispatching','dispatched','running') AND s.id > ? ORDER BY s.id ASC LIMIT 100",
-          [type, cursor],
-        );
+        let rows: { id: number; step_id: string; task_id: string }[];
+        try {
+          rows = await deps.db.query<{ id: number; step_id: string; task_id: string }>(
+            "SELECT s.id, s.step_id, s.task_id FROM ce_steps s JOIN ce_tasks t ON s.task_id = t.task_id WHERE t.task_type = ? AND s.step_type = 'agent_execution' AND s.status IN ('created','dispatching','dispatched','running') AND s.id > ? ORDER BY s.id ASC LIMIT 100",
+            [type, cursor],
+          );
+        } catch (error) {
+          // A transient list-query reset (e.g. read ECONNRESET) is not evidence of business failure,
+          // matching the per-step treatment below: surface it for operators on the execution-monitor
+          // channel and let the next monitor tick retry, instead of aborting the whole scan as
+          // maintenance_failed which alarms the session-recovery CDO for a one-off transport blip.
+          logRepairEvent("agent-execution-monitor", "agent_execution_monitor", "scan_list_failed", {
+            environment: deps.controlPlaneEnvironment,
+            ...repairLogError(error),
+          });
+          return;
+        }
         if (!rows.length) return;
         for (const row of rows) {
           deps.assertHeld?.();
