@@ -47,13 +47,16 @@ ADR_APPS = ("backend", "baas")
 # snapshot, and stay allowed. Suite-scale counts (3+ digits) and qualified
 # counts are snapshots; singular "test" in "27 test scenarios" is not a count.
 SNAPSHOT_TEST_COUNT = re.compile(
-    r"\b\d[\d,]{2,}(?<!,)\+?\s+tests\b"
+    r"\b\d[\d,]{2,}(?<!,)\+?\s+"
+    r"(?:(?:unit|integration|e2e|regression|code|test|branch)\s+)?tests\b"
     r"|\b(?:current(?:ly)?|today|now|as\s+of)\b[^\n]{0,80}"
-    r"\b\d[\d,]*(?<!,)\+?\s+tests\b",
+    r"\b\d[\d,]*(?<!,)\+?\s+"
+    r"(?:(?:unit|integration|e2e|regression|code|test|branch)\s+)?tests\b",
     re.IGNORECASE,
 )
 SNAPSHOT_COVERAGE_AFTER = re.compile(
-    r"\b(\d+(?:\.\d+)?)%\s+(?:branch\s+)?coverage\b", re.IGNORECASE
+    r"\b(\d+(?:\.\d+)?)%\s+(?:(?:branch|test|code|line|statement)\s+)?coverage\b",
+    re.IGNORECASE,
 )
 SNAPSHOT_COVERAGE_BEFORE = re.compile(
     r"\bcoverage\b[^\n]{0,40}?\b(\d+(?:\.\d+)?)%", re.IGNORECASE
@@ -68,6 +71,10 @@ SNAPSHOT_QUALIFIER = re.compile(
     re.IGNORECASE,
 )
 LABELED_COVERAGE = re.compile(r"\bcoverage\s*(?:is|:|=)", re.IGNORECASE)
+YEAR_PREFIX = re.compile(
+    r"\b(?:since|in|from|by|until|before|after|during)\s+(?:FY\s*)?$",
+    re.IGNORECASE,
+)
 BOUNDARY_HEADING = re.compile(r"^#{2,6}\s+Context Boundary\s*$")
 REFERENCE_EXCLUDED_PARTS = frozenset({"specs", "tests", ".venv", "node_modules"})
 
@@ -117,7 +124,8 @@ def boundary_docs():
         if not root.is_dir():
             continue
         for doc in sorted(root.rglob("README.md")):
-            if ".venv" in doc.parts or "node_modules" in doc.parts:
+            relative = doc.relative_to(root).parts
+            if any(part in REFERENCE_EXCLUDED_PARTS for part in relative):
                 continue
             try:
                 text = doc.read_text(encoding="utf-8")
@@ -166,6 +174,13 @@ def is_snapshot_coverage(line):
     return False
 
 
+def mentions_year(line, match):
+    """A four-digit year after a date preposition is not a test count."""
+    if not re.match(r"(?:19|20)\d{2}(?=\s|$)", match[0]):
+        return False
+    return bool(YEAR_PREFIX.search(line[: match.start()]))
+
+
 def snapshot_metrics(doc):
     """Yield exact test or coverage snapshots, which drift away from CI."""
     fence = ""
@@ -181,7 +196,11 @@ def snapshot_metrics(doc):
             continue
         if fence:
             continue
-        counts = SNAPSHOT_TEST_COUNT.finditer(line)
+        counts = (
+            match
+            for match in SNAPSHOT_TEST_COUNT.finditer(line)
+            if not mentions_year(line, match)
+        )
         if any(not threshold_states_rule(line, match) for match in counts) or (
             is_snapshot_coverage(line)
         ):
