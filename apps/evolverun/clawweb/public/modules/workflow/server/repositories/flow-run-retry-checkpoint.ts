@@ -184,9 +184,13 @@ export async function resumeWithCheckpoint(
   // Fast path: a run already carrying the terminal result-save-failure marker can never be
   // resumed, so refuse before opening the parent-locked transaction and avoid contending on
   // the flow_runs row lock when concurrent retries pile up on the same stuck run. Skip this
-  // for Web retry admission, whose replay/claim semantics still need the locked path. A
-  // negative read is not authoritative; the in-transaction hasResultSaveFailure re-checks.
-  if (!web && await isResultSaveFailureMarked(db, flowId)) return 'conflict';
+  // for Web retry admission, whose replay/claim semantics still need the locked path, and
+  // skip it when the supplied checkpoint pins a workflow identity: the locked path validates
+  // that identity (throwing RetryCheckpointInvalid on mismatch) before the marker check, so a
+  // pre-transaction short-circuit here would turn that hard error into a plain 'conflict' and
+  // reorder the two checks. A negative read is not authoritative; the in-transaction
+  // hasResultSaveFailure re-checks under the parent lock.
+  if (!web && next.workflowId === undefined && await isResultSaveFailureMarked(db, flowId)) return 'conflict';
   return db.transaction(async tx => {
     const row = await lockRetryRun(tx, flowId);
     if (!row) return 'not_found';

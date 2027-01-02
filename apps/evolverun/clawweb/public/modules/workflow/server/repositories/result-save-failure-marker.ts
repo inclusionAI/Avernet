@@ -28,17 +28,20 @@ export function readResultSaveFailure(json: unknown): Record<string, unknown> | 
 /** Must be called while holding the parent lock. Old schemas without result_json
  * could never have stored this marker and retain legacy compatibility.
  *
- * The parent row lock is already held by the caller (documented precondition), so the
- * large result_json field is read as a non-locking consistent read instead of a
- * redundant FOR UPDATE: no concurrent writer can modify the row while the caller's
- * X-lock is held, so the snapshot read is authoritative. This narrows the heavyweight
- * result_json read out of the lock-acquisition path — re-running SELECT ... FOR UPDATE
- * on the same row under the same transaction only added a second locking statement that
- * dragged the big field through the locked critical section and elongated lock hold time
- * for concurrent closeout/callback/retry on the same run. */
+ * The FOR UPDATE current read is intentional even though the caller already holds the
+ * parent X-lock: under MySQL REPEATABLE READ a consistent (non-locking) SELECT reads from
+ * the transaction snapshot established by the first read, not the latest committed data.
+ * A retry-admission transaction can lock several candidate runs in one transaction (see
+ * run-id-retry-mailbox batch claim); the first candidate's marker read establishes the
+ * snapshot, and a subsequent candidate's marker may be committed by another connection
+ * after that snapshot but before its parent row is locked. A locking current read here
+ * is what observes that freshly committed marker, so the admission CAS does not race a
+ * marked run onto a worker. FOR UPDATE on a row the transaction already holds an X-lock
+ * on does not wait; it only promotes the read to a current read that bypasses the snapshot. */
 export async function hasResultSaveFailure(tx: IDatabase, flowId: string): Promise<boolean> {
   try {
-    const rows = await tx.query<{ result_json: string | null }>(`SELECT result_json FROM flow_runs WHERE flow_id = ?`, [flowId]);
+    const lock = tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : '';
+    const rows = await tx.query<{ result_json: string | null }>(`SELECT result_json FROM flow_runs WHERE flow_id = ?${lock}`, [flowId]);
     return rows.some(row => !!readResultSaveFailure(row.result_json));
   } catch (error) {
     const { code, message } = (error ?? {}) as { code?: string; message?: string };
@@ -74,7 +77,7 @@ export async function isResultSaveFailureMarked(db: IDatabase, flowId: string): 
   }
 }
 
-/** Only exact absence of the requested table is a supported old-schema fallback. */
+/** Only exact absence of the requested table is a supported old-schema compatibility path. */
 function isMissingFlowRunsTable(db: IDatabase, error: unknown): boolean {
   const { code, errno, message } = (error ?? {}) as { code?: string; errno?: number; message?: string };
   if (db.dbType === 'sqlite') return code === 'SQLITE_ERROR' && message === 'no such table: flow_runs';
