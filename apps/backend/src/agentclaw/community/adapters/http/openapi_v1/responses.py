@@ -191,6 +191,9 @@ from agentclaw.community.core.devices.services.device_context import (
     UnknownProviderError,
 )
 from agentclaw.community.core.devices.services.device_filesystem import DevicePathIsNotDirectoryError
+from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasServiceError,
+)
 from agentclaw.community.core.cron.errors import (
     CronApiTimeoutError,
     CronRelayError,
@@ -814,6 +817,17 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     DeviceAdapterEndpointNotFoundError: (404, "Not found"),
     DeviceAdapterNotReadyError: (409, "Bot device is not ready"),
     DeviceAdapterHTTPStatusError: (502, "Engine service error"),
+    # BaaS backstop: a raw ``BaasServiceError`` leaf that slips past the
+    # device-adapter transport's own ``except BaasServiceError`` translation
+    # must not surface as an ``[Unhandled exception]`` 500. The transport
+    # already maps a BaaS transport / 5xx failure to ``ValueError`` ->
+    # ``EngineUpstreamError`` (502, "Engine service error"); this row closes
+    # the class so a leaked ``BaasServiceError`` answers with the same
+    # enveloped 502 instead of a bare 500. No BaaS leaf is mapped elsewhere in
+    # this table, so the base does not shadow a more specific mapping, and it
+    # shares no hierarchy with ``BotServiceError`` (the bot-management
+    # fallback below).
+    BaasServiceError: (502, "Engine service error"),
     # MCP category (Track B). These share no base with BotServiceError, so their
     # order among themselves is free — but they must sit above the BotServiceError
     # fallback like everything else. Fixed public messages: the header-validation
