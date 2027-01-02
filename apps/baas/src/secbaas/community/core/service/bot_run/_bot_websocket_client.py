@@ -35,6 +35,7 @@ from ._interaction_protocol import (
     build_interaction_resolve_request,
 )
 from ._ws_failure import WsFrame
+from ._ws_open import await_open_connection
 
 logger = get_logger("core-bot-run")
 
@@ -160,9 +161,8 @@ class BotWebSocketClient:
             # Adapter endpoints are loopback-only and must connect directly.
             connect_kwargs["proxy"] = None
             logger.debug("WebSocket connection uses direct loopback transport")
-        self._ws = await asyncio.wait_for(
-            websockets.connect(self.uri, **connect_kwargs),
-            timeout=timeout,
+        self._ws = await await_open_connection(
+            websockets.connect(self.uri, **connect_kwargs), timeout=timeout
         )
         self._connection_epoch = object()
         self._connected = True

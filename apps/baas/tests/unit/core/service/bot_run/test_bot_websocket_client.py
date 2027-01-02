@@ -426,6 +426,64 @@ class TestConnect:
 
         await client.close()
 
+    # [单测用例]测试场景：open 阶段裸超时被归一为带阶段标签的诊断消息
+    async def test_connect_open_timeout_classifies_stage(self, client):
+        """裸 TimeoutError（websockets open_timeout/外层 wait_for）被归一为
+        带 tcp/http-upgrade 阶段标签的消息，避免 "Connect failed: " 空尾无法分诊。
+        """
+        client.uri = "ws://127.0.0.1:18900/ws"
+
+        async def _bare_timeout(*args, **kwargs):
+            # websockets open_timeout 抛裸 TimeoutError()，str 为空
+            raise TimeoutError()
+
+        with patch(
+            "secbaas.community.core.service.bot_run._bot_websocket_client.websockets.connect",
+            side_effect=_bare_timeout,
+        ):
+            with pytest.raises(TimeoutError, match="websocket open timeout"):
+                await client.connect(timeout=2.0)
+
+    # [单测用例]测试场景：open 阶段 OSError 保留类型名便于分诊
+    async def test_connect_open_oserror_keeps_type_name(self, client):
+        """TCP 层 OSError 重新包装为带异常类型名的诊断消息，保留 OSError 类型
+        与原异常链，便于分诊连接层失败。
+        """
+        client.uri = "ws://127.0.0.1:18900/ws"
+
+        async def _conn_refused(*args, **kwargs):
+            raise ConnectionRefusedError(111, "Connection refused")
+
+        with patch(
+            "secbaas.community.core.service.bot_run._bot_websocket_client.websockets.connect",
+            side_effect=_conn_refused,
+        ):
+            with pytest.raises(OSError, match="websocket open failed") as exc_info:
+                await client.connect(timeout=2.0)
+            # 名副其实：异常文案保留原 OSError 子类型名，原异常链 __cause__ 保留
+            assert "ConnectionRefusedError" in str(exc_info.value)
+            assert isinstance(exc_info.value.__cause__, ConnectionRefusedError)
+
+    # [单测用例]测试场景：open 阶段诊断消息不泄露 URI
+    async def test_connect_open_timeout_message_excludes_uri(self, client):
+        """open 超时诊断消息不含 URI，满足"不泄密"。"""
+        secret_uri = "wss://10.0.0.7:7001/api/aicoding/ws?qp=secret"
+        client.uri = secret_uri
+
+        async def _bare_timeout(*args, **kwargs):
+            raise TimeoutError()
+
+        with patch(
+            "secbaas.community.core.service.bot_run._bot_websocket_client.websockets.connect",
+            side_effect=_bare_timeout,
+        ):
+            try:
+                await client.connect(timeout=2.0)
+            except TimeoutError as exc:
+                assert "10.0.0.7" not in str(exc)
+                assert "secret" not in str(exc)
+                assert "tcp/http-upgrade stage" in str(exc)
+
 
 # ==================== Tests: close ====================
 

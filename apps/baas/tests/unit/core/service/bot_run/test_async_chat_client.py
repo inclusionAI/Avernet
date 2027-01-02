@@ -96,6 +96,32 @@ class TestConnect:
             await client.connect()
 
     @pytest.mark.asyncio
+    async def test_connect_bare_timeout_propagates(
+        self, mock_bot_ws, mock_bot_ws_instance, caplog
+    ):
+        """传输层抛裸 TimeoutError（空文案）时不应被吞掉或转译为成功；诊断日志
+        带异常类型名且用 ``<no message>`` 兜底空尾，避免线上 "Connect failed: "
+        空尾无法分诊。
+        """
+        import logging
+
+        mock_bot_ws_instance.connect.side_effect = TimeoutError()
+
+        client = make_chat_client(uri="ws://host/ws")
+        with caplog.at_level(logging.ERROR, logger="core-bot-run"):
+            with pytest.raises(TimeoutError):
+                await client.connect()
+
+        # 诊断日志包含异常类型名，且空文案不会写出空尾 "Connect failed: "
+        record = next(
+            r
+            for r in caplog.records
+            if r.levelno == logging.ERROR and "Connect failed" in r.getMessage()
+        )
+        assert "TimeoutError" in record.getMessage()
+        assert "<no message>" in record.getMessage()
+
+    @pytest.mark.asyncio
     async def test_connect_already_connected_raises(
         self, mock_bot_ws, mock_bot_ws_instance
     ):

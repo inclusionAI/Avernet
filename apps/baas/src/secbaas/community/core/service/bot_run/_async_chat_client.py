@@ -226,7 +226,13 @@ class AsyncChatClient(AsyncChatEvents):
         try:
             hello = await self._chat_transport.connect()
         except Exception as e:
-            logger.error(f"Connect failed: {e}")
+            # 诊断补丁（线上观察：BotRun "Connect failed: " 空尾无法分诊）：
+            # 传输层 open/handshake 超时可能抛裸 TimeoutError（str 为空），仅按
+            # ``{e}`` 记录会写出空尾。补充异常类型名，并以 ``<no message>``
+            # 兜底空文案，便于分诊类型/阶段；不打印可能含凭据的 repr/堆栈。
+            logger.error(
+                "Connect failed: %s: %s", type(e).__name__, str(e) or "<no message>"
+            )
             raise
 
         if self._max_retries > 0 and self._reconnect_monitor is None:
