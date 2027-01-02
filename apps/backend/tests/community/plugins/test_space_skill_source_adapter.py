@@ -2,21 +2,74 @@
 
 from pathlib import Path
 import subprocess
+import time
 
 import pytest
 
+from agentclaw.community.core.skill_center.skill_package import SkillPathInvalidError
 from agentclaw.community.plugin_api.space_skill_source import (
     ExactSkillPackageFetchError,
+    GitSnapshotError,
     GitSnapshotInvalidError,
 )
 from agentclaw.community.plugins.community.space_skill_source import (
     CommunitySpaceSkillSource,
+    GIT_SNAPSHOT_TIMEOUT_SECONDS,
 )
+
+
+def _init_bare_repo(
+    tmp_path: Path,
+    files: dict[str, bytes],
+    *,
+    allow_filter: bool = True,
+    branch: str = "main",
+) -> Path:
+    bare = tmp_path / f"bare-{branch}-{allow_filter}.git"
+    work = tmp_path / f"work-{branch}-{allow_filter}"
+    subprocess.run(["git", "init", "--bare", "-b", branch, str(bare)], check=True)
+    subprocess.run(
+        [
+            "git",
+            "config",
+            "uploadpack.allowFilter",
+            "true" if allow_filter else "false",
+        ],
+        cwd=bare,
+        check=True,
+    )
+    subprocess.run(["git", "init", "-b", branch, str(work)], check=True)
+    for rel_path, content in files.items():
+        target = work / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+    subprocess.run(["git", "add", "."], cwd=work, check=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-m",
+            "seed",
+        ],
+        cwd=work,
+        check=True,
+    )
+    subprocess.run(["git", "remote", "add", "origin", str(bare)], cwd=work, check=True)
+    subprocess.run(["git", "push", "origin", branch], cwd=work, check=True)
+    return bare
 
 
 def test_git_root_selection_preserves_nested_skill_documents(monkeypatch) -> None:
     source = CommunitySpaceSkillSource()
     monkeypatch.setattr(source, "_resolved_addresses", lambda _host: ("8.8.8.8",))
+    seen_deadlines: list[float] = []
+    checkout_dir: dict[str, Path] = {}
 
     def fake_run(command, *, cwd, environment, **limits):
         assert set(environment) == {
@@ -27,12 +80,40 @@ def test_git_root_selection_preserves_nested_skill_documents(monkeypatch) -> Non
             "GIT_CONFIG_GLOBAL",
             "GIT_ASKPASS",
         }
+        seen_deadlines.append(limits["deadline"])
         if "clone" in command:
             assert limits["max_bytes"] > 0
+            assert "--depth" in command
+            assert "--single-branch" in command
+            assert "--filter=blob:none" in command
+            assert "--no-checkout" in command
+            assert "credential.helper=" in command
             assert "http.followRedirects=false" in command
             assert "http.curloptResolve=example.com:443:8.8.8.8" in command
             checkout = Path(command[-1])
             checkout.mkdir()
+            checkout_dir["path"] = checkout
+            return ""
+        if command[-2:] == ["branch", "--show-current"]:
+            return "main\n"
+        if command[-2:] == ["rev-parse", "HEAD"]:
+            return "a" * 40 + "\n"
+        if "ls-tree" in command:
+            assert "--literal-pathspecs" in command
+            return (
+                f"100644 blob {'1' * 40}\tSKILL.md\0"
+                f"100644 blob {'2' * 40}\tnested/SKILL.md\0"
+                f"100644 blob {'3' * 40}\tnested/reference.txt\0"
+            )
+        if "checkout" in command:
+            assert limits["max_bytes"] > 0
+            assert "--literal-pathspecs" in command
+            assert "credential.helper=" in command
+            assert "http.followRedirects=false" in command
+            assert "http.curloptResolve=example.com:443:8.8.8.8" in command
+            assert "core.symlinks=false" in command
+            assert command[-2:] == ["--", "."]
+            checkout = checkout_dir["path"]
             (checkout / "SKILL.md").write_text(
                 "---\nname: root-skill\ndescription: root\n---\n"
             )
@@ -43,9 +124,7 @@ def test_git_root_selection_preserves_nested_skill_documents(monkeypatch) -> Non
             )
             (nested / "reference.txt").write_text("part of root package")
             return ""
-        if command[-2:] == ["branch", "--show-current"]:
-            return "main\n"
-        return "a" * 40 + "\n"
+        raise AssertionError(f"unexpected git command: {command}")
 
     monkeypatch.setattr(source, "_run", fake_run)
 
@@ -53,12 +132,204 @@ def test_git_root_selection_preserves_nested_skill_documents(monkeypatch) -> Non
         git_url="https://example.com/repo.git", branch=None, subdir=None
     )
 
+    assert len(set(seen_deadlines)) == 1
     assert snapshot.source_subdir == ""
     assert [path for path, _content in snapshot.files] == [
         "SKILL.md",
         "nested/SKILL.md",
         "nested/reference.txt",
     ]
+
+
+def test_git_subdir_partial_clone_skips_unrelated_large_blobs(
+    monkeypatch, tmp_path: Path
+) -> None:
+    bare = _init_bare_repo(
+        tmp_path,
+        {
+            "skills/demo/SKILL.md": b"---\nname: demo\ndescription: tiny skill\n---\n",
+            "assets/unrelated.bin": b"x" * (2 * 1024 * 1024),
+        },
+        allow_filter=True,
+    )
+    source = CommunitySpaceSkillSource()
+    monkeypatch.setattr(
+        source,
+        "_validated_url",
+        lambda _url: (f"file://{bare}", "example.com:443:8.8.8.8"),
+    )
+    monkeypatch.setattr(
+        "agentclaw.community.plugins.community.space_skill_source.MAX_GIT_ACQUISITION_BYTES",
+        512 * 1024,
+    )
+
+    snapshot = source.fetch_git_snapshot(
+        git_url="https://example.com/monorepo.git",
+        branch="main",
+        subdir="./skills/demo/",
+    )
+
+    assert snapshot.resolved_branch == "main"
+    assert snapshot.source_subdir == "skills/demo"
+    assert snapshot.files == (
+        ("SKILL.md", b"---\nname: demo\ndescription: tiny skill\n---\n"),
+    )
+
+
+def test_git_partial_clone_falls_back_when_server_disables_filter(
+    monkeypatch, tmp_path: Path
+) -> None:
+    bare = _init_bare_repo(
+        tmp_path,
+        {
+            "skills/demo/SKILL.md": b"---\nname: demo\ndescription: fallback\n---\n",
+            "README.md": b"repo readme\n",
+        },
+        allow_filter=False,
+    )
+    source = CommunitySpaceSkillSource()
+    monkeypatch.setattr(
+        source,
+        "_validated_url",
+        lambda _url: (f"file://{bare}", "example.com:443:8.8.8.8"),
+    )
+
+    snapshot = source.fetch_git_snapshot(
+        git_url="https://example.com/repo.git",
+        branch="main",
+        subdir="skills/demo",
+    )
+
+    assert snapshot.source_subdir == "skills/demo"
+    assert [path for path, _content in snapshot.files] == ["SKILL.md"]
+
+
+def test_git_snapshot_rejects_unsafe_subdir_before_running_git(monkeypatch) -> None:
+    source = CommunitySpaceSkillSource()
+    monkeypatch.setattr(source, "_resolved_addresses", lambda _host: ("8.8.8.8",))
+    source._run = lambda *_args, **_kwargs: pytest.fail("git must not run")
+
+    with pytest.raises(SkillPathInvalidError):
+        source.fetch_git_snapshot(
+            git_url="https://example.com/repo.git", branch="main", subdir="../escape"
+        )
+
+
+@pytest.mark.parametrize("special_mode", ["120000", "160000"])
+def test_git_snapshot_rejects_special_entries_before_checkout(
+    monkeypatch, special_mode: str
+) -> None:
+    source = CommunitySpaceSkillSource()
+    monkeypatch.setattr(source, "_resolved_addresses", lambda _host: ("8.8.8.8",))
+
+    def fake_run(command, *, cwd, environment, **limits):
+        if "clone" in command:
+            Path(command[-1]).mkdir()
+            return ""
+        if command[-2:] == ["branch", "--show-current"]:
+            return "main\n"
+        if command[-2:] == ["rev-parse", "HEAD"]:
+            return "a" * 40 + "\n"
+        if "ls-tree" in command:
+            return (
+                f"100644 blob {'1' * 40}\tskills/demo/SKILL.md\0"
+                f"{special_mode} blob {'2' * 40}\tskills/demo/link\0"
+            )
+        if "checkout" in command:
+            pytest.fail("checkout must not run for special tree entries")
+        raise AssertionError(f"unexpected git command: {command}")
+
+    monkeypatch.setattr(source, "_run", fake_run)
+
+    with pytest.raises(GitSnapshotInvalidError, match="special file"):
+        source.fetch_git_snapshot(
+            git_url="https://example.com/repo.git",
+            branch="main",
+            subdir="skills/demo",
+        )
+
+
+def test_git_snapshot_rejects_too_many_files_before_checkout(monkeypatch) -> None:
+    source = CommunitySpaceSkillSource()
+    monkeypatch.setattr(source, "_resolved_addresses", lambda _host: ("8.8.8.8",))
+    monkeypatch.setattr(
+        "agentclaw.community.plugins.community.space_skill_source.MAX_FILES",
+        2,
+    )
+
+    def fake_run(command, *, cwd, environment, **limits):
+        if "clone" in command:
+            Path(command[-1]).mkdir()
+            return ""
+        if command[-2:] == ["branch", "--show-current"]:
+            return "main\n"
+        if command[-2:] == ["rev-parse", "HEAD"]:
+            return "a" * 40 + "\n"
+        if "ls-tree" in command:
+            return (
+                f"100644 blob {'1' * 40}\tSKILL.md\0"
+                f"100644 blob {'2' * 40}\ta.txt\0"
+                f"100644 blob {'3' * 40}\tb.txt\0"
+            )
+        if "checkout" in command:
+            pytest.fail("checkout must not run when file count exceeds MAX_FILES")
+        raise AssertionError(f"unexpected git command: {command}")
+
+    monkeypatch.setattr(source, "_run", fake_run)
+
+    with pytest.raises(GitSnapshotInvalidError, match="package limits"):
+        source.fetch_git_snapshot(
+            git_url="https://example.com/repo.git", branch="main", subdir=None
+        )
+
+
+def test_git_snapshot_prefers_ipv4_when_dual_stack_addresses_are_public(
+    monkeypatch,
+) -> None:
+    source = CommunitySpaceSkillSource()
+    monkeypatch.setattr(
+        source,
+        "_resolved_addresses",
+        lambda _host: ("2606:4700::1", "47.236.23.57"),
+    )
+
+    normalized, curl_resolve = source._validated_url("https://example.com/repo.git")
+
+    assert normalized == "https://example.com/repo.git"
+    assert curl_resolve == "example.com:443:47.236.23.57"
+
+
+def test_git_snapshot_timeout_budget_fits_within_client_timeout() -> None:
+    assert 0 < GIT_SNAPSHOT_TIMEOUT_SECONDS < 60.0
+
+
+def test_git_run_rejects_already_expired_shared_deadline(monkeypatch) -> None:
+    source = CommunitySpaceSkillSource()
+    monkeypatch.setattr(
+        subprocess,
+        "Popen",
+        lambda *_args, **_kwargs: pytest.fail("subprocess must not start after deadline"),
+    )
+
+    with pytest.raises(GitSnapshotError, match="timed out"):
+        source._run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=None,
+            environment={},
+            deadline=time.monotonic() - 1.0,
+        )
+
+
+def test_tree_size_ignores_transient_disappearing_files(
+    monkeypatch, tmp_path: Path
+) -> None:
+    stable = tmp_path / "stable.bin"
+    stable.write_bytes(b"abcd")
+    vanished = tmp_path / "tmp_pack_gone"
+
+    monkeypatch.setattr(Path, "rglob", lambda _self, _pattern: [vanished, stable])
+
+    assert CommunitySpaceSkillSource._tree_size(tmp_path) == 4
 
 
 @pytest.mark.parametrize(

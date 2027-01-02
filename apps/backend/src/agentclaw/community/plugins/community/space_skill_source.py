@@ -9,13 +9,14 @@ import signal
 import socket
 import subprocess
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 import requests
 
 from agentclaw.community.core.skill_center.git_snapshot import (
+    normalize_skill_source_subdir,
     select_skill_source_subdir,
 )
 from agentclaw.community.core.skill_center.skill_package import (
@@ -35,6 +36,8 @@ from agentclaw.community.plugin_api.space_skill_source import (
 
 
 MAX_GIT_ACQUISITION_BYTES = 2 * MAX_EXPANDED_BYTES + MAX_COMPRESSED_BYTES
+GIT_SNAPSHOT_TIMEOUT_SECONDS = 45.0
+_REGULAR_GIT_FILE_MODES = frozenset({"100644", "100755"})
 
 
 @plugin_impl(mode=Mode.PROD, rationale="credential-free Git and exact HTTPS reads")
@@ -46,6 +49,10 @@ class CommunitySpaceSkillSource(SpaceSkillSourcePlugin):
     ) -> GitSkillSnapshot:
         url, curl_resolve = self._validated_url(git_url)
         branch = self._validated_branch(branch)
+        requested_subdir = (
+            normalize_skill_source_subdir(subdir) if subdir is not None else None
+        )
+        deadline = time.monotonic() + GIT_SNAPSHOT_TIMEOUT_SECONDS
         with TemporaryDirectory(prefix="space-skill-git-") as temp:
             checkout = Path(temp) / "repo"
             environment = {
@@ -56,17 +63,25 @@ class CommunitySpaceSkillSource(SpaceSkillSourcePlugin):
                 "GIT_CONFIG_GLOBAL": os.devnull,
                 "GIT_ASKPASS": "",
             }
-            command = [
-                "git",
+            network_args = [
                 "-c",
                 "credential.helper=",
                 "-c",
                 "http.followRedirects=false",
                 "-c",
                 f"http.curloptResolve={curl_resolve}",
+            ]
+            # Fetch only commit/tree metadata first so importing a Skill subdir
+            # from a large monorepo never downloads unrelated blobs.
+            command = [
+                "git",
+                *network_args,
                 "clone",
                 "--depth",
                 "1",
+                "--single-branch",
+                "--filter=blob:none",
+                "--no-checkout",
             ]
             if branch is not None:
                 command.extend(("--branch", branch))
@@ -77,23 +92,66 @@ class CommunitySpaceSkillSource(SpaceSkillSourcePlugin):
                 environment=environment,
                 resource_root=checkout,
                 max_bytes=MAX_GIT_ACQUISITION_BYTES,
+                deadline=deadline,
             )
             resolved_branch = self._run(
                 ["git", "branch", "--show-current"],
                 cwd=checkout,
                 environment=environment,
+                deadline=deadline,
             ).strip()
             if not resolved_branch:
                 resolved_branch = branch or "HEAD"
             commit_sha = self._run(
-                ["git", "rev-parse", "HEAD"], cwd=checkout, environment=environment
+                ["git", "rev-parse", "HEAD"],
+                cwd=checkout,
+                environment=environment,
+                deadline=deadline,
             ).strip()
+            ls_tree_command = [
+                "git",
+                "--literal-pathspecs",
+                "ls-tree",
+                "-r",
+                "-z",
+                "HEAD",
+            ]
+            if requested_subdir:
+                ls_tree_command.extend(("--", requested_subdir))
+            entries = self._parse_ls_tree(
+                self._run(
+                    ls_tree_command,
+                    cwd=checkout,
+                    environment=environment,
+                    deadline=deadline,
+                )
+            )
             manifests = tuple(
-                path.relative_to(checkout).as_posix()
-                for path in checkout.rglob("SKILL.md")
-                if ".git" not in path.relative_to(checkout).parts
+                path
+                for _mode, path in entries
+                if (path == "SKILL.md" or path.endswith("/SKILL.md"))
+                and ".git" not in PurePosixPath(path).parts
             )
             selected = select_skill_source_subdir(manifests, requested_subdir=subdir)
+            self._validate_selected_tree_entries(entries, selected=selected)
+            self._run(
+                [
+                    "git",
+                    "--literal-pathspecs",
+                    *network_args,
+                    "-c",
+                    "core.symlinks=false",
+                    "checkout",
+                    "HEAD",
+                    "--",
+                    selected or ".",
+                ],
+                cwd=checkout,
+                environment=environment,
+                resource_root=checkout,
+                max_bytes=MAX_GIT_ACQUISITION_BYTES,
+                deadline=deadline,
+            )
             root = checkout / selected if selected else checkout
             return GitSkillSnapshot(
                 repo_url=url,
@@ -156,10 +214,45 @@ class CommunitySpaceSkillSource(SpaceSkillSourcePlugin):
             not ipaddress.ip_address(address).is_global for address in addresses
         ):
             raise GitSnapshotInvalidError("Git URL must resolve only to public hosts")
-        pinned = addresses[0]
+        pinned = min(
+            addresses,
+            key=lambda address: (ipaddress.ip_address(address).version != 4, address),
+        )
         if ipaddress.ip_address(pinned).version == 6:
             pinned = f"[{pinned}]"
         return normalized, f"{parsed.hostname}:{port}:{pinned}"
+
+    @staticmethod
+    def _parse_ls_tree(output: str) -> tuple[tuple[str, str], ...]:
+        entries: list[tuple[str, str]] = []
+        for record in output.split("\0"):
+            if not record:
+                continue
+            header, sep, path = record.partition("\t")
+            if not sep or not path:
+                raise GitSnapshotError("Git tree listing is malformed")
+            mode = header.split(" ", 1)[0]
+            entries.append((mode, path))
+        return tuple(entries)
+
+    @staticmethod
+    def _validate_selected_tree_entries(
+        entries: tuple[tuple[str, str], ...], *, selected: str
+    ) -> None:
+        if selected:
+            prefix = f"{selected}/"
+            selected_entries = [
+                (mode, path)
+                for mode, path in entries
+                if path == selected or path.startswith(prefix)
+            ]
+        else:
+            selected_entries = list(entries)
+        if len(selected_entries) > MAX_FILES:
+            raise GitSnapshotInvalidError("Git Skill tree exceeds package limits")
+        for mode, _path in selected_entries:
+            if mode not in _REGULAR_GIT_FILE_MODES:
+                raise GitSnapshotInvalidError("Git Skill tree contains a special file")
 
     @staticmethod
     def _resolved_addresses(hostname: str) -> tuple[str, ...]:
@@ -196,28 +289,41 @@ class CommunitySpaceSkillSource(SpaceSkillSourcePlugin):
         environment: dict[str, str],
         resource_root: Path | None = None,
         max_bytes: int | None = None,
+        deadline: float | None = None,
     ) -> str:
+        effective_deadline = (
+            deadline
+            if deadline is not None
+            else time.monotonic() + GIT_SNAPSHOT_TIMEOUT_SECONDS
+        )
+        if effective_deadline - time.monotonic() <= 0:
+            raise GitSnapshotError("Git snapshot command timed out")
         try:
             process = subprocess.Popen(
                 command,
                 cwd=cwd,
                 env=environment,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
                 text=True,
+                encoding="utf-8",
                 start_new_session=True,
             )
         except OSError as exc:
             raise GitSnapshotError("Git snapshot command failed") from exc
-        deadline = time.monotonic() + 60
         while True:
-            remaining = deadline - time.monotonic()
+            remaining = effective_deadline - time.monotonic()
             if remaining <= 0:
                 CommunitySpaceSkillSource._kill(process)
                 raise GitSnapshotError("Git snapshot command timed out")
             try:
                 stdout, _stderr = process.communicate(timeout=min(0.1, remaining))
                 break
+            except UnicodeDecodeError as exc:
+                CommunitySpaceSkillSource._kill(process)
+                raise GitSnapshotInvalidError(
+                    "Git repository contains unsupported path encoding"
+                ) from exc
             except subprocess.TimeoutExpired:
                 if (
                     resource_root is not None
@@ -242,12 +348,18 @@ class CommunitySpaceSkillSource(SpaceSkillSourcePlugin):
     def _tree_size(root: Path) -> int:
         if not root.exists():
             return 0
+        total = 0
         try:
-            return sum(
-                path.stat().st_size for path in root.rglob("*") if path.is_file()
-            )
+            for path in root.rglob("*"):
+                try:
+                    if path.is_file():
+                        total += path.stat().st_size
+                except FileNotFoundError:
+                    # Git transiently renames packfiles during clone/checkout.
+                    continue
         except OSError as exc:
             raise GitSnapshotError("Git acquisition size cannot be measured") from exc
+        return total
 
     @staticmethod
     def _kill(process: subprocess.Popen[str]) -> None:
