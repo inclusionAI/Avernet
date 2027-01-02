@@ -227,7 +227,7 @@ class TestGetPublishEngineConfig:
         assert resp.message.startswith("配置文件格式错误:")
 
     async def test_surfaces_device_error_not_swallowed(self):
-        """设备无法解析/读取（真实失败）时上抛为业务错误，而非伪装成空配置。"""
+        """发布单无生效阶段设备绑定（DeviceNotBoundError）→ 409 业务错误 + 稳定文案，而非伪装成空配置。"""
         record = _record(binding={"online": 456})
         svc = _engine_config_service(raises=DeviceNotBoundError("binding 999 not found"))
 
@@ -240,9 +240,10 @@ class TestGetPublishEngineConfig:
         )
 
         assert resp.success is False
-        assert resp.error_code == 500
+        assert resp.error_code == 409
         assert resp.data is None
-        assert resp.message.startswith("查询失败:")
+        # 稳定文案，不透传内部异常文本（publish_id/binding_id 等）
+        assert resp.message == "发布单暂无生效阶段设备绑定"
 
     async def test_resolves_engine_override_default(self):
         """engine_type 由路由层解析后传入服务（这里来自 bot.active_engine）。"""
