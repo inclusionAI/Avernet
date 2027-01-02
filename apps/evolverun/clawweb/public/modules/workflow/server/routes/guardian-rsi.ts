@@ -24,10 +24,9 @@ import {
   GUARDIAN_RSI_DIGEST_LENGTH,
   GUARDIAN_RSI_ERROR_CLASS_MAX_LENGTH,
   GUARDIAN_RSI_FAILURE_REASON_MAX_LENGTH,
+  isGuardianRsiEvidenceIdentifier,
   isValidGuardianRepairEpisode,
-  GUARDIAN_RSI_EVIDENCE_IDENTIFIER_MAX_LENGTH,
   GUARDIAN_RSI_IDENTIFIER_MAX_LENGTH,
-  GUARDIAN_RSI_EVIDENCE_IDENTIFIER_PATTERN,
   GUARDIAN_RSI_DIGEST_PATTERN,
 } from "../contracts/guardian-rsi.js";
 
@@ -170,14 +169,10 @@ export function parseGuardianRepairEpisodePayload(value: unknown): { episode?: G
     if (raw.experimentArm !== undefined && (typeof raw.experimentArm !== "string" || !experimentArms.has(raw.experimentArm as GuardianRepairEpisodeExperimentArm))) {
       return { error: "invalid evidence.experimentArm" };
     }
-    const parseEvidenceIdentifier = (field: "experimentId" | "mechanismRevisionId"): string | undefined | null => {
+    const parseEvidenceIdentifier = (field: "experimentId" | "mechanismRevisionId" | "botId" | "bot_id"): string | undefined | null => {
       const value = raw[field];
       if (value === undefined) return undefined;
-      return typeof value === "string"
-        && value.length <= GUARDIAN_RSI_EVIDENCE_IDENTIFIER_MAX_LENGTH
-        && GUARDIAN_RSI_EVIDENCE_IDENTIFIER_PATTERN.test(value)
-        ? value
-        : null;
+      return isGuardianRsiEvidenceIdentifier(value) ? value : null;
     };
     const parseEvidenceDigest = (field: "manifestDigest"): string | undefined | null => {
       const value = raw[field];
@@ -191,17 +186,16 @@ export function parseGuardianRepairEpisodePayload(value: unknown): { episode?: G
     const experimentId = parseEvidenceIdentifier("experimentId");
     const manifestDigest = parseEvidenceDigest("manifestDigest");
     const mechanismRevisionId = parseEvidenceIdentifier("mechanismRevisionId");
-    const rawBotId = raw.botId ?? raw.bot_id;
-    const botId = rawBotId === undefined
-      ? undefined
-      : typeof rawBotId === "string" && rawBotId.length <= GUARDIAN_RSI_EVIDENCE_IDENTIFIER_MAX_LENGTH
-        && GUARDIAN_RSI_EVIDENCE_IDENTIFIER_PATTERN.test(rawBotId)
-        ? rawBotId
-        : null;
+    const camelBotId = parseEvidenceIdentifier("botId");
+    const snakeBotId = parseEvidenceIdentifier("bot_id");
     if (experimentId === null) return { error: "invalid evidence.experimentId" };
     if (manifestDigest === null) return { error: "invalid evidence.manifestDigest" };
     if (mechanismRevisionId === null) return { error: "invalid evidence.mechanismRevisionId" };
-    if (botId === null) return { error: "invalid evidence.botId" };
+    if (camelBotId === null || snakeBotId === null) return { error: "invalid evidence.botId" };
+    if (camelBotId !== undefined && snakeBotId !== undefined && camelBotId !== snakeBotId) {
+      return { error: "conflicting evidence.botId and evidence.bot_id" };
+    }
+    const botId = camelBotId ?? snakeBotId;
     const parseRefs = (field: "artifactRefs" | "traceRefs"): string[] | null => {
       const value = raw[field];
       if (value === undefined) return [];
