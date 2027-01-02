@@ -159,7 +159,21 @@ type GuardianRepairEpisodeDbRow = {
   gmt_modified: number | string;
   evidence_json: string | null;
   event_key: string | null;
+  note: string | null;
 };
+
+// Keep the writer format outside the immutable public snapshot, so existing
+// receivers can still acknowledge exact replays during a rolling deployment.
+const BOT_AWARE_EPISODE_FORMAT = "guardian-rsi:bot-id:v1";
+
+function matchesPreBotIdSnapshot(row: GuardianRepairEpisodeDbRow, input: CreateGuardianRepairEpisodeInput): boolean {
+  if (row.note !== null || !input.evidence?.botId) return false;
+  // Pre-bot writers serialized an evidence object (even {}), never null, when
+  // the request supplied evidence. Remove only the formerly discarded field.
+  const evidence = { ...input.evidence };
+  delete evidence.botId;
+  return row.evidence_json === JSON.stringify({ ...input, evidence });
+}
 
 function createdAt(row: GuardianRepairEpisodeDbRow, db: IDatabase): number {
   const epoch = db.dialect.dbToEpoch(row.gmt_create);
@@ -247,7 +261,7 @@ export class GuardianRsiRepository implements GuardianMechanismRegistryStore {
       ))[0] ?? null
     );
     const resolveExisting = (row: GuardianRepairEpisodeDbRow): { episode: GuardianRepairEpisode; duplicate: boolean } => {
-      if (row.action !== "repair_episode" || row.evidence_json !== evidenceJson) {
+      if (row.action !== "repair_episode" || (row.evidence_json !== evidenceJson && !matchesPreBotIdSnapshot(row, input))) {
         throw new GuardianRepairEpisodeConflictError(input.episodeId);
       }
       return { episode: parseStoredEpisode(row, this.db), duplicate: true };
@@ -263,11 +277,11 @@ export class GuardianRsiRepository implements GuardianMechanismRegistryStore {
           `INSERT INTO workflow_healing_outcomes
            (outcome_id, lesson_id, workflow_id, node_id, action, applied, succeeded, verdict, note,
             created_by, gmt_create, gmt_modified, evidence_json, event_key)
-           VALUES (?, ?, ?, ?, 'repair_episode', ?, ?, ?, NULL, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, 'repair_episode', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             input.episodeId, input.lessonIdHit ?? null, input.workflowId, input.nodeId,
             input.applied ? 1 : 0, input.succeeded ? 1 : 0, input.resolution,
-            input.source, episodeCreatedAt, now, evidenceJson, input.episodeId,
+            BOT_AWARE_EPISODE_FORMAT, input.source, episodeCreatedAt, now, evidenceJson, input.episodeId,
           ],
         );
         const row = await findExisting(tx);

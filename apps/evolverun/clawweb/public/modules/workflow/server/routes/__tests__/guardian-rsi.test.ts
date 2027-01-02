@@ -162,6 +162,107 @@ describe("Workflow Guardian RSI routes", () => {
     expect(conflict.status).toBe(409);
   });
 
+  describe("signed bot evidence replays", () => {
+    const post = (body: unknown) => request("/signed/repair-episodes", "POST", body, signedHeaders(body));
+    const outcomes = () => db.query<{ evidence_json: string }>("SELECT * FROM workflow_healing_outcomes ORDER BY id");
+
+    // a5eac76af1 (#5881's parent): the route emitted these keys in this order,
+    // omitting both bot aliases, and the repository stored JSON.stringify(episode).
+    // Keep this fixture independent of the current route, writer and baseEpisode.
+    const legacy = {
+      episodeId: "legacy-bot-replay", phase: "settled", resolution: "rescued", flowId: "flow-1",
+      workflowId: "workflow-1", runId: "run-1", nodeId: "node-1", executorType: "http",
+      attempt: 1, maxAttempts: 2, failureSignature: "timeout:v1", observedFailureMode: "timeout",
+      proposedFailureReason: "timeout", action: "retry", lessonIdHit: null, analysisStatus: "succeeded",
+      applied: true, succeeded: true, analysisLatencyMs: 12, createdAt: 1_700_000_000_000,
+      source: "clawmind-guardian", scope: "attempt",
+      evidence: {
+        errorClass: "TimeoutError", failureReason: "timeout", rescueAttempt: true, experimentArm: "candidate",
+        experimentId: "exp-1", manifestDigest: `sha256:${"a".repeat(64)}`, mechanismRevisionId: "guardian:r1",
+        pairKey: "pair-1", artifactRefs: ["artifact-1"], traceRefs: ["trace-1"],
+      },
+    } satisfies GuardianRepairEpisode;
+    async function seedLegacy(episode: GuardianRepairEpisode = legacy) {
+      await db.exec(`INSERT INTO workflow_healing_outcomes
+        (outcome_id, event_key, workflow_id, node_id, action, applied, succeeded, verdict, created_by, gmt_create, gmt_modified, evidence_json)
+        VALUES (?, ?, ?, ?, 'repair_episode', 1, 1, 'rescued', 'clawmind-guardian', ?, ?, ?)`, [
+        episode.episodeId, episode.episodeId, episode.workflowId, episode.nodeId,
+        episode.createdAt / 1000, episode.createdAt / 1000, JSON.stringify(episode),
+      ]);
+    }
+
+    it.each([
+      { alias: "botId", shape: "full evidence", stored: legacy },
+      { alias: "bot_id", shape: "full evidence", stored: legacy },
+      // Bot-only wire evidence produced {}, not null, before #5881.
+      { alias: "botId", shape: "empty evidence", stored: { ...legacy, evidence: {} } },
+    ])("acknowledges a pre-#5881 replay with $alias ($shape) without backfilling the bot", async ({ alias, stored }) => {
+      await seedLegacy(stored);
+      const before = await outcomes();
+      expect(before).toHaveLength(1);
+      const response = await post({ ...stored, evidence: { [alias]: "bot-a", ...stored.evidence } });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ duplicate: true, episode: stored });
+      expect(await outcomes()).toEqual(before); // Includes row id, timestamps and exact evidence_json bytes.
+    });
+
+    it.each([
+      ["evidence", { evidence: { ...legacy.evidence, botId: "bot-a", traceRefs: ["trace-2"] } }],
+      ["business field", { evidence: { ...legacy.evidence, botId: "bot-a" }, action: "adjust-timeout" }],
+    ] as const)("rejects a legacy replay that changes another %s", async (_label, changes) => {
+      await seedLegacy();
+      const before = await outcomes();
+      expect((await post({ ...legacy, ...changes })).status).toBe(409);
+      expect(await outcomes()).toEqual(before);
+    });
+
+    it.each([
+      ["different values", { botId: "bot-a", bot_id: "bot-b" }],
+      ["null camel", { botId: null }], ["null snake", { bot_id: null }],
+      ["null camel with valid snake", { botId: null, bot_id: "bot-a" }],
+      ["valid camel with null snake", { botId: "bot-a", bot_id: null }],
+    ] as const)("rejects %s before writing an outcome", async (_label, aliases) => {
+      const response = await post({ ...baseEpisode(), evidence: { rescueAttempt: true, ...aliases } });
+      expect.soft(response.status).toBe(400);
+      expect(await outcomes()).toHaveLength(0);
+    });
+
+    it.each([
+      ["camel", { botId: "bot-a" }], ["snake", { bot_id: "bot-a" }],
+      ["equal aliases", { botId: "bot-a", bot_id: "bot-a" }],
+    ] as const)("persists one canonical bot from %s and accepts its equivalent replay", async (_label, aliases) => {
+      const episode = baseEpisode({ evidence: { rescueAttempt: true, botId: "bot-a" } });
+      const created = await post({ ...episode, evidence: { rescueAttempt: true, ...aliases } });
+      expect(created.status).toBe(201);
+      const before = await outcomes();
+      expect(before).toHaveLength(1);
+      expect(JSON.parse(before[0]!.evidence_json).evidence).toEqual(episode.evidence);
+      const duplicate = await post(episode);
+      expect(duplicate.status).toBe(200);
+      expect(await duplicate.json()).toMatchObject({ duplicate: true, episode });
+      expect(await outcomes()).toEqual(before);
+    });
+
+    it("rejects replacing or removing a previously recorded bot", async () => {
+      const episode = baseEpisode({ evidence: { rescueAttempt: true, botId: "bot-a" } });
+      expect((await post(episode)).status).toBe(201);
+      const before = await outcomes();
+      for (const evidence of [{ rescueAttempt: true, botId: "bot-b" }, { rescueAttempt: true }]) {
+        expect((await post({ ...episode, evidence })).status).toBe(409);
+        expect(await outcomes()).toEqual(before);
+      }
+    });
+
+    it("rejects adding a bot to a no-bot episode created by the current writer", async () => {
+      // Same episode as the SQL fixture: only the writer generation is different.
+      expect((await post(legacy)).status).toBe(201);
+      const before = await outcomes();
+      expect((await post(legacy)).status).toBe(200);
+      expect((await post({ ...legacy, evidence: { ...legacy.evidence, botId: "bot-a" } })).status).toBe(409);
+      expect(await outcomes()).toEqual(before);
+    });
+  });
+
   it("round-trips diagnostic text from new and historical episodes through list, experiment and export", async () => {
     const evidence = { errorClass: "", failureReason: "retry timed out\r\nwaiting for response" };
     const historical = baseEpisode({ episodeId: "legacy-diagnostic", proposedFailureReason: evidence.failureReason, evidence });

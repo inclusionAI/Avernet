@@ -27,6 +27,12 @@
 - [Learning Gain](../server/repositories/guardian-rsi-repository.ts) 允许 baseline 与 candidate 采用不同 revision，但同一 arm 须唯一；计算同一 experiment/manifest 下的已结算救回率差。它是观察差值，**不是**方案要求的冻结 holdout 因果增益。缺失的 blast radius 不显示成零。
 - [有界实验查询](../server/routes/guardian-rsi-experiment.ts)对损坏历史快照拒绝出结论；超过 200 条需缩小时间范围，显示与导出使用同一范围。可选机制登记失败不会清空正常的工作流统计。历史行的 workflow 身份必须与查询列一致；历史 `bot_id` 规范为 `botId`，冲突不作有效数据。配对键中断裂的 UTF-16 码元在新写入时返回 400，含此类旧行的实验范围返回 409，不产生伪造的替换键。
 
+### Repair Episode 补发契约
+
+- 对同一个 `episodeId`，首次写入返回 `201`；相同补发返回 `200` 和 `duplicate: true`。`evidence.botId`、`evidence.bot_id` 都可使用；同时出现时必须是相同的合法标识，否则返回 `400`，不写库。
+- 接收端先比较完整快照。若不一致，仅对没有写入格式标记的行，额外比较去掉本次 `evidence.botId` 后的完整 JSON。#5881 之前的写入器忽略 bot；#5881 的写入器保存 bot，但同样没有格式标记。因此，对两者写下的无 bot 记录，系统不能区分“当时丢弃了 bot”和“当时没有提供 bot”。匹配时返回 `200` 确认原记录，不确认补报的 bot 身份，不改写历史或影响范围统计。
+- 新写入在同一行的 `note` 中记录接收格式，不改变 `evidence_json` 或对外响应。对新记录补加、更换或删除 bot 标识，或改变任何记录的其他已存字段，仍返回 `409`。
+
 ## 可复现检查
 
 在两个仓库分别安装其锁文件对应的依赖。下列命令使用本地测试数据，不访问业务数据库。
