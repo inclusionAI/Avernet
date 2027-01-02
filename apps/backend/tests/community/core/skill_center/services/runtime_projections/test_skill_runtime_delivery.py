@@ -733,3 +733,33 @@ async def test_logical_issue_preserves_requested_action_and_skill_identity() -> 
     assert result.issues[0].resource_id == "8"
     assert result.issues[0].name == "runtime-name"
     assert result.issues[0].requested_action == "APPLY"
+
+
+@pytest.mark.parametrize(
+    "reason, error_type, uncertain",
+    [
+        ("runtime_mapping_apply_timeout", "DeviceAdapterTimeoutError", True),
+        ("runtime_mapping_apply_outcome_unknown", "RuntimeError", True),
+        ("invalid_runtime_response", None, True),
+        ("runtime_mapping_apply_http_rejected", "HTTP_500", True),
+        ("runtime_mapping_apply_http_rejected", "HTTP_408", True),
+        ("runtime_mapping_apply_timeout", None, True),
+        ("runtime_mapping_apply_device_unavailable", "DeviceOfflineError", False),
+        ("runtime_mapping_apply_nonstandard_404", None, False),
+    ],
+)
+def test_mapping_delivery_uncertain_classifies_apply_reason_and_error_type(
+    reason: str, error_type: object, uncertain: bool
+) -> None:
+    """A timed-out apply has an uncertain device-side outcome, so its reason and
+    error type rank alongside the other unknown-outcome signals rather than the
+    known-not-delivered reasons.
+    """
+    applied = MappingApplyResult(
+        status=MappingProjectionStatus.PENDING,
+        evidence={"reason": reason, "error_type": error_type},
+    )
+
+    assert (
+        SkillRuntimeDelivery._mapping_delivery_uncertain(applied) is uncertain
+    )

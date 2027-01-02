@@ -372,6 +372,10 @@ class SkillRuntimeDelivery:
             reason in {
                 "runtime_mapping_apply_outcome_unknown", "invalid_runtime_response",
                 "invalid_runtime_status",
+                # A classified adapter deadline / proxied 504 timed out before
+                # the apply outcome was observable on the device side, so the
+                # delivery result is uncertain rather than known-not-delivered.
+                "runtime_mapping_apply_timeout",
             }
             or error_type == "HTTP_408"
             or isinstance(error_type, str) and error_type.startswith("HTTP_5")

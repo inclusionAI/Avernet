@@ -437,7 +437,7 @@ async def test_malformed_501_does_not_authorize_legacy_fallback() -> None:
     "failure",
     [
         DeviceAdapterEndpointNotFoundError("application 404"),
-        DeviceAdapterTimeoutError("timeout"),
+        RuntimeError("unexpected adapter failure"),
     ],
 )
 async def test_unknown_apply_failure_never_switches_write_protocol(
@@ -460,6 +460,47 @@ async def test_unknown_apply_failure_never_switches_write_protocol(
     assert [call["path"] for call in transport.calls] == [
         "/api/skills/mappings/apply"
     ]
+
+
+@pytest.mark.asyncio
+async def test_unknown_apply_failure_logs_error_with_outcome_unknown_reason(
+    caplog,
+) -> None:
+    """A non-classified apply failure still escalates to the production error.
+
+    The generic ``except Exception`` is the only remaining ERROR path once the
+    timeout branch is classified: an unexpected exception must keep the
+    unresolved ``runtime_mapping_apply_outcome_unknown`` reason, surface at ERROR
+    with the historical signature, stay pending and never switch the write protocol.
+    """
+    transport = ApplyTransport(RuntimeError("unexpected adapter failure"))
+    runtime = OpenClawSkillsPoolRuntime(
+        resolver=FakeResolver(),
+        adapter_transport=transport,
+        probe_service=FakeProbe(),
+    )
+    caplog.set_level(logging.DEBUG)
+
+    result = await runtime.apply_mappings(
+        context=_context(),
+        engine="openclaw",
+        mappings=[],
+    )
+
+    assert result.status is MappingProjectionStatus.PENDING
+    assert result.evidence == {
+        "reason": "runtime_mapping_apply_outcome_unknown",
+        "error_type": "RuntimeError",
+    }
+    assert [call["path"] for call in transport.calls] == [
+        "/api/skills/mappings/apply"
+    ]
+    assert any(
+        record.levelno >= logging.ERROR
+        and "[skills_pool.runtime] logical mapping apply unavailable bot_id="
+        in record.getMessage()
+        for record in caplog.records
+    )
 
 
 @pytest.mark.asyncio

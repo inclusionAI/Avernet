@@ -174,13 +174,13 @@ class SkillsPoolRuntime:
                 "runtime_mapping_apply_device_unavailable",
                 error_type=type(error).__name__,
             )
-        except DeviceAdapterTimeoutError:
-            # Classified transient apply deadline / proxied upstream 504: degrade
-            # to a PENDING WARNING instead of escalating to a production error, kept
-            # pending so the write protocol never switches on a timed-out apply.
+        except DeviceAdapterTimeoutError as error:
+            # Classified transient apply deadline / proxied upstream 504: degrade to
+            # a PENDING WARNING; the exception distinguishes a 504 from a local deadline.
             logger.warning(
-                "[skills_pool.runtime] logical mapping apply timed out bot_id=%s",
+                "[skills_pool.runtime] logical mapping apply timed out bot_id=%s: %s",
                 context.bot_id,
+                error,
             )
             return self._unavailable_apply_result(
                 "runtime_mapping_apply_timeout",
