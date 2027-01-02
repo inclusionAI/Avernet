@@ -6,7 +6,15 @@ import { readCodingRestartRecord, withRestartResponse } from './botRestartTracki
 import type { BotCopyStateSummary, BotCopyStatus, BotDomain, BotRuntimeDomain } from './types';
 
 const PUBLIC_ENGINES = new Set(['openclaw', 'hermes', 'teclaw']);
-const INTERNAL_ENGINES = new Set(['claude_code', 'aicoding', 'claudeCode', 'applicationCoding']);
+// internal overlay 专属产品引擎：不对 Open Core 公开创建，但内源工坊必须能识别、
+// 展示并可进入会话，否则创建后的 DSH 云端 Bot 会被降级为 unknown 而不可用。
+const INTERNAL_ENGINES = new Set([
+  'claude_code',
+  'aicoding',
+  'claudeCode',
+  'applicationCoding',
+  'deepseek_harness',
+]);
 const VISIBLE_ENGINES = new Set([...PUBLIC_ENGINES, ...INTERNAL_ENGINES]);
 const asString = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
 const asNumber = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);

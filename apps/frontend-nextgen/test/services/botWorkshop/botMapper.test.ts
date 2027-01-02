@@ -202,6 +202,24 @@ describe('botMapper', () => {
     expect(result.item.runtime.capabilityProfile.canPublish).toBe(false);
   });
 
+  test('DeepSeek Harness 云端 Bot 可识别可见、可会话可编辑，但不获得发布能力', () => {
+    const result = mapBotDto({
+      bot_id: '20261225_dshbot',
+      bot_name: 'DSH 云端 Bot',
+      active_engine: 'deepseek_harness',
+      bot_type: 'personal',
+      display_state: 'running',
+    });
+
+    expect(result.item.runtime.engine).toBe('deepseek_harness');
+    expect(result.item.runtime.visibleInOpenCore).toBe(true);
+    expect(result.item.runtime.capabilityProfile.canChat).toBe(true);
+    expect(result.item.runtime.capabilityProfile.canEdit).toBe(true);
+    // DSH 本期仅恢复个人云端创建入口，不进入发布/服务化能力面。
+    expect(result.item.runtime.capabilityProfile.canPublish).toBe(false);
+    expect(result.warnings).toEqual([]);
+  });
+
   test.each([
     ['应用 Coding Bot 不允许服务化', { template_type: 'applicationCoding', engine: 'claude_code' }, false],
     [

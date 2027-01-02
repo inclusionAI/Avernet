@@ -3,7 +3,14 @@ import { BOT_NAME_MAX_LEN } from '@/utils/botName';
 import { agentCodingTemplateService, supportsServiceBot, type AgentCodingTemplate } from './agentCodingTemplateService';
 import type { AvernetBotCreateRequest, BotCreateInput, BotCreateSpace } from './types';
 
-const PUBLIC_ENGINES = new Set(['openclaw', 'claude_code', 'aicoding', 'hermes', 'teclaw']);
+const PUBLIC_ENGINES = new Set([
+  'openclaw',
+  'claude_code',
+  'aicoding',
+  'hermes',
+  'teclaw',
+  'deepseek_harness',
+]);
 const SERVICE_ENGINES = new Set(['openclaw', 'claude_code', 'teclaw']);
 
 function nativeClaudeCodeSelectable(): boolean {

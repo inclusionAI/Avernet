@@ -12,6 +12,7 @@ const options: BotEngineOption[] = [
     label: 'OpenClaw 长文案',
     cardLabel: 'OpenClaw',
     description: '通用 AI 对话助手，适用于日常工作与知识问答',
+    tag: 'beta',
   },
   {
     value: 'aicoding',
@@ -39,6 +40,14 @@ test('创建卡片优先使用 cardLabel，并展示 capability 描述', () => {
   expect(screen.getByRole('button', { name: 'AgentCoding' })).toBeInTheDocument();
   expect(screen.getByText('通用 AI 对话助手，适用于日常工作与知识问答')).toBeInTheDocument();
   expect(screen.getByText('适合复杂研发任务，可理解代码仓库、规划方案并自动完成代码修改')).toBeInTheDocument();
+});
+
+test('配置 tag 的卡片展示 Beta 角标，且不改变可访问名称', () => {
+  renderSelector();
+
+  expect(screen.getByText('Beta')).toBeInTheDocument();
+  // 角标是纯展示信息，读屏名称仍以引擎标题为准。
+  expect(screen.getByRole('button', { name: 'OpenClaw' })).toBeInTheDocument();
 });
 
 test('选中卡片暴露选中态，未配置展开面板的卡片不暴露 expanded', () => {
