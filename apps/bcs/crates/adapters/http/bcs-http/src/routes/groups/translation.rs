@@ -97,6 +97,23 @@ pub(crate) fn group_use_case_error_to_http(error: GroupUseCaseError) -> HttpAdap
                     .to_string(),
             )
         }
+        GroupUseCaseError::InvalidProposal(message)
+            if message.starts_with("friendly_rejection:") =>
+        {
+            // User-facing rejections surface the bare message (clients render
+            // `message`/`params.reason` verbatim), so the generic
+            // "Invalid request:" wrapper is dropped while the `bad_request`
+            // code and 400 status stay stable.
+            let friendly = message
+                .strip_prefix("friendly_rejection:")
+                .unwrap_or(&message)
+                .trim()
+                .to_string();
+            HttpAdapterError::BadRequestStructured {
+                params: serde_json::json!({ "reason": friendly.clone() }),
+                message: friendly,
+            }
+        }
         GroupUseCaseError::InvalidGroupId(message)
         | GroupUseCaseError::InvalidGroupStatus(message)
         | GroupUseCaseError::InvalidProposal(message) => HttpAdapterError::BadRequest(message),

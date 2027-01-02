@@ -468,7 +468,13 @@ async fn driver_cannot_self_leave_group() {
         bot_id: "bot_a".to_string(),
     }).await;
     assert!(result.is_err());
-    assert!(result.unwrap_err().to_string().contains("driver/coordinator"));
+    // The domain rejection must keep both the classification token and the
+    // `friendly_rejection:` marker: the HTTP/V1 boundaries rely on the
+    // marker to render a bare friendly prompt instead of the generic
+    // "Invalid request:" wrapper.
+    let message = result.unwrap_err().to_string();
+    assert!(message.contains("driver/coordinator"), "got: {message}");
+    assert!(message.contains("friendly_rejection:"), "got: {message}");
 }
 
 #[tokio::test]

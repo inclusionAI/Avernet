@@ -63,6 +63,39 @@ async fn coverage_group_error_translation_preserves_status_details_and_opening_m
     assert_eq!(body["params"]["bots"][1]["bot_name"], "Display name");
 }
 
+#[tokio::test]
+async fn coverage_driver_rejection_maps_to_friendly_bad_request() {
+    use GroupUseCaseError as E;
+    // The group driver/originator exit rejection (bcs-group operations.rs
+    // `DRIVER_REMOVAL_REJECTION`) must reach clients as a ready-to-display
+    // friendly prompt: same 400/bad_request contract, message without the
+    // "Invalid request:" wrapper, params.reason kept for frontend i18n.
+    let friendly = "该成员是协作群的主理人（driver/coordinator），不满足退出条件，不允许移出或退出协作群";
+    let response = group_use_case_error_to_http(E::InvalidProposal(format!(
+        "friendly_rejection: {friendly}"
+    )))
+    .into_response();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let body = json(response).await;
+    assert_eq!(body["code"], "bad_request");
+    assert_eq!(body["message"], friendly);
+    assert_eq!(body["error"], friendly);
+    assert_eq!(body["params"]["reason"], friendly);
+    assert!(!body["message"].as_str().unwrap().starts_with("Invalid request:"));
+
+    // Negative counter-example: a non-sentinel InvalidProposal keeps the
+    // generic English wrapper, so the new arm cannot fail-open onto other
+    // proposal rejections.
+    let response = group_use_case_error_to_http(E::InvalidProposal(
+        "DM groups cannot remove members".into(),
+    ))
+    .into_response();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let body = json(response).await;
+    assert_eq!(body["code"], "bad_request");
+    assert_eq!(body["message"], "Invalid request: DM groups cannot remove members");
+}
+
 #[test]
 fn coverage_group_mode_service_errors_keep_business_failures_distinct() {
     use ServiceError as E;

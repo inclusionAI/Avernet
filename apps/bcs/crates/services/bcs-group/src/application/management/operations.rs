@@ -2,6 +2,17 @@
 
 use super::*;
 
+/// User-facing rejection when someone tries to remove or leave as the group
+/// driver/originator. The `friendly_rejection:` prefix routes the message to
+/// the structured bad-request envelope (bare message, `params.reason` for
+/// frontend i18n), mirroring the `invalid_opening_message:` protocol.
+/// Keep the `driver/coordinator` token: domain tests and the console rely on
+/// it to classify this rejection.
+const DRIVER_REMOVAL_REJECTION: &str = concat!(
+    "friendly_rejection: ",
+    "该成员是协作群的主理人（driver/coordinator），不满足退出条件，不允许移出或退出协作群"
+);
+
 #[async_trait]
 impl GroupManagementService for GroupManagement {
     fn normalize_catalog_labels(&self,input:bcs_service_api::types::catalog_labels::CatalogLabelsInput)->ServiceResult<bcs_service_api::types::catalog_labels::CatalogLabels> {
@@ -242,7 +253,7 @@ impl GroupManagementService for GroupManagement {
 
         if cmd.bot_id == group.driver_bot || cmd.bot_id == group.originator() {
             return Err(GroupUseCaseError::InvalidProposal(
-                "Cannot remove the group driver/coordinator".to_string(),
+                DRIVER_REMOVAL_REJECTION.to_string(),
             ));
         }
 

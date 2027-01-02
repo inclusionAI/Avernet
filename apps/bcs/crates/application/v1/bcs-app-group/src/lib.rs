@@ -713,6 +713,18 @@ fn saturating_usize(value: u64) -> usize {
     usize::try_from(value).unwrap_or(usize::MAX)
 }
 
+/// The group service prefixes user-facing rejection messages with
+/// `friendly_rejection:` so the legacy HTTP boundary renders them as
+/// structured bad requests with a bare message (`DRIVER_REMOVAL_REJECTION`
+/// in `bcs-group`). V1 surfaces `InvalidInput.message` verbatim, so the
+/// marker must be stripped here before it leaks to OpenAPI clients.
+fn strip_friendly_rejection_marker(message: String) -> String {
+    message
+        .strip_prefix("friendly_rejection:")
+        .map(|stripped| stripped.trim().to_string())
+        .unwrap_or(message)
+}
+
 fn map_group_error(error: GroupUseCaseError) -> ApplicationError {
     match error {
         GroupUseCaseError::Unauthorized(_) => ApplicationError::Unauthenticated,
@@ -720,7 +732,7 @@ fn map_group_error(error: GroupUseCaseError) -> ApplicationError {
         GroupUseCaseError::InvalidGroupId(message)
         | GroupUseCaseError::InvalidGroupStatus(message)
         | GroupUseCaseError::InvalidProposal(message) => {
-            ApplicationError::invalid("invalid_request", message)
+            ApplicationError::invalid("invalid_request", strip_friendly_rejection_marker(message))
         }
         GroupUseCaseError::InvalidHistoryLimit(limit) => {
             ApplicationError::invalid("invalid_request", format!("invalid history limit {limit}"))
