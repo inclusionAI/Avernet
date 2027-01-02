@@ -1,0 +1,22 @@
+apps/frontend-nextgen/src/services/workspace/chatBridge.ts
+  s_8939e25e91b74a::t_4ab385c965796e 18-26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d5eafd311198e86374c96fd4f9c1a02f442c14f0",
+  "prompts": {},
+  "sessions": {
+    "s_8939e25e91b74a": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "8e77dabf-7f83-4060-b1b9-75a7d8428646",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4ab385c965796e": 8
+  }
+}

@@ -1,0 +1,33 @@
+apps/baas/tests/e2e/contracts/test_runtime_policy_golden.py
+  s_4099a086aa10c2::t_cadadae7353a3f 28
+apps/backend/tests/e2e/test_capability_golden.py
+  s_4099a086aa10c2::t_cadadae7353a3f 15
+apps/backend/tests/e2e/test_conversation_golden.py
+  s_4099a086aa10c2::t_cadadae7353a3f 11
+apps/backend/tests/e2e/test_manifest_golden.py
+  s_4099a086aa10c2::t_cadadae7353a3f 12
+apps/baas/tests/e2e/FEATURE-MAP.md
+  s_4099a086aa10c2::t_9512856c233459 18
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_4099a086aa10c2::t_9512856c233459 22,30,185
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "3dd94ba024f58e8611d8e3383785dbf7cc44b8e5",
+  "prompts": {},
+  "sessions": {
+    "s_4099a086aa10c2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2752a-c5a0-7252-848f-be51cd539cce",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_9512856c233459": 1,
+    "t_cadadae7353a3f": 1
+  }
+}

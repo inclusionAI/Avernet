@@ -1,0 +1,35 @@
+apps/backend/tests/community/core/skill_center/test_per_domain_skill_reconcile_degradation.py
+  s_89a83106d17ae7::t_204297ce91f4d2 513
+  s_89a83106d17ae7::t_bf2aa99c93a45c 487-491
+  s_89a83106d17ae7::t_fe1d4ce8eeee00 383-398,409-410,415-418,421,423-425,428-448,451-466,479,482-486,492-494,496-497,502-503,506-507,512,514-526
+  s_89a83106d17ae7::t_3962524fdf2612 504-505,508
+  s_89a83106d17ae7::t_713cdbe0fa6a5a 399-408,411-414,419-420,422,426-427,449-450,467-478,480-481,495,498-501,509-511
+  s_89a83106d17ae7::t_d4f8c112075944 38-40,42,46
+  s_89a83106d17ae7::t_b588d7e4a5ec51 41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "667d3faa8db4db39da4f5623b14f11746e296d23",
+  "prompts": {},
+  "sessions": {
+    "s_89a83106d17ae7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3fc604a3-9d8e-495c-9cdc-53d7c279af33",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_204297ce91f4d2": 1,
+    "t_3962524fdf2612": 1,
+    "t_6d706086ffb2ea": 1,
+    "t_713cdbe0fa6a5a": 1,
+    "t_b588d7e4a5ec51": 1,
+    "t_bf2aa99c93a45c": 1,
+    "t_d4f8c112075944": 1,
+    "t_fe1d4ce8eeee00": 1
+  }
+}

@@ -1,0 +1,32 @@
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/evolution_dispatch.py
+  h_d4c664c87f7cc5 24,28,41,43,46,56,142-147,192-195,225-238
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  h_d4c664c87f7cc5 37,64-65,358,363,371-396
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_agent_relay.py
+  h_d4c664c87f7cc5 1,14,24,63-66,110,141-156,193-194
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_arca_dispatch.py
+  h_d4c664c87f7cc5 52,317-328,334-335,337,339-343,365,377,430,441-447,450-454,464-465
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_mount_bridge.py
+  h_d4c664c87f7cc5 38,44-48,60,67-79,126-131,326,329,365-380,431-432,610-611,671-674
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_strategy_bots.py
+  h_d4c664c87f7cc5 1-354
+apps/backend/tests/corp/plugins/prod/test_rsi_agent_relay.py
+  h_d4c664c87f7cc5 330-332
+apps/backend/tests/corp/plugins/prod/test_rsi_bot_eval.py
+  h_d4c664c87f7cc5 19,21,33,51-68,122-201,218,244-248,269-270,433-443,446,449,507-508,524-526,546-553,600-601,633-794
+apps/backend/tests/corp/plugins/prod/test_rsi_mount_bridge.py
+  h_d4c664c87f7cc5 645-670
+apps/evolution/README.md
+  h_d4c664c87f7cc5 47-55,62,144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "1a37f1d7405f734e3bc70fdfbfd7d07ebd070b78",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

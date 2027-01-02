@@ -1,0 +1,18 @@
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_mount_bridge.py
+  h_d4c664c87f7cc5 436,442,489,493,499-504,521
+apps/backend/tests/corp/plugins/prod/test_rsi_mount_bridge.py
+  h_d4c664c87f7cc5 337,349-350,357-369,540
+submodules/avernet
+  h_d4c664c87f7cc5 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "26ed14283c3d41069aefb5b64229fe323cf4a25e",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

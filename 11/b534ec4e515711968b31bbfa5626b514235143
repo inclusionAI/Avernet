@@ -1,0 +1,22 @@
+apps/backend/docs/arch/generated/dependents.md
+  h_059e888e5e4e82 336,414
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/queries.py
+  h_059e888e5e4e82 1-162
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/service.py
+  h_059e888e5e4e82 82,106
+apps/backend/src/agentclaw/community/di/modules/task/todo_bindings.py
+  h_059e888e5e4e82 213-215,265,699-701
+apps/backend/src/agentclaw/community/di/modules/task/todo_progress_projection_bindings.py
+  h_059e888e5e4e82 1-87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "11b534ec4e515711968b31bbfa5626b514235143",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

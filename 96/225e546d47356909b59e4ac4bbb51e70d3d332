@@ -1,0 +1,113 @@
+apps/backend/tests/community/api/aicoding/test_notify_router.py
+  s_0114540ab2dc46::t_4aacd4324519ea 298-305
+  s_b3e0055855578e::t_4d8e7f5017a95e 291
+  s_0114540ab2dc46::t_9a608be4cb9d14 292-297,306-325
+  s_0114540ab2dc46::t_c93fe2070162fa 22
+apps/backend/src/agentclaw/community/plugins/community/device_adapter_transport.py
+  s_0114540ab2dc46::t_43e49eaa8e4f27 126-132
+apps/backend/tests/community/core/cron/services/test_cron_targeted_operations.py
+  s_0114540ab2dc46::t_dfec4427c9992e 875-880,886,888-889,892-893,895-902,928-930,950,953-962,984-986,1000,1011-1012,1020-1022,1024-1025
+apps/backend/tests/community/plugins/community/test_device_adapter_transport.py
+  s_0114540ab2dc46::t_650e9e5988d897 414-417
+  s_0114540ab2dc46::t_792a04214f6f46 185-188
+apps/backend/tests/community/core/engine_runtime/test_relay.py
+  s_0114540ab2dc46::t_9700161ac8822b 776
+apps/backend/tests/community/core/cron/services/test_cron_relay_uses_resolver.py
+  s_0114540ab2dc46::t_c0717f82f181e7 2379-2382
+  s_0114540ab2dc46::t_48c328fadfe667 2423
+apps/backend/tests/community/core/skills_pool/test_runtime.py
+  s_0114540ab2dc46::t_8df8515fed1180 14
+  s_4cfed462bfd102::t_ec3a6bd11b58a5 489
+  s_0114540ab2dc46::t_251767fb2ed2f4 9
+  s_0114540ab2dc46::t_0bf96a91c1f73b 490-522
+apps/backend/src/agentclaw/community/adapters/http/aicoding/notify_router.py
+  s_0114540ab2dc46::t_c198928ac1ad78 253-270
+  s_0114540ab2dc46::t_e0777ae6e9aa2d 32
+apps/backend/src/agentclaw/community/core/devices/services/README.md
+  s_0114540ab2dc46::t_14831b091f4f0c 130-139,141-150
+apps/backend/tests/community/endpoints/test_cron_router_device_offline.py
+  s_0114540ab2dc46::t_9694a396df4a1c 27
+  s_0114540ab2dc46::t_fbec0aacf52312 1-14,16-19,25-26,33-56,58-94,96-123,125-147
+  s_0114540ab2dc46::t_a2c44ca4e1edcd 15,20-24,28-32,57,95,124
+apps/backend/src/agentclaw/community/core/expert_chat/services/expert_chat_session_runtime.py
+  s_0114540ab2dc46::t_f335412e97354e 22
+  s_0114540ab2dc46::t_137a629ac1e508 363-380
+apps/backend/tests/community/core/expert_chat/services/test_expert_chat_service.py
+  s_4cfed462bfd102::t_73c79ce4df8875 513
+  s_0114540ab2dc46::t_16965a8c0fa5f0 22
+  s_0114540ab2dc46::t_2d6b7757795c10 514-539,543
+  s_0114540ab2dc46::t_17893d2cae7d1e 540-542
+apps/backend/src/agentclaw/community/adapters/http/cron/router.py
+  s_0114540ab2dc46::t_0a1ff51e09a2d9 478-481
+  s_0114540ab2dc46::t_8c20bfbd722cb6 43,53-75
+  s_0114540ab2dc46::t_f3251209b3298a 592-593
+  s_b3e0055855578e::t_364c8500fe9c57 76
+  s_0114540ab2dc46::t_8a59d168db4560 533-534
+apps/backend/src/agentclaw/community/core/skills_pool/runtime.py
+  s_0114540ab2dc46::t_f0f90b6f578484 163-180
+  s_0114540ab2dc46::t_889ff2eb1f56f1 16-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "96225e546d47356909b59e4ac4bbb51e70d3d332",
+  "prompts": {},
+  "sessions": {
+    "s_0114540ab2dc46": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ea3bcb7d-fab0-4c61-a489-bd232a3295ab",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    },
+    "s_4cfed462bfd102": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ddc8aba0-7778-4a37-b15e-0a00f314892b",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    },
+    "s_b3e0055855578e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "159d4c52-6d9f-46d0-9848-aa42907f2e74",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0a1ff51e09a2d9": 1,
+    "t_0bf96a91c1f73b": 1,
+    "t_137a629ac1e508": 1,
+    "t_14831b091f4f0c": 1,
+    "t_16965a8c0fa5f0": 1,
+    "t_17893d2cae7d1e": 1,
+    "t_251767fb2ed2f4": 1,
+    "t_2d6b7757795c10": 1,
+    "t_43e49eaa8e4f27": 1,
+    "t_48c328fadfe667": 1,
+    "t_4aacd4324519ea": 1,
+    "t_650e9e5988d897": 1,
+    "t_792a04214f6f46": 1,
+    "t_889ff2eb1f56f1": 1,
+    "t_8a59d168db4560": 1,
+    "t_8c20bfbd722cb6": 1,
+    "t_8df8515fed1180": 1,
+    "t_9694a396df4a1c": 1,
+    "t_9700161ac8822b": 1,
+    "t_9a608be4cb9d14": 1,
+    "t_a2c44ca4e1edcd": 1,
+    "t_c0717f82f181e7": 1,
+    "t_c198928ac1ad78": 1,
+    "t_c93fe2070162fa": 1,
+    "t_dfec4427c9992e": 1,
+    "t_e0777ae6e9aa2d": 1,
+    "t_f0f90b6f578484": 1,
+    "t_f3251209b3298a": 1,
+    "t_f335412e97354e": 1,
+    "t_fbec0aacf52312": 1
+  }
+}

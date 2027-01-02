@@ -1,0 +1,22 @@
+CONTEXT-MAP.md
+  s_1f6bdcb813f12c::t_a9c08f43e384ad 20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "48f368943f548bfafe0259a8d8e5a3affacfe632",
+  "prompts": {},
+  "sessions": {
+    "s_1f6bdcb813f12c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fe484079-1c2e-4a46-949f-2204fd69f978",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_a9c08f43e384ad": 1
+  }
+}

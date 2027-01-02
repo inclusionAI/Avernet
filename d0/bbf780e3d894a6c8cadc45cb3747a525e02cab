@@ -1,0 +1,20 @@
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  h_d4c664c87f7cc5 742,755-760
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_arca_dispatch.py
+  h_d4c664c87f7cc5 45-110,144,177
+apps/backend/tests/corp/plugins/prod/test_rsi_arca_dispatch.py
+  h_d4c664c87f7cc5 38,404-412,421-512
+apps/evolution/.aci/rsi-plugin-publish.aci.yml
+  h_d4c664c87f7cc5 14-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d0bbf780e3d894a6c8cadc45cb3747a525e02cab",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

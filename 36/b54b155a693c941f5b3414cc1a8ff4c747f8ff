@@ -1,0 +1,40 @@
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/commands.rs
+  s_dda8ad094e213d::t_1eb017741e737c 27
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/direct.rs
+  s_dda8ad094e213d::t_1eb017741e737c 282-340
+apps/bcs/crates/adapters/http/bcs-dist-gateway-http/tests/a2a.rs
+  s_dda8ad094e213d::t_ff340e587c1489 461
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/README.md
+  s_dda8ad094e213d::t_8a8fea9f68cae3 66-79
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/dispatch.rs
+  s_dda8ad094e213d::t_4423322e4216d2 149
+apps/bcs/crates/services/bcs-dist-connector-store/tests/held.rs
+  s_dda8ad094e213d::t_9e91c189d95bb6 58
+apps/bcs/crates/services/bcs-dist-store/tests/admission.rs
+  s_dda8ad094e213d::t_d8356800162f7e 568
+apps/bcs/scripts/ci/tests/test_worker_e2e.py
+  s_dda8ad094e213d::t_cb9e01c3fa56d4 32-33
+apps/bcs/scripts/ci/validate_worker_e2e.py
+  s_dda8ad094e213d::t_9e4c5b2cc11c15 16-17
+apps/bcs/scripts/e2e-test/direct_worker_story.py
+  s_dda8ad094e213d::t_ddde4003ff01f2 11-12,34-35,65,109-113,126-133,152-169,263-266,282-289,322-326,352-361,441-443,448,451-454,459-461,463-492
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "36b54b155a693c941f5b3414cc1a8ff4c747f8ff",
+  "prompts": {},
+  "sessions": {
+    "s_dda8ad094e213d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a188-931c-7d90-a64a-ec5ff2750766",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1eb017741e737c": 30
+  }
+}

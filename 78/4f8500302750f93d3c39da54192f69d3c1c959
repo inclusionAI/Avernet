@@ -1,0 +1,16 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/monitoring-records-repository.ts
+  h_b601d8706f5d44 74
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/__tests__/records.test.ts
+  h_b601d8706f5d44 19,21,100-121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "784f8500302750f93d3c39da54192f69d3c1c959",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

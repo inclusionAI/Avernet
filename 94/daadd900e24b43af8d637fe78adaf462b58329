@@ -1,0 +1,14 @@
+apps/backend/tests/community/endpoints/test_openapi_mounted_rsi.py
+  h_d4c664c87f7cc5 1-200
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "94daadd900e24b43af8d637fe78adaf462b58329",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

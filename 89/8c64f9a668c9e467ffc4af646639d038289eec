@@ -1,0 +1,70 @@
+apps/evolverun/clawweb/README.md
+  h_bb3ca6fb13c5df 22-24
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/public-internal-engine.test.ts
+  h_bb3ca6fb13c5df 85,518-547
+apps/evolverun/clawweb/public/app/clawweb/server/public-bootstrap.ts
+  h_bb3ca6fb13c5df 19-20,130-131,386-389
+apps/evolverun/clawweb/public/modules/workflow/docs/internal-version-contract.md
+  h_bb3ca6fb13c5df 295,321,336-349
+apps/evolverun/clawweb/public/modules/workflow/docs/scheduled-triggers-internal-contract.md
+  h_bb3ca6fb13c5df 1-51
+apps/evolverun/clawweb/public/modules/workflow/docs/workflow-access.md
+  h_bb3ca6fb13c5df 301,314-320,325,337-349
+apps/evolverun/clawweb/public/modules/workflow/docs/workflow-launch-commit.md
+  h_bb3ca6fb13c5df 1-84
+apps/evolverun/clawweb/public/modules/workflow/server/contracts/workflow-launch.ts
+  h_bb3ca6fb13c5df 21-27,32-33,36
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/pack-operation-migration.test.ts
+  h_bb3ca6fb13c5df 89
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/scheduled-trigger-repository.ts
+  h_bb3ca6fb13c5df 36-37,52,69,71-72,84-85,106,110-113,117-122,126-131,135-139,143-145,147-149,151-161,166-174,176-184,188-191,195-197,201-204,246,248-249,252-255,260,262
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/workflow-launch.ts
+  h_bb3ca6fb13c5df 9,15,17-19,32,37-50
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/scheduled-triggers.test.ts
+  h_bb3ca6fb13c5df 1-147
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/scheduled-triggers.ts
+  h_bb3ca6fb13c5df 1,7,57,59-65,67-70,72-76,78-103,105-111,114-118,121-122,124-140,143-152,155-158,161-203
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/tag-only-deploy.test.ts
+  h_bb3ca6fb13c5df 10,14,107,114-132
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/workflow-launch-commit.test.ts
+  h_bb3ca6fb13c5df 1-252
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/workflow-launch.test.ts
+  h_bb3ca6fb13c5df 6,9-10,72,379,390-577
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/workflow-rollout-lifecycle.test.ts
+  h_bb3ca6fb13c5df 1-246
+apps/evolverun/clawweb/public/modules/workflow/server/services/auto-heal-deploy-service.ts
+  h_bb3ca6fb13c5df 19,318-320
+apps/evolverun/clawweb/public/modules/workflow/server/services/workflow-instance-release-selection.ts
+  h_bb3ca6fb13c5df 9,15
+apps/evolverun/clawweb/public/modules/workflow/server/services/workflow-launch-commit.ts
+  h_bb3ca6fb13c5df 1-127
+apps/evolverun/clawweb/public/modules/workflow/server/services/workflow-launch-release.ts
+  h_bb3ca6fb13c5df 1-62
+apps/evolverun/clawweb/public/modules/workflow/server/services/workflow-launch.ts
+  h_bb3ca6fb13c5df 9-10,13-14,20-22,45-46,49-65,78-79,82-98,102,104-106,108,119,167
+apps/evolverun/clawweb/public/modules/workflow/server/services/workflow-publication-evidence.ts
+  h_bb3ca6fb13c5df 1-68
+apps/evolverun/clawweb/public/modules/workflow/server/services/workflow-rollout-lifecycle.ts
+  h_bb3ca6fb13c5df 1-178
+apps/evolverun/clawweb/public/shared/server/__tests__/managed-migrations.test.ts
+  h_bb3ca6fb13c5df 520-521
+apps/evolverun/clawweb/public/shared/server/__tests__/workflow-binding-schema.test.ts
+  h_bb3ca6fb13c5df 24-26
+apps/evolverun/clawweb/public/shared/server/repositories/bot-workflow-permission-repository.ts
+  h_bb3ca6fb13c5df 74-90,240-244,248,254-263,761-782
+apps/evolverun/clawweb/public/shared/server/schema-workflow-binding.ts
+  h_bb3ca6fb13c5df 65-78
+apps/evolverun/clawweb/scripts/sql/workflow-bindings-v175.mysql.sql
+  h_bb3ca6fb13c5df 1-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "898c64f9a668c9e467ffc4af646639d038289eec",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

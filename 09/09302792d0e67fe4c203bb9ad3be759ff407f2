@@ -1,0 +1,62 @@
+apps/backend/docs/agents/existing-knowledge.md
+  s_c79285b015962c::t_089cf280482567 30-31,37
+  s_c79285b015962c::t_47e42df3d4c35f 34,36
+apps/backend/scripts/README.md
+  s_c79285b015962c::t_089cf280482567 1-32
+apps/backend/src/agentclaw/corp/core/default_env_bot/README.md
+  s_c79285b015962c::t_47e42df3d4c35f 1-14,24-28,36-38,46-66,79-88,94-100,108-117
+  s_c79285b015962c::t_089cf280482567 15-23,29-35,39-45,67-78,89-93,101-107
+apps/backend/src/agentclaw/corp/core/caller_identity/README.md
+  s_c79285b015962c::t_089cf280482567 112-115,132-136,150-162
+apps/backend/src/agentclaw/corp/core/service_bot_eval/README.md
+  s_c79285b015962c::t_8fd337d62a2348 16-18
+  s_c79285b015962c::t_47e42df3d4c35f 1-10,23-26,30-41,46-52,56-61,118-121,127-129,134-145,148-160
+  s_c79285b015962c::t_089cf280482567 11-15,19-22,27-29,42-45,53-55,62-117,122-126,130-133,146-147
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/README.md
+  s_c79285b015962c::t_089cf280482567 1-107,124-132
+  s_c79285b015962c::t_0b2e08555cc9a0 108-123
+apps/backend/specs/README.md
+  s_c79285b015962c::t_089cf280482567 72-78
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  s_c79285b015962c::t_80cd85cc3bc2c3 215-277
+  s_c79285b015962c::t_e5eb500316d5bd 140-149
+  s_c79285b015962c::t_e30adf452fad09 177-180,187-191
+  s_c79285b015962c::t_017a9d943e29e2 14,16-22
+  s_c79285b015962c::t_5b9f59865feac8 294-296
+  s_c79285b015962c::t_13f60471e19803 192
+apps/backend/README.md
+  s_c79285b015962c::t_18eb8707a3bf66 17
+apps/backend/docs/diagnostics/bot-runtime.md
+  s_c79285b015962c::t_1e6523c30eda86 16
+  s_c79285b015962c::t_089cf280482567 20
+  s_c79285b015962c::t_8bb58a908be445 21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0909302792d0e67fe4c203bb9ad3be759ff407f2",
+  "prompts": {},
+  "sessions": {
+    "s_c79285b015962c": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "d19b02c4-9070-437d-ba51-a466eff830c9",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_017a9d943e29e2": 1,
+    "t_089cf280482567": 1,
+    "t_0b2e08555cc9a0": 1,
+    "t_18eb8707a3bf66": 1,
+    "t_1e6523c30eda86": 1,
+    "t_47e42df3d4c35f": 1,
+    "t_5b9f59865feac8": 1,
+    "t_80cd85cc3bc2c3": 1,
+    "t_8fd337d62a2348": 1,
+    "t_e30adf452fad09": 1,
+    "t_e5eb500316d5bd": 1
+  }
+}

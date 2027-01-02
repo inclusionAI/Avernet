@@ -1,0 +1,36 @@
+apps/backend/src/agentclaw/community/core/skill_center/services/bot_capability_state_reader.py
+  s_fc8014d2ebdb9a::t_aa4635f05441f8 210
+  s_fc8014d2ebdb9a::t_690a76bdfcde4b 209
+apps/backend/src/agentclaw/community/core/repository/protocols/capability_desired_state.py
+  s_fc8014d2ebdb9a::t_aa4635f05441f8 93-101
+apps/backend/tests/community/core/mcp/test_readonly_mcp_supply.py
+  s_fc8014d2ebdb9a::t_f3d9396fb27365 205-273
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/scoped_mcp_config.py
+  s_fc8014d2ebdb9a::t_aa4635f05441f8 15,52,57-66,69,73-76
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/capability_desired_state.py
+  s_fc8014d2ebdb9a::t_aa4635f05441f8 193,199-201,212
+apps/backend/src/agentclaw/community/core/skill_center/README.md
+  s_fc8014d2ebdb9a::t_aa4635f05441f8 472-473
+  s_fc8014d2ebdb9a::t_690a76bdfcde4b 474-475
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d262c2117d6784de80d4720c1c87629b6f376e23",
+  "prompts": {},
+  "sessions": {
+    "s_fc8014d2ebdb9a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a277b8-9d50-7350-a498-822bff0d91d2",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_690a76bdfcde4b": 1,
+    "t_aa4635f05441f8": 1,
+    "t_f3d9396fb27365": 1
+  }
+}

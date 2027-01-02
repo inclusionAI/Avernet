@@ -1,0 +1,237 @@
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilityPickerModal.tsx
+  s_357868d1445d7c::t_ff8f44bc56fb9a 14
+  s_357868d1445d7c::t_a11058f7d6afb5 116,118,123-127
+  s_357868d1445d7c::t_fa924d33f276c4 60
+  s_357868d1445d7c::t_12ae1481e123cc 317
+  s_357868d1445d7c::t_d884ecea46514f 262
+  s_357868d1445d7c::t_97f1129f17db70 37-40
+  s_357868d1445d7c::t_16069958800000 62
+  s_357868d1445d7c::t_f298e1e4912b10 36
+  s_357868d1445d7c::t_3c50a8f8e9df0d 90-92
+  s_357868d1445d7c::t_e063669e612972 171
+  s_357868d1445d7c::t_fbe65cd7cd6ab4 261
+  s_357868d1445d7c::t_3d291bf9c0f627 94-96
+  s_357868d1445d7c::t_8b0f23d9ef756e 122
+  s_357868d1445d7c::t_4a60ec750617e6 285
+  s_357868d1445d7c::t_86bee1cbe7c152 295-310
+apps/frontend-nextgen/src/services/botWorkshop/botEditorService.ts
+  s_357868d1445d7c::t_9cfb1d242c3b83 247,251-254,260-261,264-269,277-278,281
+  s_357868d1445d7c::t_6123ecc1463faa 293
+  s_357868d1445d7c::t_b03fa624576a7c 233
+apps/frontend-nextgen/test/services/botWorkshop/botEditorService.test.ts
+  s_357868d1445d7c::t_3b55350b5a4604 196
+  s_357868d1445d7c::t_77ee507d619a68 219-224,238-246,248-253,258-276
+  s_357868d1445d7c::t_ba966b93d38184 180
+  s_357868d1445d7c::t_c254f375a203c4 277-278
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/DetailPanelContent.tsx
+  s_357868d1445d7c::t_0249ec81704bb5 151
+  s_357868d1445d7c::t_fd1569ac5df600 152
+apps/frontend-nextgen/src/domain/botEditor.ts
+  s_357868d1445d7c::t_4b4755f65d4b55 17-18,27-30,38
+apps/frontend-nextgen/src/capabilities/types.ts
+  s_357868d1445d7c::t_7b80d31ca59b73 805-808
+  s_357868d1445d7c::t_2e3e610fad93e0 1
+apps/frontend-nextgen/test/components/BotWorkshop/CliMarketPicker.test.tsx
+  s_357868d1445d7c::t_c472dbc9733799 132-166
+  s_357868d1445d7c::t_002925fcf42dff 128-129
+  s_357868d1445d7c::t_0992f15989a763 18,20,22-27
+  s_357868d1445d7c::t_e12eada19badea 5,78-87,90-97,99-100,102-103,105-111,115-116,118-120,122-124,126-127
+  s_357868d1445d7c::t_afc30603049dfc 17,42-55,88-89,98,101,104,112-114,117,121,125,130
+  s_357868d1445d7c::t_a39d95f04adf02 1-4,6-16,19,21,28-41,56-60,62-77,131
+  s_357868d1445d7c::t_b7de08ac252e45 61
+apps/frontend-nextgen/test/components/BotWorkshop/CapabilityPickerModal.test.tsx
+  s_357868d1445d7c::t_af457f26416ea2 347-408
+  s_357868d1445d7c::t_e027ea62eb9437 414
+  s_357868d1445d7c::t_c65316a90d5f62 197
+  s_357868d1445d7c::t_b9f9fdc3361561 5
+  s_357868d1445d7c::t_12e90759d0a64b 167,171
+  s_357868d1445d7c::t_c472dbc9733799 409-413,415-441
+  s_357868d1445d7c::t_ef1463c752fcb8 303-346
+apps/frontend-nextgen/src/hooks/useBotEditorCandidates.ts
+  s_357868d1445d7c::t_f65ea04d6a79c6 98
+  s_357868d1445d7c::t_d905b74179cfbc 7,21-22,31,54-72,97
+  s_357868d1445d7c::t_05a9bf6711dfe1 34-45
+  s_357868d1445d7c::t_f74108e52a0b0b 79-80
+apps/frontend-nextgen/src/services/backendApi/bots/botEditorController.ts
+  s_357868d1445d7c::t_0eba36495cc027 41-42
+  s_357868d1445d7c::t_150c8b0dcd0421 130-133
+  s_357868d1445d7c::t_4ab8c155f1866e 307-316
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/PickerLoadMore.tsx
+  s_357868d1445d7c::t_00ffea3ca863bc 1-57
+apps/frontend-nextgen/test/hooks/useBotEditor.test.tsx
+  s_357868d1445d7c::t_ecdeed67bcd302 54
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilitySetPicker.tsx
+  s_357868d1445d7c::t_3eacb1c4eb1f02 17
+  s_357868d1445d7c::t_aa47aadc982bb3 99
+  s_357868d1445d7c::t_f9505b6c4ded12 30
+  s_357868d1445d7c::t_e3b984b524fba9 2
+  s_357868d1445d7c::t_57cc3af8002063 93-94
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilityPickerItemCard.tsx
+  s_357868d1445d7c::t_557279a153dc4b 106-116
+  s_357868d1445d7c::t_ed13d139433c12 23-24,37
+  s_357868d1445d7c::t_f5d821ba23c294 51-60
+apps/frontend-nextgen/test/services/backendApi/bots/botEditorController.test.ts
+  s_357868d1445d7c::t_7d1fb766d77c80 160-173
+apps/frontend-nextgen/src/capabilities/defaultCapabilities.ts
+  s_357868d1445d7c::t_a5dc30aba18422 270-272
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilitySetManager.tsx
+  s_357868d1445d7c::t_6d62dd3e27e4a5 8
+  s_357868d1445d7c::t_106e5c46e69cea 60-62
+  s_357868d1445d7c::t_bb79e5ac42328e 73-77
+  s_357868d1445d7c::t_7200505a586b06 287
+apps/frontend-nextgen/test/components/BotWorkshop/CapabilitySetManager.test.tsx
+  s_357868d1445d7c::t_eacdc3ddb4a6ee 259-281,283-286,289-292
+  s_357868d1445d7c::t_6838748827893f 282
+  s_357868d1445d7c::t_8c5ddef543799b 287-288
+  s_faa7a6f54bab7b::t_d53aac521413fa 8-13
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CliMarketPicker.tsx
+  s_357868d1445d7c::t_f56aec08bba8da 166-184,186-204,206-209,211-214,216-217
+  s_357868d1445d7c::t_5c6ec3ae5795eb 218
+  s_357868d1445d7c::t_dadb0b787cfa63 86,95
+  s_357868d1445d7c::t_4bf94d757b6820 164-165
+  s_357868d1445d7c::t_e7333b11cdc6dd 1
+  s_357868d1445d7c::t_e090bbb9a60fbd 2,9-11,33,44,55-70,116-130,136-139,142,152,185,205,215,219-225
+  s_357868d1445d7c::t_039dfc0fd8f55b 210
+  s_357868d1445d7c::t_b37d39593b9d43 39
+  s_357868d1445d7c::t_0c605157fcdf2f 40
+  s_357868d1445d7c::t_f72256f185c1de 153-160,163
+apps/frontend-nextgen/src/services/backendApi/bots/botWorkshopCliController.ts
+  s_357868d1445d7c::t_aeb3a5ea1ed491 11
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/capabilitySetManagerTypes.ts
+  s_357868d1445d7c::t_7d562e1b40a3c5 37-38
+  s_357868d1445d7c::t_828d348d26a8b9 32,35-36
+apps/frontend-nextgen/src/services/botWorkshop/botWorkshopCliService.ts
+  s_357868d1445d7c::t_f85889b26cd439 15
+apps/frontend-nextgen/test/components/BotWorkshop/CapabilityPickerModal.search.test.tsx
+  s_357868d1445d7c::t_72bad5417b9b36 171-195,198-200
+  s_357868d1445d7c::t_4724f0533e8c4b 141-170
+  s_357868d1445d7c::t_aaa1911d897478 196-197
+apps/frontend-nextgen/test/hooks/useBotEditorCandidates.test.tsx
+  s_357868d1445d7c::t_7d0d6634d12782 1-2
+  s_357868d1445d7c::t_bcc7e80e74d05e 9-14
+  s_357868d1445d7c::t_65178644eedafb 3-4,6-8,15-20,22-26,30-32,36-41,43-47,54-57,59-60,66-68
+  s_357868d1445d7c::t_5ad80ff8e56484 69-90
+  s_357868d1445d7c::t_ca175ce8df1a6b 5,27-29,33-35,48-53,61-65
+  s_357868d1445d7c::t_4c24ce18a277e0 21
+  s_357868d1445d7c::t_443f64bdbf8f35 42
+  s_357868d1445d7c::t_54dc33442aa4f4 58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "2caca7b39a03cc91e47baf25d1a6c0b18f85c011",
+  "prompts": {},
+  "sessions": {
+    "s_357868d1445d7c": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "cb50d746-8483-4a72-a716-54be890e44ca",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_faa7a6f54bab7b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_faa7a6f54bab7b",
+        "model": "unknown"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_002925fcf42dff": 9,
+    "t_00ffea3ca863bc": 9,
+    "t_0249ec81704bb5": 9,
+    "t_039dfc0fd8f55b": 12,
+    "t_05a9bf6711dfe1": 11,
+    "t_0992f15989a763": 9,
+    "t_0c605157fcdf2f": 12,
+    "t_0eba36495cc027": 9,
+    "t_106e5c46e69cea": 11,
+    "t_12ae1481e123cc": 12,
+    "t_12e90759d0a64b": 9,
+    "t_150c8b0dcd0421": 9,
+    "t_15bb9b57881e68": 2,
+    "t_16069958800000": 9,
+    "t_2e3e610fad93e0": 2,
+    "t_34fd49847c4a4c": 9,
+    "t_3b55350b5a4604": 9,
+    "t_3c50a8f8e9df0d": 9,
+    "t_3d291bf9c0f627": 11,
+    "t_3eacb1c4eb1f02": 2,
+    "t_4724f0533e8c4b": 9,
+    "t_4a60ec750617e6": 2,
+    "t_4ab8c155f1866e": 10,
+    "t_4b4755f65d4b55": 9,
+    "t_4bf94d757b6820": 10,
+    "t_54060608039d68": 2,
+    "t_557279a153dc4b": 2,
+    "t_57cc3af8002063": 9,
+    "t_5ad80ff8e56484": 11,
+    "t_5c6ec3ae5795eb": 10,
+    "t_6123ecc1463faa": 9,
+    "t_65178644eedafb": 9,
+    "t_6d62dd3e27e4a5": 2,
+    "t_7200505a586b06": 2,
+    "t_72bad5417b9b36": 11,
+    "t_77ee507d619a68": 9,
+    "t_7b80d31ca59b73": 2,
+    "t_7d0d6634d12782": 9,
+    "t_7d1fb766d77c80": 10,
+    "t_7d562e1b40a3c5": 11,
+    "t_828d348d26a8b9": 9,
+    "t_86bee1cbe7c152": 9,
+    "t_89b4cf6f566e91": 2,
+    "t_8b0f23d9ef756e": 9,
+    "t_97f1129f17db70": 9,
+    "t_9cfb1d242c3b83": 9,
+    "t_a11058f7d6afb5": 9,
+    "t_a39d95f04adf02": 2,
+    "t_a5dc30aba18422": 2,
+    "t_aa47aadc982bb3": 2,
+    "t_aab8a8597a5e9c": 2,
+    "t_aeb3a5ea1ed491": 9,
+    "t_af457f26416ea2": 9,
+    "t_afc30603049dfc": 9,
+    "t_b03fa624576a7c": 9,
+    "t_b21bf75e4bbeda": 9,
+    "t_b37d39593b9d43": 12,
+    "t_b7de08ac252e45": 2,
+    "t_b9f9fdc3361561": 16,
+    "t_ba966b93d38184": 9,
+    "t_bb79e5ac42328e": 2,
+    "t_bcc7e80e74d05e": 9,
+    "t_be2433ff99f518": 9,
+    "t_c472dbc9733799": 12,
+    "t_c65316a90d5f62": 9,
+    "t_ca175ce8df1a6b": 9,
+    "t_d33c51048fd180": 9,
+    "t_d4c03e496db9d0": 9,
+    "t_d884ecea46514f": 11,
+    "t_d905b74179cfbc": 9,
+    "t_dadb0b787cfa63": 12,
+    "t_e027ea62eb9437": 12,
+    "t_e063669e612972": 9,
+    "t_e090bbb9a60fbd": 9,
+    "t_e12eada19badea": 9,
+    "t_e3b984b524fba9": 2,
+    "t_e7333b11cdc6dd": 2,
+    "t_eacdc3ddb4a6ee": 11,
+    "t_ecdeed67bcd302": 9,
+    "t_ed13d139433c12": 2,
+    "t_ef1463c752fcb8": 2,
+    "t_f298e1e4912b10": 2,
+    "t_f56aec08bba8da": 10,
+    "t_f5d821ba23c294": 9,
+    "t_f65ea04d6a79c6": 11,
+    "t_f72256f185c1de": 9,
+    "t_f74108e52a0b0b": 9,
+    "t_f85889b26cd439": 9,
+    "t_f9505b6c4ded12": 2,
+    "t_fa924d33f276c4": 2,
+    "t_fbe65cd7cd6ab4": 11,
+    "t_fd1569ac5df600": 11,
+    "t_ff8f44bc56fb9a": 9
+  }
+}

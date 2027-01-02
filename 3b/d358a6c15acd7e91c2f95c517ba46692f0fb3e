@@ -1,0 +1,19 @@
+apps/frontend-nextgen/test/hooks/useBotEditor.test.tsx
+  s_d7f748c36e0be6::t_d0b1299aa66a22 190-191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "3bd358a6c15acd7e91c2f95c517ba46692f0fb3e",
+  "prompts": {},
+  "sessions": {
+    "s_d7f748c36e0be6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d93-71ab-7cc1-a1c2-4c102a2cde40",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

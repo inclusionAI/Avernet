@@ -1,0 +1,26 @@
+apps/backend/src/agentclaw/community/core/service_bot/services/bot_build_service.py
+  s_75edd83b4e0b9b::t_f094a51cc66091 1492-1501
+  s_75edd83b4e0b9b::t_93c35593f1ef70 128-139
+  s_75edd83b4e0b9b::t_d521cef5cdad75 978,986-989,995-996,1032-1041
+apps/backend/tests/community/core/service_bot/services/test_bot_build_service_rsync_vanish.py
+  s_75edd83b4e0b9b::t_4fc0db56345869 1-181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9bfe0a11acb751c619a0a43500d16a12ce2c13fa",
+  "prompts": {},
+  "sessions": {
+    "s_75edd83b4e0b9b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cec245ca-5f2b-4ff7-879e-7e0e6a1f379b",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4fc0db56345869": 1
+  }
+}

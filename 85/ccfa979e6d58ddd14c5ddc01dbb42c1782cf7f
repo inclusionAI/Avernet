@@ -1,0 +1,49 @@
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_tests.py
+  s_0da564ee625d63::t_c72f82d1f3e567 76
+  s_0da564ee625d63::t_3270b1939efc13 149-161
+  s_0da564ee625d63::t_ab1f77eaac4c3b 2,11,31,35-59,81-85,91,97-98,119-130,132-148,162-165,190,194,223,231,233
+autocoding/skills/teamclaw-verifier/references/vm-funnel.md
+  s_0da564ee625d63::t_c72f82d1f3e567 9-10,35,37,39,43,48-49
+autocoding/skills/teamclaw-verifier/scripts/verifier/blast_radius.py
+  s_0da564ee625d63::t_3270b1939efc13 318-319,331-335,354-356
+autocoding/skills/teamclaw-verifier/tests/test_review_fixes.py
+  s_0da564ee625d63::t_3270b1939efc13 47,78
+autocoding/skills/teamclaw-verifier/tests/test_canary_fixes.py
+  s_0da564ee625d63::t_c72f82d1f3e567 118
+  s_0da564ee625d63::t_45135acb50859f 1-117,119-122
+autocoding/skills/teamclaw-verifier/scripts/verifier/domain_map.py
+  s_0da564ee625d63::t_31d673b3d3fdab 167-189
+autocoding/skills/teamclaw-verifier/scripts/verifier/remote_vm_funnel.py
+  s_0da564ee625d63::t_7573b685c636af 184
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_images.py
+  s_0da564ee625d63::t_eb78f2553073f9 6,93-94
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_runtime.py
+  s_0da564ee625d63::t_897c15cb380518 38-39,41-56,61-63,75-76,93,97
+autocoding/skills/teamclaw-verifier/tests/test_v12_catalog.py
+  s_0da564ee625d63::t_57191f39a52c70 27
+autocoding/skills/teamclaw-verifier/tests/test_v12_transport.py
+  s_0da564ee625d63::t_55eed4ef75457d 63-65
+autocoding/skills/teamclaw-verifier/tests/test_v12_vm.py
+  s_0da564ee625d63::t_f1d79b6981f03d 14,23,30-31,35,37,52,60,66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "85ccfa979e6d58ddd14c5ddc01dbb42c1782cf7f",
+  "prompts": {},
+  "sessions": {
+    "s_0da564ee625d63": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a265ba-7900-7ef0-a199-b876d83d1e73",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3270b1939efc13": 1,
+    "t_45135acb50859f": 1,
+    "t_c72f82d1f3e567": 1
+  }
+}

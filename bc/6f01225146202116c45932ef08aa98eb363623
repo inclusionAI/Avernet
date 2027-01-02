@@ -1,0 +1,29 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_bot_pin_routes.py
+  s_98713a19b49d8f::t_cd92feed9c0135 1-12
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_routes.py
+  s_98713a19b49d8f::t_c2823753ceb647 3,26,46
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules.py
+  s_98713a19b49d8f::t_5505cd88fe212e 9,40,111
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules_bot_pins.py
+  s_98713a19b49d8f::t_ab210767cab2f9 1-18
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/errors_bot_pins.py
+  s_98713a19b49d8f::t_4b72508be31659 1-17
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/responses.py
+  s_98713a19b49d8f::t_7a5e5892ecfc71 254,461,467
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bc6f01225146202116c45932ef08aa98eb363623",
+  "prompts": {},
+  "sessions": {
+    "s_98713a19b49d8f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bb97-16bd-70c3-a380-5558510eb265",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "pub_teamclaw_credential <pub_teamclaw_credential@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+apps/backend/src/agentclaw/community/adapters/http/service_bot/eval_env_selection.py
+  h_8cf115709f234f 5,8-9,16
+apps/baas/src/secbaas/community/core/service/bot_run/_task_message_dispatcher.py
+  h_8cf115709f234f 218-226
+apps/backend/tests/community/adapters/http/service_bot/test_router_publish_coverage.py
+  h_8cf115709f234f 226-231,263-268,270,272-274
+apps/backend/tests/community/contracts/test_eval_env_target.py
+  h_8cf115709f234f 77-97
+apps/backend/src/agentclaw/community/adapters/http/service_bot/router_publish.py
+  h_8cf115709f234f 15-18,309,323-326,332
+apps/backend/src/agentclaw/community/core/service_bot/services/bot_publish_service.py
+  h_8cf115709f234f 747-749
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "392eaaea0bf74d769e80544835582829fe9a6701",
+  "prompts": {},
+  "humans": {
+    "h_8cf115709f234f": {
+      "author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}

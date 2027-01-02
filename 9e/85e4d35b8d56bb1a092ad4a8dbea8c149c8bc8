@@ -1,0 +1,19 @@
+submodules/avernet
+  s_5acef21790c935::t_c470533a84a6ab 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "9e85e4d35b8d56bb1a092ad4a8dbea8c149c8bc8",
+  "prompts": {},
+  "sessions": {
+    "s_5acef21790c935": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d41-7dc0-7da2-9188-cd5935391447",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

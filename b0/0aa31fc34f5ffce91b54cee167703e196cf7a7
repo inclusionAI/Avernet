@@ -1,0 +1,31 @@
+src/ecb/tests/online_dashboard/test_refresh.py
+  s_1640b7149dd56c::t_a8d86516ba88fe 287
+  s_1640b7149dd56c::t_cfc331cb045b74 286,297-298,300
+  s_1640b7149dd56c::t_11069095a20c12 291-295
+src/ecb/ecb/application/task_benchmark/online_dashboard/refresh.py
+  s_1640b7149dd56c::t_cfc331cb045b74 258-260
+src/ecb/ecb/infrastructure/task_benchmark/online_dashboard/refresh_store.py
+  s_1640b7149dd56c::t_cfc331cb045b74 245-246
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b00aa31fc34f5ffce91b54cee167703e196cf7a7",
+  "prompts": {},
+  "sessions": {
+    "s_1640b7149dd56c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25e24-55fe-7c51-8496-0819acc55886",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_11069095a20c12": 45,
+    "t_6c88cb1031eed3": 45,
+    "t_a8d86516ba88fe": 45,
+    "t_cfc331cb045b74": 45
+  }
+}

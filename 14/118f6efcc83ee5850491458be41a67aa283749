@@ -1,0 +1,68 @@
+apps/evolverun/clawweb/public/modules/clawinsight/docs/session-recovery-api.md
+  s_7817e7ce626858::t_fbbbc6f4da7fdd 398-410,413-415,431-437
+  s_7817e7ce626858::t_6f42c31992bfc9 411-412
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/__tests__/request-cancellation.test.ts
+  s_7817e7ce626858::t_b7a14ad92b6dfe 1-17
+apps/evolverun/clawweb/public/modules/clawinsight/docs/bot-diagnosis-recovery-config.md
+  s_7817e7ce626858::t_fbbbc6f4da7fdd 279-292
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/quota.mysql.test.ts
+  s_7817e7ce626858::t_b7a14ad92b6dfe 7-8,14,16,32-34,42,49,56,58-68,70-73,76-84,87-89,91-92,95-105
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-admission-repository.ts
+  s_7817e7ce626858::t_4932d3b6aa06a2 2,5-7,10,12,14-15,22-39,44-45,47,49-51,53-56,58,61-62,67,71,73-105
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-task-repository.ts
+  s_7817e7ce626858::t_282ea641393250 34-39,46-50
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/__tests__/monitoring.test.ts
+  s_7817e7ce626858::t_be33bf8c2aa608 667
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/monitoring.ts
+  s_7817e7ce626858::t_8e9765f4d71f22 1,63
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/request-cancellation.ts
+  s_7817e7ce626858::t_271820c6711de8 1-12
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/session-recovery.ts
+  s_7817e7ce626858::t_42bf28a87a2439 1,39,57-58
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/__tests__/session-recovery-trigger.test.ts
+  s_7817e7ce626858::t_a8aeeb681484f2 221-229
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/contracts.ts
+  s_7817e7ce626858::t_3dad25b7ef087d 78,106
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/monitoring-service.ts
+  s_7817e7ce626858::t_ce359186f53afc 29,33-34
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/session-recovery-trigger.ts
+  s_7817e7ce626858::t_f92a0a9b2ea32c 48,87-89
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/__tests__/logging.test.ts
+  s_7817e7ce626858::t_8d442e35b59abc 139,145
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/logging.ts
+  s_7817e7ce626858::t_0ac22c29742260 14,21
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/creation-queue.test.ts
+  s_7817e7ce626858::t_0923321db80e08 1-52
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/quota.test.ts
+  s_7817e7ce626858::t_00c17fa18a9aa7 19-20,42,66-67,134-148,151,159,227-228,233-236,240,242-326
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/contracts.ts
+  s_7817e7ce626858::t_83c69f3ec33024 34,38,40
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/creation-queue.ts
+  s_7817e7ce626858::t_018eaa661b701c 1-62
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/quota.ts
+  s_7817e7ce626858::t_a0ec15c61b161c 6-7,18,25-29,45-55
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-contracts.ts
+  s_7817e7ce626858::t_d2666f3f9d6634 172-173
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-identity.ts
+  s_7817e7ce626858::t_bd248e83e2a933 1-11
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-service.ts
+  s_7817e7ce626858::t_dd038291cacef9 9,74,77,79,90,96,102,108,118-134
+apps/evolverun/clawweb/public/shared/README.md
+  s_7817e7ce626858::t_5fd4ccebb4c730 53,82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "14118f6efcc83ee5850491458be41a67aa283749",
+  "prompts": {},
+  "sessions": {
+    "s_7817e7ce626858": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21c09-19ea-7de3-88a1-05f45af15f0f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

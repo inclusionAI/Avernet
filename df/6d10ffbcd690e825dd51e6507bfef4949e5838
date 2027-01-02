@@ -1,0 +1,14 @@
+docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md
+  h_9d7cfd405752f5 1,3,5-8,175-239
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "df6d10ffbcd690e825dd51e6507bfef4949e5838",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,38 @@
+apps/backend/src/agentclaw/community/adapters/http/bot_dormant/router.py
+  h_9d7cfd405752f5 330-334,340-345,360-362,366,370-377,382-388
+apps/backend/src/agentclaw/community/core/bot_dormant/activate_service.py
+  h_9d7cfd405752f5 158-171
+apps/backend/src/agentclaw/community/core/bot_dormant/bot_dormant_service_protocol.py
+  h_9d7cfd405752f5 67-70
+apps/backend/src/agentclaw/community/core/bot_dormant/ops_service.py
+  h_9d7cfd405752f5 8,10-13,92-119,181,191,200
+apps/backend/src/agentclaw/community/core/bot_dormant/recycle_service.py
+  h_9d7cfd405752f5 5-7,9-10,27-28,30-31,50,55,58,66,69-70,76-81,103-119,145-146,156-163,165-166,188-194,203-260
+apps/backend/src/agentclaw/community/core/bot_dormant/recycle_task.py
+  h_9d7cfd405752f5 100-101,187,384,390-394
+apps/backend/src/agentclaw/community/core/bot_dormant/service.py
+  h_9d7cfd405752f5 20,29-43,47,49,55,57,67-70,87,116-117,134,138,153,156,160,165-210,229,241,258-259,269,271-272,275-280,283,285-292,304-306,310-313,317-318,324,339,342-359,366-370,374-380,382,384-385,387-389,398-401,427,435-442,446-453,457,472-477,485,488-490,499-500,506-514,535,548-554,567-569,571,576,581-585,609,624,635,645,649-666,670-678,688,693-703,713,718,724-752,755-759,761-780,787,789-790,792
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/recycle.py
+  h_9d7cfd405752f5 8,11-12,195-198,209-211,221-224,228,231-251,253-263,271-277,280-288
+apps/backend/src/agentclaw/community/di/modules/bot_dormant_module.py
+  h_9d7cfd405752f5 217,220,354,368,370,389,392-395,397,418-420,423,429,432
+apps/backend/tests/community/core/bot_dormant/test_auto_governance.py
+  h_9d7cfd405752f5 1-987
+apps/backend/tests/community/core/bot_dormant/test_decide.py
+  h_9d7cfd405752f5 159-187,196,199-200,219-227,231-243,1014-1015,1090-1091,1160-1161,1173-1175,1247-1248,1259-1261,1365,1386,1445,1822-1827,1841-1842
+apps/backend/tests/community/core/bot_dormant/test_internal_endpoints.py
+  h_9d7cfd405752f5 59-60,199-200,224-225,245-246
+apps/backend/tests/community/core/bot_dormant/test_token_resolver.py
+  h_9d7cfd405752f5 75-76,82,86-87,93,121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "2a3505b24496abf2381d34ff61e6c6be7f91a5ac",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

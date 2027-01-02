@@ -1,0 +1,31 @@
+apps/bcs/scripts/ci/companion_coverage.py
+  s_439d672c7fa2a1::t_2920402603aefe 79,81-82
+  s_439d672c7fa2a1::t_31391557cf5140 94-95
+  s_439d672c7fa2a1::t_f7d273a33d04e4 2,19-25
+  s_439d672c7fa2a1::t_1d0f5ad3a4df02 26
+singlebox/ci/tests/test_singlebox_companion_coverage.py
+  s_439d672c7fa2a1::t_6cb8b78c19cd08 7,216-268
+singlebox/ci/tests/test_singlebox_e2e_phases.py
+  s_439d672c7fa2a1::t_ea453ebf6e7deb 6,219-237
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fe1e29660181427dfbdda833aeeb00f06452d42a",
+  "prompts": {},
+  "sessions": {
+    "s_439d672c7fa2a1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "32b2921f-1f35-4c49-815b-f1733b443b27",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2920402603aefe": 1,
+    "t_31391557cf5140": 1,
+    "t_f7d273a33d04e4": 1
+  }
+}

@@ -1,0 +1,53 @@
+apps/frontend-nextgen/config/routes.ts
+  s_c083788866ea93::t_b59314940c2b81 62
+apps/frontend-nextgen/src/pages/RsiWorkbench/Catalog.tsx
+  s_c083788866ea93::t_de4453ba75da10 1-342
+apps/frontend-nextgen/src/pages/RsiWorkbench/Datasets.tsx
+  s_c083788866ea93::t_4b70c610df0ac6 1-322
+apps/frontend-nextgen/src/pages/RsiWorkbench/Detail.tsx
+  s_c083788866ea93::t_48b70ee0ae58ff 1-355
+apps/frontend-nextgen/src/pages/RsiWorkbench/Editor.tsx
+  s_c083788866ea93::t_713a5198ebe701 1-522
+apps/frontend-nextgen/src/pages/RsiWorkbench/Result.tsx
+  s_c083788866ea93::t_4728f490be6102 1-169
+apps/frontend-nextgen/src/pages/RsiWorkbench/api.ts
+  s_c083788866ea93::t_fb4eb59325516e 1-63
+apps/frontend-nextgen/src/pages/RsiWorkbench/common.tsx
+  s_c083788866ea93::t_77b97a0e3a1723 1-93
+apps/frontend-nextgen/src/pages/RsiWorkbench/index.tsx
+  s_c083788866ea93::t_3c6952770fe39d 1-426
+apps/frontend-nextgen/src/pages/RsiWorkbench/workbench.css
+  s_c083788866ea93::t_251ef0481be7ab 1-675
+apps/frontend-nextgen/src/services/rsi/enabled.ts
+  s_c083788866ea93::t_b730bc1622f661 1-6
+apps/frontend-nextgen/src/services/rsi/service.ts
+  s_c083788866ea93::t_08f433bde4024a 7
+apps/frontend-nextgen/src/services/rsi/workbench.ts
+  s_c083788866ea93::t_f793efee62fedf 1-126
+apps/frontend-nextgen/src/shell/navigation.tsx
+  s_c083788866ea93::t_e62c1b70a281cd 1,4,127-137
+apps/frontend-nextgen/src/shell/routeMeta.ts
+  s_c083788866ea93::t_ab0999115e2991 151
+apps/frontend-nextgen/test/pages/RsiWorkbench.test.tsx
+  s_c083788866ea93::t_d65436a3d44624 1-357
+apps/frontend-nextgen/test/pages/Workspace/components/BotSessionSidebar/BotSessionSidebar.test.tsx
+  s_c083788866ea93::t_5fd16913168a35 64-67,69-70
+apps/frontend-nextgen/test/shell/navigationPlacement.test.ts
+  s_c083788866ea93::t_cd84c145ffa8ee 1,88-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "d42cdd014ecbf20b9c3176e21f27db7bc8a3638c",
+  "prompts": {},
+  "sessions": {
+    "s_c083788866ea93": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b367-84a4-70b1-ae39-35aa3744e276",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+apps/baas/tests/e2e/contracts/test_runtime_policy_golden.py
+  s_6b3afeaabcfdfa::t_93017f4d24774b 68-75,90,92-95,105-119,121-122,124-206,208-238
+  s_6b3afeaabcfdfa::t_15a3a0c2834396 67,120,123,207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "c38b5345126ebb8d44c0307de0aa9ea512fa9725",
+  "prompts": {},
+  "sessions": {
+    "s_6b3afeaabcfdfa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2747a-4217-7f90-85c8-b9e87dc25dc2",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_15a3a0c2834396": 2,
+    "t_93017f4d24774b": 2
+  }
+}

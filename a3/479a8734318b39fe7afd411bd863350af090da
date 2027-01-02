@@ -1,0 +1,16 @@
+apps/bcs-internal/dist-configs/dist-config-gray.toml
+  h_17d626b26a0ddc 4-7,25-30
+apps/bcs-internal/dist-configs/dist-config-prod.toml
+  h_17d626b26a0ddc 7-10,28-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "a3479a8734318b39fe7afd411bd863350af090da",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

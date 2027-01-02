@@ -1,0 +1,45 @@
+apps/backend/src/agentclaw/community/adapters/http/agentswarm/router.py
+  s_4d1a2fde9a7eeb::t_690d45751a60bc 4,13-19,108-111,125,131-136,197-204,213,302,326,347,354,364,368,372,376,380,386,395,402,414,418,428,436,438,443,446,456,459,467,487,502,508,511,513,523,525-528,535,598,601,801,806,813,821,826,836,839,855,858,868,871,903,909,918,927,935,940,950,954,958
+apps/backend/tests/community/adapters/cli/agentswarm/test_cli.py
+  s_4d1a2fde9a7eeb::t_3556cc9af3a36c 32-34,110-114
+apps/backend/tests/community/adapters/http/agentswarm/principal_doubles.py
+  s_4d1a2fde9a7eeb::t_1497468205d0bb 1-157
+apps/backend/tests/community/adapters/http/agentswarm/test_authorization_surface.py
+  s_4d1a2fde9a7eeb::t_d41dc3b1c6e7a0 18,146,595,674
+apps/backend/tests/community/adapters/http/agentswarm/test_bot_ref_roster.py
+  s_4d1a2fde9a7eeb::t_c108fe5f9a29cd 22,195
+apps/backend/tests/community/adapters/http/agentswarm/test_definition_routes.py
+  s_4d1a2fde9a7eeb::t_88a3de1851968c 14,131
+apps/backend/tests/community/adapters/http/agentswarm/test_http_adapter.py
+  s_4d1a2fde9a7eeb::t_9bfd9a2980bddd 31-34,196,204,352-389,833,835-837,842-843,846,848,854
+apps/backend/tests/community/adapters/http/agentswarm/test_identity_source_http.py
+  s_4d1a2fde9a7eeb::t_92a25d88b556d2 20,23-29,42-57,79-83,87
+apps/backend/tests/community/core/agentswarm/repository/audit/test_authz_audit.py
+  s_4d1a2fde9a7eeb::t_67128544eaee08 40,301,304,312,317,329,339,350,360,371,381,393,407
+apps/backend/tests/community/core/agentswarm/test_wire_e2e.py
+  s_4d1a2fde9a7eeb::t_0db7c844036c19 52-59,72-75,191-200,272-275
+apps/backend/tests/community/endpoints/test_agentswarm_definition_endpoints.py
+  s_4d1a2fde9a7eeb::t_6cab9e2bad5d6b 19-22,27,30-47,115-120
+apps/backend/tests/e2e/test_swarm_definitions.py
+  s_4d1a2fde9a7eeb::t_500893d70fe5f9 19,21,24-26,51-55,80,84,87-88,100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "2214e7164a15e4dc848b79d712418370c57da6ab",
+  "prompts": {},
+  "sessions": {
+    "s_4d1a2fde9a7eeb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c5b1-0f36-7e60-84ac-beec78995d29",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2547dd12c806cf": 1,
+    "t_25cb7e933d0628": 1
+  }
+}

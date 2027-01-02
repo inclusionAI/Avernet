@@ -1,0 +1,19 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_routes.py
+  s_36f1137b402725::t_d27519993167ad 17-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "214298b7ca10275027ab9e62b1f255e556b60297",
+  "prompts": {},
+  "sessions": {
+    "s_36f1137b402725": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a255d1-4825-7aa2-ac0b-bc66ec188f4c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,47 @@
+apps/bcs-internal/crates/tools/bcs-bridge/build.rs
+  s_b033c54cc00da7::t_888cbca04382d0 21,95,105,110-116
+singlebox/ci/bcs.avernet.conf
+  s_b033c54cc00da7::t_888cbca04382d0 2
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_b033c54cc00da7::t_016cb069bd2ce1 130-133,149-152
+apps/bcs-internal/docs/observability-logging.md
+  s_b033c54cc00da7::t_888cbca04382d0 130-133
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/bin/dev_driver.rs
+  s_b033c54cc00da7::t_270b20d7d43f79 22,262-266
+  s_b033c54cc00da7::t_016cb069bd2ce1 261,267
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/lifecycle.rs
+  s_b033c54cc00da7::t_da2a5902bcd289 214-215,217-233,267-269,346-349
+  s_b033c54cc00da7::t_0a4c0d2bab3828 204-213,216,234-236,270-278,289-292,321-345,350-351
+  s_b033c54cc00da7::t_270b20d7d43f79 17-18,33-38,46,243-248,254-260
+singlebox/ci/checkout_avernet_bcs.sh
+  s_b033c54cc00da7::t_888cbca04382d0 111,131-137,151,171
+apps/bcs-internal/crates/bootstrap/bcs-internal/build.rs
+  s_b033c54cc00da7::t_888cbca04382d0 21,95,105,110-116
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  s_b033c54cc00da7::t_270b20d7d43f79 15,116-121
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/tests.rs
+  s_b033c54cc00da7::t_d603b805b490b9 47-50,55-58,62-63,65-69,71-82
+  s_b033c54cc00da7::t_270b20d7d43f79 51-54,59-61,64,70
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/lib.rs
+  s_b033c54cc00da7::t_270b20d7d43f79 6-7,32
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/key_journal.rs
+  s_b033c54cc00da7::t_270b20d7d43f79 11-15,17-20,30-33,39,56-71
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/lib.rs
+  s_b033c54cc00da7::t_270b20d7d43f79 17-18,36,51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "27bc6f59cc1060437974c870d055bdd3ec28463a",
+  "prompts": {},
+  "sessions": {
+    "s_b033c54cc00da7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f49a-9c74-7520-a98f-cccfab724cf5",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

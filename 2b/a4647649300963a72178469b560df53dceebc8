@@ -1,0 +1,44 @@
+apps/baas/src/secbaas/enterprise/plugins/a2a/remote_client.py
+  s_357868d1445d7c::t_2f47afabad2c2e 3,7-15,29-30,41-42,68-70,77,82-101,103-110,112-120,132-158,162-165
+apps/baas/pyproject.toml
+  s_357868d1445d7c::t_2f47afabad2c2e 13
+apps/frontend-nextgen/docs/agent-coding/README.md
+  s_357868d1445d7c::t_2f47afabad2c2e 194-199
+apps/baas/src/secbaas/enterprise/plugins/a2a/sdk_server.py
+  s_357868d1445d7c::t_2f47afabad2c2e 7-13,32-33,60-64,70-77,82-88,94-102,112-118,127-131,136,139-144,150-154,162-166,175-182,186-190,196-202,223-228,238-243,247-252,271
+apps/baas/tests/unit/plugins/a2a/test_sdk_plugin.py
+  s_357868d1445d7c::t_2f47afabad2c2e 29,32-40,72,252-253,353-383
+  s_357868d1445d7c::t_87314213208e06 384-385
+apps/baas/uv.lock
+  s_357868d1445d7c::t_0576e3b1fe9182 175,181,183,2138
+submodules/avernet
+  s_b04fd03304eb1f::t_7a758c85574050 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "2ba4647649300963a72178469b560df53dceebc8",
+  "prompts": {},
+  "sessions": {
+    "s_357868d1445d7c": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "cb50d746-8483-4a72-a716-54be890e44ca",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_b04fd03304eb1f": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "2dc2b0e4-a460-4d6d-9c2e-ec828abc845e",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2f47afabad2c2e": 18,
+    "t_604268e59133a4": 18
+  }
+}

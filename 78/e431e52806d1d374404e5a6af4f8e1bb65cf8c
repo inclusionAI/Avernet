@@ -1,0 +1,22 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/__tests__/repair-v2.test.ts
+  h_b601d8706f5d44 9,127-128,133-136,150,156,161,174-175,177,182,188-189,194-244,246-250,255,261
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/repair-v2.ts
+  h_b601d8706f5d44 34,43-45
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/repair-v2/index.ts
+  h_b601d8706f5d44 52,54,86
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/repair-v2/task-service.ts
+  h_b601d8706f5d44 14-15,65-79,91,150-157,160-170
+apps/evolverun/docs/clawweb/specs/clawinsight-repair-v2.md
+  h_b601d8706f5d44 99-102,213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "78e431e52806d1d374404e5a6af4f8e1bb65cf8c",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

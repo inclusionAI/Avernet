@@ -1,0 +1,19 @@
+submodules/avernet
+  s_1f855e42b9a323::t_e3069df8ec1143 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "edb2c109003522f0912057f0386742e7a2bf0436",
+  "prompts": {},
+  "sessions": {
+    "s_1f855e42b9a323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278d0-0f0e-7c10-83bf-86c46a09c3cf",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "仰望 <lifang.shen@antgroup.com>"
+    }
+  }
+}

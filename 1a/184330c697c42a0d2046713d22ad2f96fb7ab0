@@ -1,0 +1,28 @@
+apps/bcs/crates/plugin-api/bcs-db-api/tests/non_sqlstate_token_adjoining_paren_code_is_not_retried.rs
+  s_148720474afb11::t_383ae5f13e15b9 1-27
+apps/bcs/crates/plugin-api/bcs-db-api/src/mysql_error.rs
+  s_148720474afb11::t_2aa20fa97e00ce 96-118
+  s_148720474afb11::t_1c1a7fe4bc7875 33-39,46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1a184330c697c42a0d2046713d22ad2f96fb7ab0",
+  "prompts": {},
+  "sessions": {
+    "s_148720474afb11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4f164697-24d4-4f16-9341-08ab9f42561b",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_1c1a7fe4bc7875": 1,
+    "t_2aa20fa97e00ce": 1,
+    "t_383ae5f13e15b9": 1,
+    "t_cd7c2976922d8c": 1
+  }
+}

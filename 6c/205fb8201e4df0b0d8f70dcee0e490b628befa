@@ -1,0 +1,28 @@
+apps/bcs/crates/adapters/http/bcs-http/src/router.rs
+  s_178d917498defc::t_e8967e80fe5197 62-63,65,69,71,74
+apps/bcs/scripts/e2e-test/chat_a2a_gray_policy_story.py
+  s_178d917498defc::t_271d0541022ae5 116-117
+  s_178d917498defc::t_7718e028c6d4b0 54-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6c205fb8201e4df0b0d8f70dcee0e490b628befa",
+  "prompts": {},
+  "sessions": {
+    "s_178d917498defc": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "c91f58b9-3a72-4db8-80f1-e2f29e91f177",
+        "model": "glink/GLM-5.3:glink_domestic"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_271d0541022ae5": 9,
+    "t_37f981893fa65b": 9,
+    "t_7718e028c6d4b0": 9,
+    "t_e8967e80fe5197": 9
+  }
+}

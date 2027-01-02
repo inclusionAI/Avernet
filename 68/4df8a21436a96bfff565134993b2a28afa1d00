@@ -1,0 +1,22 @@
+apps/bcsfuse/tests/alipay/test_discovery_input_cards.py
+  s_6eae490813494e::t_badbca89fa649f 42,48-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "684df8a21436a96bfff565134993b2a28afa1d00",
+  "prompts": {},
+  "sessions": {
+    "s_6eae490813494e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20c99-20e3-7d50-9a76-d160a636004d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_badbca89fa649f": 25
+  }
+}

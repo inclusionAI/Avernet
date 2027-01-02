@@ -1,0 +1,14 @@
+apps/backend/tests/e2e/test_auth_admission_golden.py
+  h_9d7cfd405752f5 1-694
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "c0cf6a366508f4347a754f3815b9506133914b11",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+submodules/avernet
+  s_701d80c7ae6107::t_da44329459a194 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "573b75979ca92bfeb665e832d4965a0cde0ad87a",
+  "prompts": {},
+  "sessions": {
+    "s_701d80c7ae6107": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22a49-db76-7981-862c-ce1e800beaa5",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Zimin Zhang <zhangzimin.zzm@antgroup.com>"
+    }
+  }
+}

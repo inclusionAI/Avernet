@@ -1,0 +1,27 @@
+autocoding/skills/teamclaw-verifier/tests/test_blast_radius.py
+  s_2811c028030e2f::t_21fe3d3fc69e1f 2,140-168
+autocoding/skills/teamclaw-verifier/scripts/verifier/blast_radius.py
+  s_2811c028030e2f::t_21fe3d3fc69e1f 264-273
+autocoding/skills/teamclaw-verifier/references/contract.md
+  s_2811c028030e2f::t_80c2c666f05b84 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "01157ce3e6c298ca49013b83c7e4bd02ac731c31",
+  "prompts": {},
+  "sessions": {
+    "s_2811c028030e2f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2643f-fd62-71c2-ac3f-20b7983cefac",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_21fe3d3fc69e1f": 1,
+    "t_80c2c666f05b84": 1
+  }
+}

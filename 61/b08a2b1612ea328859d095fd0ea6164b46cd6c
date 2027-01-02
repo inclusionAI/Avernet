@@ -1,0 +1,14 @@
+submodules/avernet
+  h_a129abc57ede46 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "61b08a2b1612ea328859d095fd0ea6164b46cd6c",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,39 @@
+apps/baas/tests/integration/core/repository/test_device_binding_repository.py
+  s_f0311aec48db03::t_a933c0e9324434 10
+  s_f0311aec48db03::t_8172b71ec80c7f 38-40
+apps/baas/tests/unit/core/service/health_check/bot/test_service.py
+  s_f0311aec48db03::t_bcc43441f7efda 620,638,662,685,694-695,710,722
+apps/baas/tests/unit/core/repository/device_binding/test_get_binding_by_sandbox_id_db.py
+  s_f0311aec48db03::t_ddf3aceab36faf 1-140
+apps/baas/tests/unit/core/repository/device_binding/test_orm_repository_coverage.py
+  s_f0311aec48db03::t_f864c8939e239b 698,706,712-728,732-746
+  s_f0311aec48db03::t_083a43d556ac39 17-18
+apps/baas/tests/architecture/architecture-baseline.json
+  s_f0311aec48db03::t_7f94e124fe1d34 61
+apps/baas/src/secbaas/community/core/repository/device_binding/_orm_repository.py
+  s_f0311aec48db03::t_981f1526eae0f4 476-478,480,492-493,501
+  s_f0311aec48db03::t_9ca3659e1429ba 473,475,479,481,483-484,489,491,494
+apps/baas/src/secbaas/community/core/service/health_check/bot/_service.py
+  s_f0311aec48db03::t_4362bf53ec41c5 925
+  s_f0311aec48db03::t_072a46b163d322 935-936
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3c6a6f42704be09426e977fe4dde0006253a2dfd",
+  "prompts": {},
+  "sessions": {
+    "s_f0311aec48db03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "de1c7872-a72f-4b47-a4f6-0ada7041e7c1",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_072a46b163d322": 1,
+    "t_981f1526eae0f4": 1
+  }
+}

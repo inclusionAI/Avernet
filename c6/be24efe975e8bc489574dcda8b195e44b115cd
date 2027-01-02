@@ -1,0 +1,24 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/__tests__/agent-execution-monitor.test.ts
+  s_4a2f79c88e652b::t_c7e643a8aa8799 28-42
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/agent-execution-monitor.ts
+  s_4a2f79c88e652b::t_a3598500dc30bf 28-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c6be24efe975e8bc489574dcda8b195e44b115cd",
+  "prompts": {},
+  "sessions": {
+    "s_4a2f79c88e652b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ff9c96d8-27ee-4201-8194-839010b86d9c",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_c7e643a8aa8799": 1
+  }
+}

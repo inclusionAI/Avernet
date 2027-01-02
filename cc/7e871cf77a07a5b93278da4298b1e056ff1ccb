@@ -1,0 +1,19 @@
+apps/backend/tests/corp/plugins/prod/test_bounded_mcp_transport.py
+  s_0629f465324d43::t_24863c3173c79e 3-4,7,10,14,16,20-51,105-106,618-620,655,672,707
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "cc7e871cf77a07a5b93278da4298b1e056ff1ccb",
+  "prompts": {},
+  "sessions": {
+    "s_0629f465324d43": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20b92-28db-7ad1-ac92-b1d8c48c5ad9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

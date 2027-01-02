@@ -1,0 +1,25 @@
+apps/backend/src/agentclaw/community/api/baas_service.py
+  s_fc6bdf7c296bc4::t_d0075ee122e2fa 158-168
+apps/backend/tests/community/core/service_bot/services/test_baas_service_get_bot.py
+  s_fc6bdf7c296bc4::t_dbaa862dc3ef0b 242-292
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "819f7737ea2d330268fbabfa37efa2a5902a9f3b",
+  "prompts": {},
+  "sessions": {
+    "s_fc6bdf7c296bc4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4f1780d1-c7e9-40a2-9f9f-6ee693aaff20",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_d0075ee122e2fa": 1,
+    "t_dbaa862dc3ef0b": 1
+  }
+}

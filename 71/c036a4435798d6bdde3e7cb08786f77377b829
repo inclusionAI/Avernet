@@ -1,0 +1,28 @@
+apps/frontend-nextgen/src/services/botWorkshop/botPinService.ts
+  s_98713a19b49d8f::t_ab246a212992c0 1-24
+apps/frontend-nextgen/src/hooks/useBotPins.ts
+  s_98713a19b49d8f::t_ab246a212992c0 1-2,62-63,107
+apps/frontend-nextgen/src/domain/botPins.ts
+  s_98713a19b49d8f::t_289bfdfe2680a8 1-6
+apps/frontend-nextgen/src/services/backendApi/bots/botPinController.ts
+  s_98713a19b49d8f::t_b94d6c7f5438e7 4,6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "71c036a4435798d6bdde3e7cb08786f77377b829",
+  "prompts": {},
+  "sessions": {
+    "s_98713a19b49d8f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bb97-16bd-70c3-a380-5558510eb265",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "pub_teamclaw_credential <pub_teamclaw_credential@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ab246a212992c0": 1
+  }
+}

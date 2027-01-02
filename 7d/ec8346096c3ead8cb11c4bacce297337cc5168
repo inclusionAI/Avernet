@@ -1,0 +1,25 @@
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilitySetManager.tsx
+  s_59cb022e2981ea::t_c13405ef6b988b 35-39
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CliDeliveryBadge.tsx
+  s_59cb022e2981ea::t_4841f25cdfe872 13-20,26
+apps/frontend-nextgen/src/hooks/useBotWorkshopClis.ts
+  s_59cb022e2981ea::t_b386f9fd28198e 96-97
+apps/frontend-nextgen/test/components/BotWorkshop/CapabilitySetManager.cli.test.tsx
+  s_59cb022e2981ea::t_038fd90468f0b1 35,54,223-260
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7dec8346096c3ead8cb11c4bacce297337cc5168",
+  "prompts": {},
+  "sessions": {
+    "s_59cb022e2981ea": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27dfa-3c8c-7761-83cd-1fcd077474ae",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

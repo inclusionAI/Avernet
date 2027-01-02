@@ -1,0 +1,26 @@
+apps/baas/docs/diagnostics/README.md
+  s_337eeafadbc258::t_4820bcfa7cfa58 19
+apps/baas/docs/flows/message-result-polling.md
+  s_337eeafadbc258::t_4820bcfa7cfa58 7-12
+apps/baas/docs/async-chat-transports.md
+  s_337eeafadbc258::t_4820bcfa7cfa58 171-218,229-240,242-250
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "b41bbf9ec0db78066e6d8c9990d26319847df2a8",
+  "prompts": {},
+  "sessions": {
+    "s_337eeafadbc258": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "869192c4-deab-412e-8188-73ce8623b9c9",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "Weijia Sun <29280241+FreddieSun@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4820bcfa7cfa58": 2
+  }
+}

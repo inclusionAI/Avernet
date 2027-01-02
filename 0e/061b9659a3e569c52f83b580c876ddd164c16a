@@ -1,0 +1,29 @@
+simulator/modules/mock-services/README.md
+  s_a8b730eef88fb8::t_e259020b380c2a 157-160
+simulator/build-inputs.json
+  s_a8b730eef88fb8::t_76a910db224ed5 5,17
+simulator/modules/baas/manifest/pod.yaml
+  s_a8b730eef88fb8::t_76a910db224ed5 102
+submodules/avernet
+  s_a8b730eef88fb8::t_05f79680ecdad9 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0e061b9659a3e569c52f83b580c876ddd164c16a",
+  "prompts": {},
+  "sessions": {
+    "s_a8b730eef88fb8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258e5-63b5-7b01-b83a-8acf54ca8e5e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_76a910db224ed5": 8,
+    "t_e259020b380c2a": 8
+  }
+}

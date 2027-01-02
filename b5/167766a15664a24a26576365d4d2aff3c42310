@@ -1,0 +1,57 @@
+apps/bcs/crates/services/bcs-dist-connector/src/send.rs
+  s_eafe6d2d0f6960::t_836bf60e9ff7e8 268,271,400-403,406-409,447-448
+apps/bcs/crates/application/bcs-app-a2a-delivery/src/dist_agent/events.rs
+  s_eafe6d2d0f6960::t_1b9ee953b51d76 8,136-141,143-158,166,168,170-173,177,179-181,183-190,192,194-196
+apps/bcs/scripts/ci/validate_worker_e2e.py
+  s_eafe6d2d0f6960::t_77a6b219c3be8b 12
+apps/bcs/crates/application/bcs-app-a2a-delivery/src/dist_agent/mod.rs
+  s_eafe6d2d0f6960::t_836bf60e9ff7e8 568,574-575,580
+apps/bcs/scripts/ci/tests/test_worker_e2e.py
+  s_eafe6d2d0f6960::t_77a6b219c3be8b 28
+apps/bcs/crates/application/bcs-app-a2a-delivery/CONTEXT.md
+  s_eafe6d2d0f6960::t_77a6b219c3be8b 47-54
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/README.md
+  s_eafe6d2d0f6960::t_77a6b219c3be8b 62-64
+apps/bcs/crates/services/bcs-dist-connector/tests/rig/mod.rs
+  s_eafe6d2d0f6960::t_836bf60e9ff7e8 286
+apps/bcs/crates/services/bcs-dist-connector/src/call.rs
+  s_eafe6d2d0f6960::t_836bf60e9ff7e8 150
+apps/bcs/crates/application/bcs-app-a2a-delivery/tests/dist_agent.rs
+  s_eafe6d2d0f6960::t_836bf60e9ff7e8 698
+  s_eafe6d2d0f6960::t_33cdf9fdadaafb 497-518,526-535
+  s_eafe6d2d0f6960::t_20f21499d46097 519-525
+  s_eafe6d2d0f6960::t_380eddf7d24a70 496
+apps/bcs/crates/service-api/bcs-service-api/src/port/dist_agent.rs
+  s_eafe6d2d0f6960::t_836bf60e9ff7e8 61
+apps/bcs/crates/services/bcs-dist-connector/src/control.rs
+  s_eafe6d2d0f6960::t_836bf60e9ff7e8 256
+apps/bcs/crates/services/bcs-dist-connector/tests/control.rs
+  s_eafe6d2d0f6960::t_20f21499d46097 282-297
+  s_eafe6d2d0f6960::t_836bf60e9ff7e8 307
+  s_eafe6d2d0f6960::t_45c0d0de13ce8f 281
+apps/bcs/scripts/e2e-test/direct_worker_story.py
+  s_eafe6d2d0f6960::t_77a6b219c3be8b 11,31,47-53,121-127,200-204,338-344
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "b5167766a15664a24a26576365d4d2aff3c42310",
+  "prompts": {},
+  "sessions": {
+    "s_eafe6d2d0f6960": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27a37-8d10-7743-92be-3b1d4aa7c441",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1b9ee953b51d76": 20,
+    "t_20f21499d46097": 20,
+    "t_33cdf9fdadaafb": 20,
+    "t_77a6b219c3be8b": 20,
+    "t_836bf60e9ff7e8": 20
+  }
+}

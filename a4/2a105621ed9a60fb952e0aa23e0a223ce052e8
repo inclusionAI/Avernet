@@ -1,0 +1,19 @@
+apps/agentclawscs/docker/bcnworker/Dockerfile
+  s_7c9eac4a4c17f9::t_4d0329e33edce2 15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a42a105621ed9a60fb952e0aa23e0a223ce052e8",
+  "prompts": {},
+  "sessions": {
+    "s_7c9eac4a4c17f9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e69-0ea3-7ff0-b783-ce6200a93805",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

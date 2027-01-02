@@ -1,0 +1,71 @@
+apps/baas/docs/adr/README.md
+  s_a99fff13d75687::t_66b22499374448 56-59
+apps/backend/src/agentclaw/community/core/devices/services/device_service_router.py
+  s_a99fff13d75687::t_d0927ca4d4fce3 698-705
+apps/backend/tests/community/core/devices/services/test_device_service_router.py
+  s_a99fff13d75687::t_847c4078128e86 363-540
+apps/evolverun/clawweb/public/modules/clawinsight/docs/session-recovery-api.md
+  s_a99fff13d75687::t_13ed8564a7442c 386-398
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-plan-observation.ts
+  s_a99fff13d75687::t_8a4355d2aaa12e 1-133
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-task-repository.ts
+  s_a99fff13d75687::t_cf38a5db6b39cf 1,32,37
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/notifications/dingtalk-sender.ts
+  s_a99fff13d75687::t_c92bf8d0ac4a60 9-10,87,96,101-102,104-106,109-110,115-120,122-126
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/intervention-result.test.ts
+  s_a99fff13d75687::t_336a88616334da 15-16,32-33,64-70,72,318-391
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/plan-notification.test.ts
+  s_a99fff13d75687::t_6424c06db4e568 1-570
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/agent-service.ts
+  s_a99fff13d75687::t_c98faa9c899825 1,28,114-116,161-165,167
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/bootstrap-context.ts
+  s_a99fff13d75687::t_b77cf2b7b214c0 45-46
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/contracts.ts
+  s_a99fff13d75687::t_e47bc2b19f410b 57
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/index.ts
+  s_a99fff13d75687::t_d9697ff7240977 7,11,58,61,65-70,77
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/plan-card.ts
+  s_a99fff13d75687::t_2ec303851d7fe6 1-170
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/plan-notification.ts
+  s_a99fff13d75687::t_4f767ec90a37ef 1-161
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-service.ts
+  s_a99fff13d75687::t_07cadf51b6c7eb 46,287,291-294,483
+apps/evolverun/clawweb/public/shared/server/__tests__/schema-aistudio-train.test.ts
+  s_a99fff13d75687::t_e0f142649e53bd 1,62,106
+apps/evolverun/clawweb/public/shared/server/schema-session-recovery.ts
+  s_a99fff13d75687::t_24c89be1fd286f 5-35
+apps/evolverun/clawweb/public/shared/server/schema.ts
+  s_a99fff13d75687::t_ec6d8fcee5f8e9 36,127
+apps/evolverun/clawweb/scripts/sql/session-recovery-plan-observation-v176.mysql.sql
+  s_a99fff13d75687::t_e278b53ed4c38f 1-23
+apps/frontend-nextgen/README.md
+  s_a99fff13d75687::t_f54b431bc1d603 1000-1009
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationFavorites.ts
+  s_a99fff13d75687::t_c1e20a6187aca8 9,97-107,139,141
+apps/frontend-nextgen/src/services/workspace/botSessionService.ts
+  s_a99fff13d75687::t_545295318bad0d 657,660-663
+apps/frontend-nextgen/src/services/workspace/conversationFavoriteService.ts
+  s_a99fff13d75687::t_010c08dd4a3459 37,46-47
+apps/frontend-nextgen/test/pages/Workspace/Chat/hooks/useConversationFavorites.test.tsx
+  s_a99fff13d75687::t_5fe99f72781ca8 298-358
+apps/frontend-nextgen/test/services/workspace/botSessionService.test.ts
+  s_a99fff13d75687::t_03792f0312234b 908-928
+apps/frontend-nextgen/test/services/workspace/conversationFavoriteService.test.ts
+  s_a99fff13d75687::t_c186f5464788cd 121-127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "6b453e307d33c9699b23706878e9b48a1613a985",
+  "prompts": {},
+  "sessions": {
+    "s_a99fff13d75687": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d88-3e81-7a31-97e3-b251ff39d6f8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

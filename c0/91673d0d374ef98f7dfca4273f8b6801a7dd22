@@ -1,0 +1,25 @@
+apps/backend/src/agentclaw/community/core/service_bot/README.md
+  s_6c5c9c282f046e::t_130edd084fa30d 78-85
+apps/backend/src/agentclaw/community/core/service_bot/services/deploy/arca_snapshot_producer.py
+  s_6c5c9c282f046e::t_d768ea443aa7b1 42,50-51,304,321,323,325-330,332,334-338,340-345,349-357,376,383,386,388,393,400-466,474-499,503-506
+apps/backend/tests/community/core/service_bot/services/deploy/test_arca_cli_snapshot.py
+  s_6c5c9c282f046e::t_eca68969fa29dc 3-4,141-319
+docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md
+  s_6c5c9c282f046e::t_c7a552714ca496 193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "c091673d0d374ef98f7dfca4273f8b6801a7dd22",
+  "prompts": {},
+  "sessions": {
+    "s_6c5c9c282f046e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2834f-c5ae-7df3-8319-30e57387cbd7",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

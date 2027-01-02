@@ -1,0 +1,261 @@
+apps/bcs/crates/services/bcs-dist-gateway/src/error.rs
+  s_c434dfab95b6b7::t_f6c423ab9934a4 15-17
+apps/bcs/crates/services/bcs-dist-worker/src/processor/prepare.rs
+  s_c434dfab95b6b7::t_b718c935c9f112 38,355,429,576
+apps/bcs/crates/services/bcs-dist-store/src/coordination/control/mod.rs
+  s_c434dfab95b6b7::t_3bc648d3f44059 145
+apps/bcs/crates/services/bcs-dist-connector-store/src/queue.rs
+  s_c434dfab95b6b7::t_c8d3dde0d3d2e8 248,272,297,305,315-316,355
+apps/bcs/crates/plugin-api/bcs-store-api/src/common.rs
+  s_c434dfab95b6b7::t_f97f2978f8dd1b 27,59-61,70-75,82-83,86-93
+  s_c434dfab95b6b7::t_c748eed2712709 76-81,94-100
+  s_c434dfab95b6b7::t_f6c423ab9934a4 84-85
+  s_c434dfab95b6b7::t_0ccccc34fe9d88 101
+apps/bcs/crates/services/bcs-dist-store/tests/archive_support/mod.rs
+  s_c434dfab95b6b7::t_ed7870fd61fb7d 55-58,96-102
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/distributed/README.md
+  s_c434dfab95b6b7::t_6f1e206dc0af12 28-32
+apps/bcs/crates/services/bcs-dist-store/src/dispatch/scan_scheduler.rs
+  s_c434dfab95b6b7::t_30abd2bf26fd62 41
+apps/bcs/crates/test-support/bcs-test-support/tests/conformance_store.rs
+  s_c434dfab95b6b7::t_881bdeb7c18957 17-18,20-23
+  s_c434dfab95b6b7::t_c748eed2712709 19
+  s_c434dfab95b6b7::t_0b4bdda5bd9a41 16
+apps/bcs/crates/services/bcs-dist-worker/src/processor/tests.rs
+  s_c434dfab95b6b7::t_ecab853f88257b 28
+apps/bcs/crates/services/bcs-dist-worker/tests/processor_support/mod.rs
+  s_c434dfab95b6b7::t_ca18745eebbca3 561-567
+  s_c434dfab95b6b7::t_ecab853f88257b 535
+apps/bcs/crates/services/bcs-dist-store/src/dispatch/control.rs
+  s_c434dfab95b6b7::t_30abd2bf26fd62 146
+apps/bcs/crates/services/bcs-dist-store/src/dispatch/effect.rs
+  s_c434dfab95b6b7::t_30abd2bf26fd62 12,70,86,97,143
+apps/bcs/crates/services/bcs-dist-connector-store/tests/claim.rs
+  s_c434dfab95b6b7::t_402a97892af913 350-370
+apps/bcs/crates/services/bcs-dist-store/src/task_feed/reader.rs
+  s_c434dfab95b6b7::t_6cef0f06aef4da 61-62,68,78-80,92,229
+apps/bcs/crates/services/bcs-dist-store/src/coordination/control/history.rs
+  s_c434dfab95b6b7::t_3bc648d3f44059 63-64,89
+apps/bcs/crates/services/bcs-dist-store/src/task_feed/append.rs
+  s_c434dfab95b6b7::t_6b4f2cf5a5ff4f 216-220,222-224
+  s_c434dfab95b6b7::t_c748eed2712709 221
+  s_c434dfab95b6b7::t_23f4054a8f8d30 215
+apps/bcs/README.md
+  s_c434dfab95b6b7::t_6f1e206dc0af12 28
+apps/bcs/crates/services/bcs-dist-store/src/inbox/storage.rs
+  s_c434dfab95b6b7::t_5079503faaa518 149-157,165
+  s_c434dfab95b6b7::t_f12d04b5007f06 148
+apps/bcs/crates/services/bcs-dist-store/src/inbox/admission.rs
+  s_c434dfab95b6b7::t_5079503faaa518 94-98,139
+apps/bcs/crates/services/bcs-dist-store/src/dispatch/README.md
+  s_c434dfab95b6b7::t_6f1e206dc0af12 5-6,27-29
+apps/bcs/crates/plugin-api/bcs-store-api/README.md
+  s_c434dfab95b6b7::t_6f1e206dc0af12 41,64-87,278
+apps/bcs/crates/services/bcs-dist-worker/src/admission.rs
+  s_c434dfab95b6b7::t_ecab853f88257b 13,20-25,47-54,56
+apps/bcs/crates/contracts/bcs-dist-model/src/session.rs
+  s_c434dfab95b6b7::t_ecab853f88257b 66
+apps/bcs/crates/services/bcs-dist-store/src/inbox/append.rs
+  s_c434dfab95b6b7::t_c748eed2712709 24-26
+  s_c434dfab95b6b7::t_5079503faaa518 16-23,27-34
+apps/bcs/crates/adapters/http/bcs-dist-gateway-http/tests/cell_failover/runtime.rs
+  s_c434dfab95b6b7::t_ecab853f88257b 141
+apps/bcs/crates/test-support/bcs-test-support/src/contract/plugin/store/expiry.rs
+  s_c434dfab95b6b7::t_881bdeb7c18957 1-5,7-29,31-38
+  s_c434dfab95b6b7::t_c748eed2712709 6,30
+apps/bcs/crates/services/bcs-dist-store/src/inbox/producer.rs
+  s_c434dfab95b6b7::t_5079503faaa518 298-300,311,321-327,329-330
+  s_c434dfab95b6b7::t_f6c423ab9934a4 301-309
+apps/bcs/crates/services/bcs-dist-store/src/inbox/validation.rs
+  s_c434dfab95b6b7::t_5079503faaa518 12,86-97,164
+apps/bcs/crates/services/bcs-dist-store/src/coordination/mod.rs
+  s_c434dfab95b6b7::t_30abd2bf26fd62 96-100
+  s_c434dfab95b6b7::t_3bc648d3f44059 77,83,166,199-209,215
+apps/bcs/crates/services/bcs-dist-worker/tests/processor_execution.rs
+  s_c434dfab95b6b7::t_ca18745eebbca3 223-246,252-253,307-314
+apps/bcs/crates/services/bcs-dist-worker/src/processor/control.rs
+  s_c434dfab95b6b7::t_b718c935c9f112 217
+apps/bcs/crates/services/bcs-dist-store/src/task_feed/retention.rs
+  s_c434dfab95b6b7::t_6cef0f06aef4da 43
+  s_c434dfab95b6b7::t_6b4f2cf5a5ff4f 65,168,217
+apps/bcs/crates/services/bcs-dist-worker/src/processor/events.rs
+  s_c434dfab95b6b7::t_b718c935c9f112 56,109,115,146
+apps/bcs/crates/services/bcs-dist-store/tests/archive.rs
+  s_c434dfab95b6b7::t_ed7870fd61fb7d 248-268
+  s_c434dfab95b6b7::t_1965c517ba08af 247
+apps/bcs/crates/services/bcs-dist-store/tests/dispatch.rs
+  s_c434dfab95b6b7::t_30abd2bf26fd62 16
+apps/bcs/crates/services/bcs-dist-store/src/dispatch/mod.rs
+  s_c434dfab95b6b7::t_30abd2bf26fd62 66,104,123,171
+apps/bcs/crates/services/bcs-dist-gateway-store/tests/task_reader.rs
+  s_c434dfab95b6b7::t_ecab853f88257b 130
+apps/bcs/crates/services/bcs-dist-worker/tests/dispatch_supervisor.rs
+  s_c434dfab95b6b7::t_30abd2bf26fd62 537
+apps/bcs/crates/services/bcs-dist-store/src/lib.rs
+  s_c434dfab95b6b7::t_1cc92fd23b9dd8 24
+apps/bcs/crates/plugin-api/bcs-store-api/CONTEXT.md
+  s_c434dfab95b6b7::t_6f1e206dc0af12 10-12
+apps/bcs/crates/services/bcs-direct-a2a-runner/tests/conformance_direct_a2a.rs
+  s_c434dfab95b6b7::t_ecab853f88257b 17
+apps/bcs/crates/services/bcs-dist-store/tests/admission.rs
+  s_c434dfab95b6b7::t_30abd2bf26fd62 132
+apps/bcs/crates/test-support/bcs-test-support/src/store_model/mod.rs
+  s_c434dfab95b6b7::t_c76277c13249b6 110-116
+  s_c434dfab95b6b7::t_f97f2978f8dd1b 67,82-84,119-120
+apps/bcs/crates/services/bcs-dist-store/src/inbox/README.md
+  s_c434dfab95b6b7::t_6f1e206dc0af12 14-44,50-65,197
+  s_c434dfab95b6b7::t_ab8a8b3269060c 45-49
+apps/bcs/crates/services/bcs-dist-store/src/task_feed/stream_output.rs
+  s_c434dfab95b6b7::t_6cef0f06aef4da 85
+apps/bcs/crates/services/bcs-dist-worker/tests/support/mod.rs
+  s_c434dfab95b6b7::t_ecab853f88257b 482
+apps/bcs/crates/services/bcs-dist-store/src/task_feed/final_body.rs
+  s_c434dfab95b6b7::t_6cef0f06aef4da 140
+apps/bcs/crates/services/bcs-dist-store/src/task_feed/storage.rs
+  s_c434dfab95b6b7::t_c748eed2712709 34
+  s_c434dfab95b6b7::t_6b4f2cf5a5ff4f 66,72,76,84,93,140
+  s_c434dfab95b6b7::t_6cef0f06aef4da 32-33,35,239,252-258
+apps/bcs/crates/services/bcs-dist-connector-store/src/held.rs
+  s_c434dfab95b6b7::t_c8d3dde0d3d2e8 63,107,109,478
+apps/bcs/crates/services/bcs-dist-connector-store/src/doc.rs
+  s_c434dfab95b6b7::t_c8d3dde0d3d2e8 72,90,115
+apps/bcs/crates/services/bcs-dist-worker/README.md
+  s_c434dfab95b6b7::t_6f1e206dc0af12 16-22
+apps/bcs/crates/services/bcs-dist-gateway-store/tests/common/mod.rs
+  s_c434dfab95b6b7::t_ecab853f88257b 408
+apps/bcs/crates/test-support/bcs-dist-test-runner/src/lib.rs
+  s_c434dfab95b6b7::t_ecab853f88257b 202
+apps/bcs/crates/services/bcs-dist-store/src/coordination/session.rs
+  s_c434dfab95b6b7::t_3bc648d3f44059 111-114,116-117,568
+  s_c434dfab95b6b7::t_f6c423ab9934a4 115
+apps/bcs/crates/services/bcs-dist-store/src/inbox/closure/progress.rs
+  s_c434dfab95b6b7::t_5079503faaa518 67,166,168,173,175
+apps/bcs/crates/test-support/bcs-test-support/src/contract/plugin/store/mod.rs
+  s_c434dfab95b6b7::t_881bdeb7c18957 12
+  s_c434dfab95b6b7::t_ed7870fd61fb7d 21
+apps/bcs/crates/services/bcs-dist-worker/tests/conformance_admission.rs
+  s_c434dfab95b6b7::t_402a97892af913 39-50
+  s_c434dfab95b6b7::t_7f807d8ed86d5d 38
+apps/bcs/crates/test-support/bcs-test-support/tests/distributed_harness/fixtures.rs
+  s_c434dfab95b6b7::t_ecab853f88257b 209
+apps/bcs/crates/services/bcs-dist-store/src/inbox/progress.rs
+  s_c434dfab95b6b7::t_5079503faaa518 55,78,146
+apps/bcs/crates/services/bcs-dist-store/src/expiry.rs
+  s_c434dfab95b6b7::t_f6c423ab9934a4 1,47,52-57
+  s_c434dfab95b6b7::t_30abd2bf26fd62 8-11,15,26,35
+  s_c434dfab95b6b7::t_c748eed2712709 76,81
+  s_c434dfab95b6b7::t_ed7870fd61fb7d 16
+  s_c434dfab95b6b7::t_1cc92fd23b9dd8 2-7,12-14,17-25,27-34,36-46,48-51,58-75,77-80,82-85
+apps/bcs/crates/services/bcs-dist-worker/tests/processor_control.rs
+  s_c434dfab95b6b7::t_ca18745eebbca3 21-29,35-36,100-110
+apps/bcs/crates/test-support/bcs-test-support/src/store_model/coordination.rs
+  s_c434dfab95b6b7::t_f97f2978f8dd1b 35,40-42,47-59,61-71
+  s_c434dfab95b6b7::t_f6c423ab9934a4 43-46
+  s_c434dfab95b6b7::t_c748eed2712709 60
+  s_c434dfab95b6b7::t_b80534eddef7be 72
+apps/bcs/crates/services/bcs-dist-worker/tests/direct_a2a_chain.rs
+  s_c434dfab95b6b7::t_402a97892af913 261-289
+  s_c434dfab95b6b7::t_7ffa95cb9dab88 428-432
+  s_c434dfab95b6b7::t_e001498e456e7a 322-324,327
+  s_c434dfab95b6b7::t_203cf000df3868 290-321,325-326,328-335
+  s_c434dfab95b6b7::t_c76277c13249b6 89-92,97,253-260,336,346,404-425,441-455,488,503-504
+  s_c434dfab95b6b7::t_d14ea2fe51274f 426-427,433-440
+apps/bcs/crates/services/bcs-dist-store/src/inbox/scheduling.rs
+  s_c434dfab95b6b7::t_6cef0f06aef4da 17,23-25,73-75,98,100
+apps/bcs/crates/services/bcs-dist-worker/src/processor/engine.rs
+  s_c434dfab95b6b7::t_b718c935c9f112 79,105-106,108-109,111,118,142-144,320-327,331,334
+apps/bcs/crates/services/bcs-dist-store/tests/inbox_maintenance.rs
+  s_c434dfab95b6b7::t_3bc648d3f44059 153
+apps/bcs/crates/services/bcs-dist-store/src/task_feed/terminal.rs
+  s_c434dfab95b6b7::t_6b4f2cf5a5ff4f 132
+apps/bcs/crates/services/bcs-dist-connector-store/tests/common/mod.rs
+  s_c434dfab95b6b7::t_c8d3dde0d3d2e8 570,604-605,612
+apps/bcs/crates/services/bcs-dist-worker/tests/direct_a2a_chain/stream_io_probe.rs
+  s_c434dfab95b6b7::t_7ffa95cb9dab88 296-297
+apps/bcs/crates/services/bcs-dist-store/src/inbox/state.rs
+  s_c434dfab95b6b7::t_5079503faaa518 13,70,94
+apps/bcs/crates/services/bcs-dist-store/src/inbox/discovery.rs
+  s_c434dfab95b6b7::t_3bc648d3f44059 16-17,19,40,65,67-69,98
+apps/bcs/crates/services/bcs-dist-store/src/inbox/streaming.rs
+  s_c434dfab95b6b7::t_ed7870fd61fb7d 93-96
+  s_c434dfab95b6b7::t_f6c423ab9934a4 83,91-92
+apps/bcs/crates/services/bcs-dist-store/src/inbox/consumer.rs
+  s_c434dfab95b6b7::t_c748eed2712709 100
+  s_c434dfab95b6b7::t_5079503faaa518 149,172
+  s_c434dfab95b6b7::t_6cef0f06aef4da 85-87,89,93-99,101-102,173
+apps/bcs/crates/services/bcs-dist-store/src/inbox/journal.rs
+  s_c434dfab95b6b7::t_5079503faaa518 15,20
+apps/bcs/crates/services/bcs-dist-store/src/dispatch/storage.rs
+  s_c434dfab95b6b7::t_30abd2bf26fd62 125-133
+apps/bcs/crates/services/bcs-dist-worker/src/processor/drive.rs
+  s_c434dfab95b6b7::t_b718c935c9f112 12,122
+  s_c434dfab95b6b7::t_f6c423ab9934a4 13-14
+apps/bcs/crates/services/bcs-dist-store/src/dispatch/indexed.rs
+  s_c434dfab95b6b7::t_e001498e456e7a 150
+  s_c434dfab95b6b7::t_30abd2bf26fd62 8-9,59,68,87,94,115-116,144-145,151-153,165,167,171
+apps/bcs/crates/services/bcs-dist-connector-store/src/held_index.rs
+  s_c434dfab95b6b7::t_c8d3dde0d3d2e8 21,35,38,50,54,75-87,93-94
+  s_c434dfab95b6b7::t_ed7870fd61fb7d 16,88-92
+apps/bcs/crates/services/bcs-dist-store/src/task_feed/mod.rs
+  s_c434dfab95b6b7::t_6b4f2cf5a5ff4f 77,119,145
+apps/bcs/crates/services/bcs-dist-worker/src/runtime.rs
+  s_c434dfab95b6b7::t_40cded2eaacf65 32,60
+  s_c434dfab95b6b7::t_b718c935c9f112 31,59
+apps/bcs/crates/services/bcs-dist-store/src/task_feed/README.md
+  s_c434dfab95b6b7::t_6f1e206dc0af12 86-88
+apps/bcs/crates/services/bcs-dist-store/tests/common/mod.rs
+  s_c434dfab95b6b7::t_ecab853f88257b 422
+apps/bcs/crates/services/bcs-dist-store/src/coordination/README.md
+  s_c434dfab95b6b7::t_6f1e206dc0af12 62,125-126
+apps/bcs/crates/services/bcs-dist-store/src/task_feed/working_receipt.rs
+  s_c434dfab95b6b7::t_6b4f2cf5a5ff4f 117
+apps/bcs/crates/services/bcs-dist-worker/src/recovery/acquisition.rs
+  s_c434dfab95b6b7::t_92c2249393be79 24,29-33,52-53,94-101,225-226,243-244
+apps/bcs/crates/services/bcs-dist-worker/src/recovery/tests.rs
+  s_c434dfab95b6b7::t_92c2249393be79 289-290,295-296
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ddccf5261d2bde9c85b61d8a917f7d0783d7edf8",
+  "prompts": {},
+  "sessions": {
+    "s_c434dfab95b6b7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28d4c-9868-7031-ba69-2c75bd056c9f",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1cc92fd23b9dd8": 6,
+    "t_203cf000df3868": 6,
+    "t_2edd94f5408ad5": 8,
+    "t_30abd2bf26fd62": 6,
+    "t_3bc648d3f44059": 6,
+    "t_402a97892af913": 6,
+    "t_40cded2eaacf65": 6,
+    "t_5079503faaa518": 6,
+    "t_6b4f2cf5a5ff4f": 6,
+    "t_6cef0f06aef4da": 6,
+    "t_6f1e206dc0af12": 6,
+    "t_7b452b5c70d980": 8,
+    "t_7ffa95cb9dab88": 6,
+    "t_881bdeb7c18957": 6,
+    "t_92c2249393be79": 8,
+    "t_ab8a8b3269060c": 6,
+    "t_b718c935c9f112": 6,
+    "t_c748eed2712709": 6,
+    "t_c76277c13249b6": 6,
+    "t_c8d3dde0d3d2e8": 6,
+    "t_ca18745eebbca3": 6,
+    "t_d14ea2fe51274f": 6,
+    "t_e001498e456e7a": 6,
+    "t_ecab853f88257b": 6,
+    "t_ed7870fd61fb7d": 6,
+    "t_f6c423ab9934a4": 6,
+    "t_f97f2978f8dd1b": 6
+  }
+}

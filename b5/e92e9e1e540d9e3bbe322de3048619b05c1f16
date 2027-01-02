@@ -1,0 +1,82 @@
+apps/backend/src/agentclaw/corp/core/devices/services/arca_device_filesystem.py
+  h_d4c664c87f7cc5 111-145
+apps/backend/tests/corp/e2e/test_manifest_mcp_full_replace_flow.py
+  h_d4c664c87f7cc5 64,200-201,218
+apps/backend/tests/corp/plugins/prod/test_arca_checked_file_read.py
+  h_d4c664c87f7cc5 167-225
+apps/backend/tests/simulator/agentswarm_expert_ref_test.py
+  h_d4c664c87f7cc5 1-696
+apps/bcs-internal/crates/plugins/bcs-auth-agentpass/src/actor_tests.rs
+  h_d4c664c87f7cc5 22-38,89-104
+apps/bcs-internal/crates/plugins/bcs-auth-agentpass/src/lib.rs
+  h_d4c664c87f7cc5 7-10,230-233,333,557-558,633-637,639-663
+apps/evolverun/clawweb/docs/workflow-management-browser.md
+  h_d4c664c87f7cc5 27-29,35-38,45-94,105-106
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/health.test.ts
+  h_d4c664c87f7cc5 187-190
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-browser-reads.test.ts
+  h_d4c664c87f7cc5 178-227
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-management-browser.test.ts
+  h_d4c664c87f7cc5 8,18,21,68,85-87,149-314
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_d4c664c87f7cc5 519
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-browser-reads.ts
+  h_d4c664c87f7cc5 22,106,109,111-112
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-management-browser.ts
+  h_d4c664c87f7cc5 8,39,185-188,208-215,222,247,249,260,264-267,309,314
+apps/gateway/configs/schemas/bots.openapi.json
+  h_d4c664c87f7cc5 467-491,12733-12774,21258-21287,38562-38570,140959-141114
+autocoding/skills/teamclaw-dima-classification/SKILL.md
+  h_d4c664c87f7cc5 3,15,19-20,30,80
+autocoding/skills/teamclaw-dima-classification/references/intake.md
+  h_d4c664c87f7cc5 53,88-89
+autocoding/skills/teamclaw-dima-classification/references/labels.md
+  h_d4c664c87f7cc5 10,12-13,15
+autocoding/skills/teamclaw-dima-classification/scripts/dima-labels.py
+  h_d4c664c87f7cc5 25-33,35,81-82,91-92,106
+autocoding/skills/teamclaw-dima-classification/tests/test_dima_labels.py
+  h_d4c664c87f7cc5 13-19,36,45-85,251-339
+devops/pipeline/PRChecker.aci.yml
+  h_d4c664c87f7cc5 33-55
+simulator/AGENTS.md
+  h_d4c664c87f7cc5 481-482,485-487,490-529
+simulator/build-inputs.json
+  h_d4c664c87f7cc5 1-176
+simulator/modules/bcs-distributed/README.md
+  h_d4c664c87f7cc5 190-220
+simulator/modules/bcs-distributed/acceptance_cell_recovery.py
+  h_d4c664c87f7cc5 1-167
+simulator/modules/bcs-distributed/acceptance_cells.py
+  h_d4c664c87f7cc5 280-288,357-358,479
+simulator/modules/bcs-distributed/cell_route_probe.py
+  h_d4c664c87f7cc5 1-108
+simulator/modules/bcs-distributed/test_cell_recovery.py
+  h_d4c664c87f7cc5 1-106
+simulator/scripts/build-receipt.py
+  h_d4c664c87f7cc5 17-26,114-115,122-141,143-149,159-163,165-173,175-177,179,188-189,199,206-208,232-242,246-248,251-256,260,276-277,285-314,350-351,366-367,369-386,396-403
+simulator/scripts/build.sh
+  h_d4c664c87f7cc5 456,466,468-480,494-496,516-520,523-524,551-553
+simulator/scripts/build_input_contract.py
+  h_d4c664c87f7cc5 1-188
+simulator/scripts/cluster-common.sh
+  h_d4c664c87f7cc5 1906-1920
+simulator/scripts/plan.sh
+  h_d4c664c87f7cc5 61,310-311,313-315,320-323,331
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_d4c664c87f7cc5 2996,2998
+simulator/scripts/tests/test_build_receipt.py
+  h_d4c664c87f7cc5 3,5-7,13-15,41-51,53,75,95-96,108,114,117,144,161,164,185,196-304
+submodules/avernet
+  h_d4c664c87f7cc5 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b5e92e9e1e540d9e3bbe322de3048619b05c1f16",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

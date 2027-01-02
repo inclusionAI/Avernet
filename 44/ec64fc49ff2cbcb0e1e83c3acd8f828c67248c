@@ -1,0 +1,28 @@
+singlebox/env/utils.sh
+  s_a72bdf412ae229::t_66be860f53d17a 279
+singlebox/verity/test_singlebox_cleanup.py
+  s_a72bdf412ae229::t_19d6d0367e28de 2219
+apps/bcs/scripts/bcs_bots/openclaw_process.sh
+  s_a72bdf412ae229::t_366e6b0b365bc3 63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "44ec64fc49ff2cbcb0e1e83c3acd8f828c67248c",
+  "prompts": {},
+  "sessions": {
+    "s_a72bdf412ae229": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "399e18b7-179c-45ee-b59f-2d2c40cdc9c0",
+        "model": "gemini-4-neon-high"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_19d6d0367e28de": 9,
+    "t_366e6b0b365bc3": 9,
+    "t_66be860f53d17a": 9
+  }
+}

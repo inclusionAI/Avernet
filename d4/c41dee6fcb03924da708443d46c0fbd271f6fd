@@ -1,0 +1,16 @@
+autocoding/skills/teamclaw-simulator/SKILL.md
+  h_a129abc57ede46 62
+autocoding/skills/teamclaw-simulator/references/transport.md
+  h_a129abc57ede46 60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d4c41dee6fcb03924da708443d46c0fbd271f6fd",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+docs/design/stage-3325-probe-nop.md
+  s_604bbdbb23e25c::t_da56f9a3289222 1-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2597f0f72a892c29a9ee437e6539a1925f472b2d",
+  "prompts": {},
+  "sessions": {
+    "s_604bbdbb23e25c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2d4d9-64da-76c3-a24b-afda704b1eea",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  }
+}

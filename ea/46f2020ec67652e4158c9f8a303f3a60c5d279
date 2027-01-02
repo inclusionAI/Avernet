@@ -1,0 +1,14 @@
+simulator/scripts/cluster/native-k3s.sh
+  h_a129abc57ede46 17-20,22-27,30-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ea46f2020ec67652e4158c9f8a303f3a60c5d279",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+apps/backend/tests/community/endpoints/test_openapi_resources.py
+  s_dff91eb9328eec::t_5621acddbeade0 146-149,179,308-348
+  s_dff91eb9328eec::t_e02a9b9634f675 349-350
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "23f96ea8637864cbf3ec829cdf6fbfda5ad7c76f",
+  "prompts": {},
+  "sessions": {
+    "s_dff91eb9328eec": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a08131-6f5d-7ec0-98ef-57f54596a8fd",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5621acddbeade0": 11
+  }
+}

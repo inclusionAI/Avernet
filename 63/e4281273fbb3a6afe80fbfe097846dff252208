@@ -1,0 +1,57 @@
+engine/adapter/src/engine/community/core/dws_hosting/tests/test_runtime_store.py
+  s_c3ece772cfb1b0::t_e3a20d2eaa4702 88,95
+engine/adapter/src/engine/community/core/dws_hosting/tests/test_state_contract.py
+  s_c3ece772cfb1b0::t_e3a20d2eaa4702 417
+engine/adapter/src/engine/community/core/dws_hosting/tests/test_delivery.py
+  s_c3ece772cfb1b0::t_e3a20d2eaa4702 389
+engine/adapter/src/engine/community/core/dws_hosting/tests/test_execution.py
+  s_c3ece772cfb1b0::t_e3a20d2eaa4702 273
+engine/adapter/src/engine/community/plugins/dws_hosting/state.py
+  s_c3ece772cfb1b0::t_109efbf741c8b5 23,164-169,178-183,197-198,280-309,317,335-338
+engine/adapter/src/engine/community/plugins/dws_hosting/capacity.py
+  s_c3ece772cfb1b0::t_109efbf741c8b5 25-31
+engine/adapter/specs/dws-personal-hosting.md
+  s_c3ece772cfb1b0::t_9b6c18647eec39 368-375
+  s_c3ece772cfb1b0::t_ee825ccd16f0b9 357-367
+engine/adapter/src/engine/community/core/dws_hosting/README.md
+  s_c3ece772cfb1b0::t_ee825ccd16f0b9 61,146-167
+  s_c3ece772cfb1b0::t_4b5cdae5b49cd3 168
+engine/adapter/src/engine/community/plugins/dws_hosting/runtime.py
+  s_c3ece772cfb1b0::t_109efbf741c8b5 156,198-202
+  s_c3ece772cfb1b0::t_ee825ccd16f0b9 147-148
+  s_c3ece772cfb1b0::t_c9310604d6ae6a 153-155
+engine/adapter/src/engine/community/core/dws_hosting/tests/test_owner_delivery.py
+  s_c3ece772cfb1b0::t_e3a20d2eaa4702 92,116
+engine/adapter/src/engine/community/plugins/dws_hosting/database.py
+  s_c3ece772cfb1b0::t_109efbf741c8b5 74-81,105,155-157
+engine/adapter/src/engine/community/plugins/dws_hosting/revocation.py
+  s_c3ece772cfb1b0::t_109efbf741c8b5 9-17
+engine/adapter/src/engine/community/core/dws_hosting/tests/test_review_diagnostics.py
+  s_c3ece772cfb1b0::t_e3a20d2eaa4702 259,268
+engine/adapter/src/engine/community/core/dws_hosting/tests/test_recovery_contract.py
+  s_c3ece772cfb1b0::t_e3a20d2eaa4702 167
+engine/adapter/README.md
+  s_c3ece772cfb1b0::t_ee825ccd16f0b9 76-81
+engine/adapter/src/engine/community/core/dws_hosting/tests/test_backlog_recovery.py
+  s_c3ece772cfb1b0::t_91fb882ecff0c7 1-10,16-47,51-59,62-64,68-72,84-90,94-100,109-111,115-120,126-164,168-174,176-177,179-184,203,216,222-228,237-239,241-251,255-256,277-301
+  s_c3ece772cfb1b0::t_7ce05dbcdaa966 11-15,48-50,60-61,65-67,73-83,91-93,101-108,112-114,121-125,165-167,175,178,185-193,204-215,217-221,252-254,257-259,267-269,272-274
+  s_c3ece772cfb1b0::t_2a99e8b4a55cad 194-202,229-236,240,260-266,270-271,275-276
+engine/adapter/src/engine/community/plugin_api/dws_hosting.py
+  s_c3ece772cfb1b0::t_109efbf741c8b5 54-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "63e4281273fbb3a6afe80fbfe097846dff252208",
+  "prompts": {},
+  "sessions": {
+    "s_c3ece772cfb1b0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a09ddb-44c3-7291-a427-f725a1955ba0",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "evilcoda <yipu.hj@antgroup.com>"
+    }
+  }
+}

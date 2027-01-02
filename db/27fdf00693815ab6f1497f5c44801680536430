@@ -1,0 +1,23 @@
+simulator/modules/storage/sql/agentclawdb-structure.sql
+  s_3412f764dbe03b::t_c92f7f158a4bb3 4766
+simulator/modules/storage/sql/migrations/004_2026-12-17_bcs_checkpoint.sql
+  s_3412f764dbe03b::t_a1fc87b6d0dc65 1-2
+simulator/scripts/tests/test_db_provider.py
+  s_3412f764dbe03b::t_1b4abbdd22a5c1 246-250,252-257
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "db27fdf00693815ab6f1497f5c44801680536430",
+  "prompts": {},
+  "sessions": {
+    "s_3412f764dbe03b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278fc-b081-7bb1-9b1c-a6d523b51c3e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

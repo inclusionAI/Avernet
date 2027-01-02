@@ -1,0 +1,25 @@
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_b44951e31e69c4::t_04fd29bc9209c3 56-57
+apps/bcs-internal/docs/diagnostics/README.md
+  s_b44951e31e69c4::t_04fd29bc9209c3 15
+apps/agentclawscs/docker/bcnworker/scripts/admin/bin/start.sh
+  s_b44951e31e69c4::t_04fd29bc9209c3 9-13
+apps/agentclawscs/docker/bcnworker/Dockerfile
+  s_b44951e31e69c4::t_a562dd66e943cc 6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d33b7b923fb1f5f141c29de3639ce0bf60b6b6c9",
+  "prompts": {},
+  "sessions": {
+    "s_b44951e31e69c4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22168-2351-7c91-96f8-77c78f46025b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

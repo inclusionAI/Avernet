@@ -1,0 +1,34 @@
+apps/bcs/crates/plugin-api/bcs-db-api/src/lib.rs
+  s_ed2b647820b934::t_f89e34d44f3e32 138-140,154
+apps/bcs/crates/plugin-api/bcs-db-api/tests/duplicate_key_and_rollback_not_retried.rs
+  s_ed2b647820b934::t_581f6742d2cb7d 1-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a966d433db0c823d1ff40b740be462243a24411f",
+  "prompts": {},
+  "sessions": {
+    "s_ed2b647820b934": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cc037509-0c42-4e28-8de0-5d36cb9c7bd7",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_391044d3971695": 1,
+    "t_4c178e6acaa459": 1,
+    "t_581f6742d2cb7d": 1,
+    "t_5fca0697c1d625": 1,
+    "t_6c8d6c441429b8": 1,
+    "t_6cfcf08c73ea42": 1,
+    "t_756123b5c9ef0d": 1,
+    "t_771bf7f0d83d1f": 1,
+    "t_cd96a8951b32b8": 1,
+    "t_f3eab3e877c7a0": 1,
+    "t_f89e34d44f3e32": 1
+  }
+}

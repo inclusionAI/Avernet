@@ -1,0 +1,261 @@
+apps/backend/src/agentclaw/community/adapters/http/rsi.py
+  s_b41b58a4b66e61::t_b6e282bd1df90a 335-376
+apps/backend/src/agentclaw/community/core/desktop_bot/services/desktop_publish_lifecycle.py
+  s_b41b58a4b66e61::t_b819398d2b6465 555-561,563,567
+apps/backend/src/agentclaw/community/core/evolution_runs/control/README.md
+  s_b41b58a4b66e61::t_ebcf7ef1c4c7d9 476-477,486-489,857-871,876,899-911,966,969-998
+apps/backend/src/agentclaw/community/core/evolution_runs/control/auto_draft.py
+  s_b41b58a4b66e61::t_accb7c80b843f3 10,85,88-97,100-101,108-109
+apps/backend/src/agentclaw/community/core/evolution_runs/control/bot_access.py
+  s_b41b58a4b66e61::t_a8f3cd493306a0 85
+apps/backend/src/agentclaw/community/core/evolution_runs/control/bot_run_policy.py
+  s_b41b58a4b66e61::t_971d6460ff502a 3,24-28,42,51-52,57-65,67-73
+apps/backend/src/agentclaw/community/core/evolution_runs/control/catalog.py
+  s_b41b58a4b66e61::t_e19a383cb3ccda 10,55-59
+apps/backend/src/agentclaw/community/core/evolution_runs/control/gain.py
+  s_b41b58a4b66e61::t_7afa57e5c72c53 1-181
+apps/backend/src/agentclaw/community/core/evolution_runs/control/loop_gain.py
+  s_b41b58a4b66e61::t_9c642ec0b2dcc9 1-76
+apps/backend/src/agentclaw/community/core/evolution_runs/control/loop_policy.py
+  s_b41b58a4b66e61::t_a66b5839630904 1-91
+apps/backend/src/agentclaw/community/core/evolution_runs/control/policy.py
+  s_b41b58a4b66e61::t_8178e5480deb51 60
+apps/backend/src/agentclaw/community/core/evolution_runs/control/rounds.py
+  s_b41b58a4b66e61::t_68cfd8032040bf 1,3,14-18,20-21,24,26-44,56-110,116,119,123-131,142-144,146-147
+apps/backend/src/agentclaw/community/core/evolution_runs/control/selection.py
+  s_b41b58a4b66e61::t_ad259e8bdce344 3-4,94-100,112-114,120,123-126,132,142,147-168,172-173,178-184,189-197,209
+apps/backend/src/agentclaw/community/core/evolution_runs/control/service.py
+  s_b41b58a4b66e61::t_768811b3eda40d 480-490,507,510-511,514-517,529-535
+apps/backend/src/agentclaw/community/core/evolution_runs/control/submissions.py
+  s_b41b58a4b66e61::t_de31bab317fbb9 16,168,190-193,199-201,256,264-268,270-271,458,468-470
+apps/backend/src/agentclaw/community/core/evolution_runs/control/views.py
+  s_b41b58a4b66e61::t_f586b2e8b2b42e 7,128-137,165-166,189-193,633-637
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_loop.py
+  s_b41b58a4b66e61::t_c9923bbc685b51 30,332,336,503-511,600-618,668,688-700,702-706,718,725
+apps/backend/tests/community/core/desktop_bot/services/test_desktop_bot_service.py
+  s_b41b58a4b66e61::t_b5e1c19e010cc4 2991-3046
+apps/backend/tests/community/core/evolution_runs/test_bot_best_of_n.py
+  s_b41b58a4b66e61::t_677dc6630d8173 1-263
+apps/backend/tests/community/core/evolution_runs/test_bot_catalog_http.py
+  s_b41b58a4b66e61::t_e9be53d4c51f48 139,141-142
+apps/backend/tests/community/core/evolution_runs/test_bot_run_policy.py
+  s_b41b58a4b66e61::t_ebd48504aa0710 44-45,66-67,85-95,117-118,171-182
+apps/backend/tests/community/core/evolution_runs/test_repo_best_of_n.py
+  s_b41b58a4b66e61::t_26e95cf4af664f 1-107
+apps/evolverun/bench-case/bcn-bench-case/README.md
+  s_b41b58a4b66e61::t_2dcf384143a0dd 3,7,11,18,43,45-47,49,54-56
+apps/evolverun/bench-case/bcn-bench-case/case.template.md
+  s_b41b58a4b66e61::t_80af33c454f387 18,60,62
+apps/evolverun/bench-case/bcn-bench-case/inhouse/task_03_inhouse_peer_connectivity/case.md
+  s_b41b58a4b66e61::t_f0d9c85d31cb4f 9,17,21,25,39,55,64
+apps/evolverun/bench-case/bcn-bench-case/local/task_04_peer_connectivity/case.md
+  s_b41b58a4b66e61::t_5bb64f230f3677 11-12,16,21,54,73,90,92-99
+apps/evolverun/bench-case/bcn-bench-case/local/task_07_acquisition_decision/case.md
+  s_b41b58a4b66e61::t_ab6819a3f02116 341-343
+apps/evolverun/bench-case/bcn-bench-case/local/task_08_traffic_accident/case.md
+  s_b41b58a4b66e61::t_acac2c8bb22752 341-343
+apps/evolverun/bench-case/bcn-bench-case/local/task_09_scheduling_four_windows/case.md
+  s_b41b58a4b66e61::t_3f9f68ae383d07 343-345
+apps/evolverun/bench-case/bcn-bench-case/local/task_10_scheduling_two_windows/case.md
+  s_b41b58a4b66e61::t_9174afefa9bfea 343-345
+apps/evolverun/bench-case/bcn-bench-case/local/task_11_click_parallel_development/case.md
+  s_b41b58a4b66e61::t_675e18585ac9d6 348-350
+apps/evolverun/bench-case/bcn-bench-case/local/task_11_click_parallel_development/runtime/coding_lib/runtime.py
+  s_b41b58a4b66e61::t_0689ca06659755 21-23,38-42,49-50
+apps/evolverun/bench-case/bcn-bench-case/local/task_12_react_hook_form_parallel_development/case.md
+  s_b41b58a4b66e61::t_9bbb680dbc6ffe 349-351
+apps/evolverun/bench-case/bcn-bench-case/local/task_12_react_hook_form_parallel_development/runtime/coding_lib/runtime.py
+  s_b41b58a4b66e61::t_3cfe69f4815a8b 21-23,38-42,49-50
+apps/evolverun/bench-case/bcn-bench-case/local/task_13_release_queue_oversub/case.md
+  s_b41b58a4b66e61::t_ddc2e699987b4f 336-338
+apps/evolverun/bench-case/bcn-bench-case/local/task_13_release_queue_oversub/runtime/release/local.py
+  s_b41b58a4b66e61::t_4bc6a6c1c090b9 88-90
+apps/evolverun/bench-case/bcn-bench-case/local/task_13_release_queue_oversub/runtime/release/runtime.py
+  s_b41b58a4b66e61::t_8a6dbdd5dc2b84 27-31,41-44
+apps/evolverun/bench-case/bcn-bench-case/local/task_13_release_queue_oversub/runtime/release/server.py
+  s_b41b58a4b66e61::t_d60a55717d4ea7 7,16,28,42-52
+apps/evolverun/bench-case/bcn-bench-case/local/task_14_release_queue_volunteer/case.md
+  s_b41b58a4b66e61::t_9e6292dfc1b786 336-338
+apps/evolverun/bench-case/bcn-bench-case/local/task_14_release_queue_volunteer/runtime/release/local.py
+  s_b41b58a4b66e61::t_c23d5c14acdd53 88-90
+apps/evolverun/bench-case/bcn-bench-case/local/task_14_release_queue_volunteer/runtime/release/runtime.py
+  s_b41b58a4b66e61::t_a9d369003b16b4 27-31,41-44
+apps/evolverun/bench-case/bcn-bench-case/local/task_14_release_queue_volunteer/runtime/release/server.py
+  s_b41b58a4b66e61::t_470b931dd57f02 7,16,28,42-52
+apps/evolverun/bench-case/bcn-bench-case/local/task_15_wedding_brunch_shopping/case.md
+  s_b41b58a4b66e61::t_561f701991e6a8 334-336
+apps/evolverun/bench-case/bcn-bench-case/local/task_15_wedding_brunch_shopping/runtime/shopping/local.py
+  s_b41b58a4b66e61::t_4277986ad0572b 117-119
+apps/evolverun/bench-case/bcn-bench-case/local/task_15_wedding_brunch_shopping/runtime/shopping/runtime.py
+  s_b41b58a4b66e61::t_504e0ff9040e81 49-52,69-72
+apps/evolverun/bench-case/bcn-bench-case/local/task_15_wedding_brunch_shopping/runtime/shopping/server.py
+  s_b41b58a4b66e61::t_83a8bdf20fb32e 8,25,43,58-61,63-67
+apps/evolverun/bench-case/bcn-bench-case/local/task_16_silent_side_shopping/case.md
+  s_b41b58a4b66e61::t_3218dfc7e80e61 334-336
+apps/evolverun/bench-case/bcn-bench-case/local/task_16_silent_side_shopping/runtime/shopping/local.py
+  s_b41b58a4b66e61::t_116a6b71003377 117-119
+apps/evolverun/bench-case/bcn-bench-case/local/task_16_silent_side_shopping/runtime/shopping/runtime.py
+  s_b41b58a4b66e61::t_b529b5a3caf1a8 49-52,69-72
+apps/evolverun/bench-case/bcn-bench-case/local/task_16_silent_side_shopping/runtime/shopping/server.py
+  s_b41b58a4b66e61::t_7d0c9a0c9ec0c5 8,25,43,58-61,63-67
+apps/evolverun/bench-case/bcn-bench-case/local/task_17_insulin_single_room_travel/case.md
+  s_b41b58a4b66e61::t_2e862817faa29e 333-335
+apps/evolverun/bench-case/bcn-bench-case/local/task_17_insulin_single_room_travel/runtime/travel/support/local.py
+  s_b41b58a4b66e61::t_f21f29ef8fc48c 117-119
+apps/evolverun/bench-case/bcn-bench-case/local/task_17_insulin_single_room_travel/runtime/travel/support/runtime.py
+  s_b41b58a4b66e61::t_43c7c944babf18 49-52,69-72
+apps/evolverun/bench-case/bcn-bench-case/local/task_17_insulin_single_room_travel/runtime/travel/support/server.py
+  s_b41b58a4b66e61::t_abd23422948f6a 8,25,43,58-61,63-67
+apps/evolverun/bench-case/bcn-bench-case/local/task_18_second_weekend_rally_travel/case.md
+  s_b41b58a4b66e61::t_f9e5d2eb1fab2a 333-335
+apps/evolverun/bench-case/bcn-bench-case/local/task_18_second_weekend_rally_travel/runtime/travel/support/local.py
+  s_b41b58a4b66e61::t_e20924c55a7905 117-119
+apps/evolverun/bench-case/bcn-bench-case/local/task_18_second_weekend_rally_travel/runtime/travel/support/runtime.py
+  s_b41b58a4b66e61::t_6160fc5036c5ab 49-52,69-72
+apps/evolverun/bench-case/bcn-bench-case/local/task_18_second_weekend_rally_travel/runtime/travel/support/server.py
+  s_b41b58a4b66e61::t_3eebe578153901 8,25,43,58-61,63-67
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/README.md
+  s_b41b58a4b66e61::t_77cadc5cf38e49 3,7,43,46-67,80,84,95
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/SKILL.md
+  s_b41b58a4b66e61::t_2799bdb553ecfb 3,8-10,14,22,31,35-43,45-47,54
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/prompts/report.md
+  s_b41b58a4b66e61::t_a996743fa985f1 7,9
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/references/lifecycle.md
+  s_b41b58a4b66e61::t_8fee6f4b42c08f 1-16
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/references/local.md
+  s_b41b58a4b66e61::t_742b2ca1174aeb 1,3,5-8,10,12-14
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/adapters/local/evidence.py
+  s_b41b58a4b66e61::t_f00f0db66cc4ab 11,38-50,52
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/adapters/local/peer.py
+  s_b41b58a4b66e61::t_3c56b66f542a73 1-104
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/adapters/local/runtime.py
+  s_b41b58a4b66e61::t_804981e7ed22e0 2,4,23-24,51-52,56-57,68-83,107,122-124,127,131-132,159
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/bcs_lifecycle.py
+  s_b41b58a4b66e61::t_64a4a85dc2ca2d 1-45
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/core/peer.py
+  s_b41b58a4b66e61::t_87c712e91a3cdc 1-36
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/core/runner.py
+  s_b41b58a4b66e61::t_c73349996e82d0 7,33-37,42,63-69,102-103,116-122,130-131,161-164
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/inhouse.py
+  s_b41b58a4b66e61::t_a68a5f41be4763 14,139-146,170-177,191,223-231,234,249-256,274-277,308-316
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/inhouse_judge.py
+  s_b41b58a4b66e61::t_367d19f7540587 64
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_inhouse.py
+  s_b41b58a4b66e61::t_22ffc4e58a6232 105-114,119-132,181,183-184,188-189
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_lifecycle.py
+  s_b41b58a4b66e61::t_f06a65bd8bba6d 1-87
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_peer.py
+  s_b41b58a4b66e61::t_386b4e5cd5430a 1-136
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_peer_cutoff.py
+  s_b41b58a4b66e61::t_df0d4f0ee6c029 1-129
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_runner.py
+  s_b41b58a4b66e61::t_a657bfda4a7d28 204-206,212-226
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_strategies.py
+  s_b41b58a4b66e61::t_48ac6f6e4fa007 53-54,154-157,180-182,184,186-188
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/__tests__/repair-v2.test.ts
+  s_b41b58a4b66e61::t_15d7946970bdef 9,127-128,133-136,150,156,161,174-175,177,182,188-189,194-244,246-250,255,261
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/repair-v2.ts
+  s_b41b58a4b66e61::t_696a60367efcf2 34,43-45
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/repair-v2/index.ts
+  s_b41b58a4b66e61::t_c43f892d3ca7d5 52,54,86
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/repair-v2/task-service.ts
+  s_b41b58a4b66e61::t_babe0c0e134474 14-15,65-79,91,150-157,160-170
+apps/evolverun/clawweb/public/modules/workflow/docs/compression-observability.md
+  s_b41b58a4b66e61::t_23a0a0ce7a8e00 51,53,56
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/compression-repository-parity.test.ts
+  s_b41b58a4b66e61::t_8799b877c90532 1-2,4-6,9-43,45-303
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/compression-read-events.ts
+  s_b41b58a4b66e61::t_2a1cf3421efb13 57-58,242-246,329,331,333-347,354,357,367,371-373,488-489,493-494,498-499,511-512,551-564,568,574-580,582,587-592,596-597,605-606
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/compression-repository.ts
+  s_b41b58a4b66e61::t_0aff2e2a680350 7,33,126,249-253,285-286,293-296,302,307-308,319,329-332,335,557,568,584,588-590,617,703-704,761,763-779
+apps/evolverun/clawweb/public/modules/workflow/web/api/compression-observability-hooks.ts
+  s_b41b58a4b66e61::t_0e5a62205b22b4 3,12-13,18,20,22-23,27,30-34
+apps/evolverun/clawweb/public/modules/workflow/web/api/compression-observability-model.ts
+  s_b41b58a4b66e61::t_c72ad250df9b50 102,425
+apps/evolverun/clawweb/public/modules/workflow/web/components/CompressionPanel.tsx
+  s_b41b58a4b66e61::t_a31432236af2f9 339,448,469-471,492,594-598,615,788
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/CompressionArm.integration.test.tsx
+  s_b41b58a4b66e61::t_7db5f90578edf3 25
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/CompressionDashboardCoverage.integration.test.tsx
+  s_b41b58a4b66e61::t_afdbf7c81e8f1b 1-84
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/CompressionFieldParity.integration.test.tsx
+  s_b41b58a4b66e61::t_504862ef965460 14-15,72-73,106-182
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/CompressionPanel.test.tsx
+  s_b41b58a4b66e61::t_c1a3d063d92db3 104-116,355
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/CompressionSteps.integration.test.tsx
+  s_b41b58a4b66e61::t_b2555ac0af4dfe 38
+apps/evolverun/docs/clawweb/specs/clawinsight-repair-v2.md
+  s_b41b58a4b66e61::t_4265ef0b40fb47 99-102,213
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatPanel.tsx
+  s_b41b58a4b66e61::t_a7bda96c5f85ac 74,85,482-483
+apps/frontend-nextgen/src/components/BotWorkshop/TaskEscortFlowConfig/WorkflowBindingCard.tsx
+  s_b41b58a4b66e61::t_5b402339af4041 12,16,72-75,77-81,91,100-102,106-109,130,200,204,239,254-256,319-320,322-331,346,371,380-381,384,388-389
+apps/frontend-nextgen/src/components/Workspace/WorkflowRunCard/README.md
+  s_b41b58a4b66e61::t_4cb0e3fa476149 44-48,90-95,113-115,119
+apps/frontend-nextgen/src/components/Workspace/WorkflowRunCard/index.tsx
+  s_b41b58a4b66e61::t_9a3299d8b7c3ed 11,17,22,27
+apps/frontend-nextgen/src/components/Workspace/WorkflowRunCard/messageRenderers.tsx
+  s_b41b58a4b66e61::t_210e0501572ee6 7
+apps/frontend-nextgen/src/domain/taskEscortWorkflowBinding.ts
+  s_b41b58a4b66e61::t_2290a9789c3cc9 37-38,74,118-138,150-151,161-165
+apps/frontend-nextgen/src/hooks/useTaskEscortWorkflowBindings.ts
+  s_b41b58a4b66e61::t_68e98b4d55a21a 11-15,43
+apps/frontend-nextgen/src/hooks/useWorkflowRunCard.ts
+  s_b41b58a4b66e61::t_ab0c2e5e7fd62c 9
+apps/frontend-nextgen/src/hooks/useWorkflowRunCard/reader.ts
+  s_b41b58a4b66e61::t_a425c511ed6e26 76,83
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/DetailDebugChat.tsx
+  s_b41b58a4b66e61::t_e253ca3ba29950 3,8,17-18,33
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useBotManagementNavigation.tsx
+  s_b41b58a4b66e61::t_1000e48f293e55 43
+apps/frontend-nextgen/src/services/backendApi/harnessFlow/overviewController.ts
+  s_b41b58a4b66e61::t_e30c55620df5c9 2,117-122,124,128-131
+apps/frontend-nextgen/src/services/backendApi/workflows/taskEscortWorkflowBindingController.ts
+  s_b41b58a4b66e61::t_fd6d58f308501a 4-5,44,60-68,84,181-185,200,203-214,216-231,241-244
+apps/frontend-nextgen/src/services/taskEscortWorkflowBinding.ts
+  s_b41b58a4b66e61::t_0e75a38cd631ba 28-44
+apps/frontend-nextgen/src/services/workspace/botManagementPreflight.ts
+  s_b41b58a4b66e61::t_c0b5c4bdb06ca0 34-37
+apps/frontend-nextgen/test/components/BotWorkshop/DebugChatPanel.workflowRun.test.tsx
+  s_b41b58a4b66e61::t_ba533bd1b9244d 5,7,19-21,26-31,60-62,76-77,80-149,160,174-177
+apps/frontend-nextgen/test/components/BotWorkshop/TaskEscortFlowConfig.WorkflowBindingPanel.test.tsx
+  s_b41b58a4b66e61::t_e84b886fb48d40 8,343,349-351,359-461,498,511-512,566
+apps/frontend-nextgen/test/components/BotWorkshop/TaskEscortFlowConfig.bindingErrors.test.tsx
+  s_b41b58a4b66e61::t_35b725198b0d20 49
+apps/frontend-nextgen/test/components/BotWorkshop/TaskEscortFlowConfig.bindingFixtures.tsx
+  s_b41b58a4b66e61::t_238ad8d3130efc 44,58,70-77,88-99
+apps/frontend-nextgen/test/components/Workspace/WorkflowRunCard/errorNotifications.test.tsx
+  s_b41b58a4b66e61::t_c534168784c1ce 1-82
+apps/frontend-nextgen/test/domain/taskEscortWorkflowBinding.test.ts
+  s_b41b58a4b66e61::t_39f7f16cc02fc3 105-122
+apps/frontend-nextgen/test/hooks/useWorkflowRunCard.test.ts
+  s_b41b58a4b66e61::t_20d85d779f6e3a 160-190
+apps/frontend-nextgen/test/services/backendApi/workflows/taskEscortWorkflowBindingController.test.ts
+  s_b41b58a4b66e61::t_3169ce4f40e08f 1-105
+docs/specs/bcn-auto-start-restart-rel20261015/001-spec-output.md
+  s_b41b58a4b66e61::t_6c1abdbe1e9208 100
+docs/specs/pipeline/collab-member-smart-recommend/002-code-report.md
+  s_b41b58a4b66e61::t_3f33c8f821f0e5 98
+docs/specs/pipeline/openapi-bot-catalog-bcs-metadata-passthrough/001-spec-output.md
+  s_b41b58a4b66e61::t_8fea4e326cdd0c 87
+docs/specs/pipeline/openapi-bot-catalog-is-friend-passthrough/001-spec-output.md
+  s_b41b58a4b66e61::t_1a369639fcc4ca 71
+docs/superpowers/plans/2026-08-21-bcs-catalog-search.md
+  s_b41b58a4b66e61::t_de8322e441d0f3 11,125-126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8e756babd75935fb774797504b26069e45598cb2",
+  "prompts": {},
+  "sessions": {
+    "s_b41b58a4b66e61": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cfd679d5-cde8-4b2e-bfb7-817db1312d01",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+apps/backend/tests/community/core/bot_dormant/test_internal_service.py
+  h_9d7cfd405752f5 5,90,99,283-359,364-394
+apps/backend/src/agentclaw/community/core/bot_dormant/internal_service.py
+  h_9d7cfd405752f5 17-22,188-190,233-237,266-271
+  h_9d7cfd405752f5 199-232,238-259,261,263
+apps/backend/src/agentclaw/community/core/bot_dormant/README.md
+  h_9d7cfd405752f5 114-117
+apps/backend/specs/2026-12-21-dormant-auto-governance/spec.md
+  h_9d7cfd405752f5 7,33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "46af1e3ecc8400048c10b1839a08eebae0b27b1d",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+submodules/avernet
+  s_e5b3127540bb4b::t_4ef1e07e79d61c 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7bd9c53b2780ca5426b306ae6b49fa6d09c34edd",
+  "prompts": {},
+  "sessions": {
+    "s_e5b3127540bb4b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2797c-be3d-73f3-9d97-fb69b5114ed4",
+        "model": "GPT-6.2-ASTRA"
+      },
+      "human_author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+autocoding/README.md
+  h_059e888e5e4e82 15
+autocoding/skills/teamclaw-goal/SKILL.md
+  h_059e888e5e4e82 3,13,20
+autocoding/skills/teamclaw-goal/tests/test_goal_contracts.py
+  h_059e888e5e4e82 471
+autocoding/skills/teamclaw-plan/SKILL.md
+  h_059e888e5e4e82 3,13
+autocoding/skills/teamclaw-req-clarify/SKILL.md
+  h_059e888e5e4e82 20,22
+autocoding/skills/teamclaw-simulator-feature/SKILL.md
+  h_059e888e5e4e82 14
+autocoding/skills/teamclaw-simulator/SKILL.md
+  h_059e888e5e4e82 3,11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8f99aa834bb836b8c16e024494c725d1237461f8",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

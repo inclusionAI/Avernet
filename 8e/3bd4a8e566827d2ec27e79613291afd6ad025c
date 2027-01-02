@@ -1,0 +1,21 @@
+apps/bcs/crates/bootstrap/bcs/tests/bootstrap_auth_boundaries.rs
+  s_de98c0fa7103ab::t_c54e808f836369 5
+apps/bcs/crates/bootstrap/bcs/tests/bot_authority_migration.rs
+  s_de98c0fa7103ab::t_07516850af2cf9 279-282,284-285
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "8e3bd4a8e566827d2ec27e79613291afd6ad025c",
+  "prompts": {},
+  "sessions": {
+    "s_de98c0fa7103ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fbf-63ce-74e0-bb79-43ed7ef39f89",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

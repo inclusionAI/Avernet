@@ -1,0 +1,26 @@
+apps/bcs/crates/plugin-api/bcs-db-api/src/mysql_error.rs
+  s_2e9d479fc3c91a::t_24f0e285431bc2 18-23,26,30-31,34-36,45
+  s_2e9d479fc3c91a::t_e3bd11f092393f 32-33,37-44
+  s_2e9d479fc3c91a::t_c2924009aabb95 79-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e083e67ad65d6d9b125131ee9aa3db6c9d20fe54",
+  "prompts": {},
+  "sessions": {
+    "s_2e9d479fc3c91a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "689e6815-17d5-49b7-82d5-b95180281198",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_24f0e285431bc2": 1,
+    "t_7b41e042f1d8ab": 1,
+    "t_e3bd11f092393f": 1
+  }
+}

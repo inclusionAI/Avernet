@@ -1,0 +1,37 @@
+apps/backend/tests/corp/plugins/prod/test_arca_checked_file_read.py
+  s_1ed13d40e75af3::t_1894e5d9ab4a61 9,12
+  s_1ed13d40e75af3::t_be073b53d7f7ff 1-4,6-8,10-11,13,16-19,34-51,54-55,57-60,62-73,76-77,81-90,115-116,118,121-126,129-134,138-143,153,157-159,162,164
+  s_1ed13d40e75af3::t_bb79701680841e 5,20-32,52-53,56,61,78-80,117,119-120,127-128,135-137,149,160-161
+  s_1ed13d40e75af3::t_861e212248987f 14-15,33,74-75
+  s_1ed13d40e75af3::t_4af66d263c05d6 109,144-148,150-152,154-156,163,165-166
+  s_1ed13d40e75af3::t_d9cf76bfffad3c 91-108,110-114
+apps/backend/src/agentclaw/corp/core/devices/services/arca_device_filesystem.py
+  s_1ed13d40e75af3::t_1894e5d9ab4a61 8
+  s_1ed13d40e75af3::t_4aa54c632b6688 110
+  s_1ed13d40e75af3::t_de23a3bbd7087f 11,16-21,78-109
+  s_1ed13d40e75af3::t_ebab9a141b4d90 9
+apps/backend/src/agentclaw/corp/plugins/prod/sandbox_client.py
+  s_1ed13d40e75af3::t_d9cf76bfffad3c 64-78,285-291
+  s_1ed13d40e75af3::t_de23a3bbd7087f 13,22-27,266-284,293-296,298-309,311-313,316-317
+  s_1ed13d40e75af3::t_861e212248987f 297
+  s_1ed13d40e75af3::t_1894e5d9ab4a61 29-43,49
+  s_1ed13d40e75af3::t_4af66d263c05d6 292,310,314-315
+apps/backend/docs/diagnostics/bot-runtime.md
+  s_1ed13d40e75af3::t_be073b53d7f7ff 11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3eea1caf407e512fa70e645a3b1e61c3db1f7c13",
+  "prompts": {},
+  "sessions": {
+    "s_1ed13d40e75af3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22bda-2223-71d0-a90e-b18d85ec9c9f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  }
+}

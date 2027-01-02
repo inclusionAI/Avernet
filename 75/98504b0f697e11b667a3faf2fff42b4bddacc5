@@ -1,0 +1,18 @@
+apps/frontend-nextgen/src/components/BotWorkshop/TaskEscortFlowConfig/WorkflowBindingPanel.tsx
+  h_bb3ca6fb13c5df 18,28,81-84
+apps/frontend-nextgen/src/components/BotWorkshop/TaskEscortFlowConfig/index.tsx
+  h_bb3ca6fb13c5df 12,63-77,121,153-156,164-167
+apps/frontend-nextgen/test/components/BotWorkshop/TaskEscortFlowConfig.test.tsx
+  h_bb3ca6fb13c5df 7,71-125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7598504b0f697e11b667a3faf2fff42b4bddacc5",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

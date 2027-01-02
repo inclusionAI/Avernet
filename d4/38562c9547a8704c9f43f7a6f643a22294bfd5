@@ -1,0 +1,34 @@
+apps/backend/src/agentclaw/community/core/service_bot/services/service_publication_facade_rollback_mixin.py
+  s_02a98430dea261::t_b0ef6b8410d34b 123-129,131
+  s_02a98430dea261::t_6606f2066309a4 107,111-114
+  s_02a98430dea261::t_5df98d8b15407d 70,72-76
+apps/backend/tests/community/core/service_bot/services/test_service_publication_facade.py
+  s_02a98430dea261::t_240875c56c8bd9 497-501,509-538
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/service_publications/router.py
+  s_02a98430dea261::t_e96f6ae55c4961 232-236
+  s_02a98430dea261::t_3501a4893636eb 263
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d438562c9547a8704c9f43f7a6f643a22294bfd5",
+  "prompts": {},
+  "sessions": {
+    "s_02a98430dea261": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5c9be7b-862b-41b4-b8c3-07b379fe6513",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "rudyLi <fengdian.lf@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_240875c56c8bd9": 3,
+    "t_3501a4893636eb": 3,
+    "t_5df98d8b15407d": 3,
+    "t_6606f2066309a4": 3,
+    "t_b0ef6b8410d34b": 3,
+    "t_e96f6ae55c4961": 3
+  }
+}

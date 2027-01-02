@@ -1,0 +1,23 @@
+engine/plugins/packages/openclaw-channel-bcn-internal/docs/hitl.md
+  s_db187a84496847::t_29247e036d9285 54
+engine/plugins/packages/openclaw-channel-bcn-internal/src/hitl.ts
+  s_db187a84496847::t_10503854f569ce 345
+engine/plugins/packages/openclaw-channel-bcn-internal/test/hitl-session.test.ts
+  s_db187a84496847::t_698d3b32e67c45 233,239
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b9cbd158ffbb99d050c7e2e815bb2b4402769281",
+  "prompts": {},
+  "sessions": {
+    "s_db187a84496847": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25e81-f3cf-72d0-a709-2d59a6f45dfa",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卓人 <hx410025@antgroup.com>"
+    }
+  }
+}

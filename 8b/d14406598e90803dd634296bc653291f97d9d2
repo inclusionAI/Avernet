@@ -1,0 +1,26 @@
+apps/evolverun/clawweb/public/modules/workflow/docs/workflow-access.md
+  h_bb3ca6fb13c5df 214-224
+apps/evolverun/clawweb/public/modules/workflow/server/contracts/executable-workflows.ts
+  h_bb3ca6fb13c5df 57-58,67,95
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/executable-workflow-repository.test.ts
+  h_bb3ca6fb13c5df 89,121-222
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/executable-workflow-repository.ts
+  h_bb3ca6fb13c5df 45,49-50,56,64-66,73-80,82-88,101,107-109,113-128,133
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/bot-workflow-permissions.test.ts
+  h_bb3ca6fb13c5df 148,150-155,164-175,178,180-190
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/executable-workflows-service.test.ts
+  h_bb3ca6fb13c5df 15,48,95,101,108-116,121-164,262,335-339,341-342,344,348,350
+apps/evolverun/clawweb/public/modules/workflow/server/services/executable-workflows-service.ts
+  h_bb3ca6fb13c5df 40,45-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "8bd14406598e90803dd634296bc653291f97d9d2",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

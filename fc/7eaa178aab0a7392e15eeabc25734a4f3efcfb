@@ -1,0 +1,19 @@
+.gitmodules
+  s_10e81da9a143f0::t_b7c39e102dcdb5 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fc7eaa178aab0a7392e15eeabc25734a4f3efcfb",
+  "prompts": {},
+  "sessions": {
+    "s_10e81da9a143f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27388-565a-7360-91c0-59d252f49745",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/README.md
+  s_c46eddfecb5f4b::t_49b90f15893188 363,384-385,891-892
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/README.md
+  s_c46eddfecb5f4b::t_eb48af0d8dda4e 452-455,519-520,639-640
+scripts/check_agent_docs.py
+  s_c46eddfecb5f4b::t_691aae1585a737 381,392-393
+scripts/test_check_agent_docs.py
+  s_c46eddfecb5f4b::t_bc55b5afeaae97 195-236
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "997c723f92d97433bb72f02b6a2d8bb64b58cb5d",
+  "prompts": {},
+  "sessions": {
+    "s_c46eddfecb5f4b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7bb74be2-434b-4426-93df-5e207f73704d",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "unknown"
+    }
+  }
+}

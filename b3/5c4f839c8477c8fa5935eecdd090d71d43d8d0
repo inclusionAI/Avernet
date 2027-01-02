@@ -1,0 +1,23 @@
+apps/frontend-nextgen/src/hooks/useBotPins.ts
+  s_98713a19b49d8f::t_40b056a7180baa 38-39,51,93-96,158-160,162,179-182,184-185
+apps/frontend-nextgen/src/hooks/useBotWorkshop.ts
+  s_98713a19b49d8f::t_12fc61db555b42 62,92-94,164-165
+apps/frontend-nextgen/test/hooks/useBotPins.test.tsx
+  s_98713a19b49d8f::t_9e147592e84e2f 72-84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b35c4f839c8477c8fa5935eecdd090d71d43d8d0",
+  "prompts": {},
+  "sessions": {
+    "s_98713a19b49d8f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bb97-16bd-70c3-a380-5558510eb265",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "pub_teamclaw_credential <pub_teamclaw_credential@antgroup.com>"
+    }
+  }
+}

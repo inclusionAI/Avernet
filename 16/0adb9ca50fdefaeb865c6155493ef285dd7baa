@@ -1,0 +1,20 @@
+apps/evolution/.aci/rsi-plugin-publish.aci.yml
+  h_d4c664c87f7cc5 12-13,27,34-35,44,46,65,67,73,83,86,89,95,115
+apps/evolution/.aci/rsi-sandbox-base-build.aci.yml
+  h_d4c664c87f7cc5 13-14,43,52,57,60
+apps/evolution/ci/rsi/oci.py
+  h_d4c664c87f7cc5 7-8
+apps/evolution/ci/rsi/runner.sh
+  h_d4c664c87f7cc5 8-19,23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "160adb9ca50fdefaeb865c6155493ef285dd7baa",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

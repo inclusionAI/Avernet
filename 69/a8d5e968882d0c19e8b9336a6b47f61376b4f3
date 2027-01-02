@@ -1,0 +1,19 @@
+apps/bcs-internal/docs/flows/agentcard-profile-generation.md
+  s_1f855e42b9a323::t_8b3e0ad9f90387 16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "69a8d5e968882d0c19e8b9336a6b47f61376b4f3",
+  "prompts": {},
+  "sessions": {
+    "s_1f855e42b9a323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278d0-0f0e-7c10-83bf-86c46a09c3cf",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "仰望 <lifang.shen@antgroup.com>"
+    }
+  }
+}

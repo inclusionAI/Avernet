@@ -1,0 +1,22 @@
+simulator/modules/frontend/config/servers.internal.ts
+  h_a129abc57ede46 8-12,35,54,73,92
+simulator/modules/frontend/docker/Dockerfile
+  h_a129abc57ede46 25-33
+simulator/modules/frontend/docker/README.md
+  h_a129abc57ede46 33-42
+simulator/scripts/image/build.sh
+  h_a129abc57ede46 428,432-434,462
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 1688-1689,1808,1812,1831-1833,1836-1840
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "06687c870ec27082605ee9128e1732cefd0ee4c9",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

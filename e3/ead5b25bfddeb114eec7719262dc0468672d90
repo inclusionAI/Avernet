@@ -1,0 +1,16 @@
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_bot_eval.py
+  h_d4c664c87f7cc5 52-56,474-478
+apps/backend/tests/corp/plugins/prod/test_rsi_bot_eval.py
+  h_d4c664c87f7cc5 274-278,299-303
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e3ead5b25bfddeb114eec7719262dc0468672d90",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

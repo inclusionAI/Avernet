@@ -1,0 +1,60 @@
+apps/bcs/crates/plugins/bcs-db-mysql/src/manager.rs
+  s_50c3f0268aac24::t_8bf312fa1398dd 456-470,474-478,484-508
+  s_50c3f0268aac24::t_eb417c1ab9f815 667-676,711-720
+  s_50c3f0268aac24::t_b2efca869cb4c3 746-754,791-799
+  s_50c3f0268aac24::t_1d15a38cb4635c 755,800
+  s_50c3f0268aac24::t_c0db8cd6791e65 1066-1141
+  s_50c3f0268aac24::t_06ac35cd196097 239,242-256,259-262,265-270,272
+  s_364fae481a9dc3::t_83e8b4b9945997 509-510
+apps/bcs/crates/plugin-api/bcs-db-api/src/lib.rs
+  s_50c3f0268aac24::t_2d0fd694a3f4e5 228-266
+  s_50c3f0268aac24::t_9cd89dbf2b0e24 111-112,114-120,123-129,135-142,144-148,150-153
+apps/bcs/crates/services/bcs-message-store/src/mysql.rs
+  s_50c3f0268aac24::t_9c1d4c61052da5 522-527
+  s_50c3f0268aac24::t_e6a50574ef564d 582,584-588
+  s_50c3f0268aac24::t_e1971fcc80f3bf 583
+  s_50c3f0268aac24::t_33065fccac91f0 87,89-91,93-107,109,111-176
+  s_50c3f0268aac24::t_4ca0dadec729a1 78-86
+apps/bcs/crates/services/bcs-message-store/src/mysql_tests.rs
+  s_50c3f0268aac24::t_85ae918fea36e0 586-756
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5b9fb62c23c9b7274aa973b37474c884105b7ea5",
+  "prompts": {},
+  "sessions": {
+    "s_364fae481a9dc3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0ae0ec11-0fd5-4efb-af45-59d87f3cd803",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    },
+    "s_50c3f0268aac24": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "96ab7980-5428-4c95-86e5-d4bab200e469",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_06ac35cd196097": 1,
+    "t_1d15a38cb4635c": 1,
+    "t_2d0fd694a3f4e5": 1,
+    "t_33065fccac91f0": 1,
+    "t_4ca0dadec729a1": 1,
+    "t_8bf312fa1398dd": 1,
+    "t_9c1d4c61052da5": 1,
+    "t_9cd89dbf2b0e24": 1,
+    "t_b2efca869cb4c3": 1,
+    "t_b5b509292f1108": 1,
+    "t_c0db8cd6791e65": 1,
+    "t_e1971fcc80f3bf": 1,
+    "t_e6a50574ef564d": 1,
+    "t_eb417c1ab9f815": 1
+  }
+}

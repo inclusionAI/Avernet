@@ -1,0 +1,35 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/README.md
+  s_630edcd8abc96a::t_aa3ddc209cf8ad 8,44
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/references/local.md
+  s_630edcd8abc96a::t_aa3ddc209cf8ad 53
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/SKILL.md
+  s_630edcd8abc96a::t_aa3ddc209cf8ad 3,8-13,15-21,71
+  s_630edcd8abc96a::t_e48f344bfba8ff 14
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/references/lifecycle.md
+  s_630edcd8abc96a::t_aa3ddc209cf8ad 1-22
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/bcs_lifecycle.py
+  s_630edcd8abc96a::t_4bebff87b8841d 1-120
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_runner.py
+  s_630edcd8abc96a::t_515f00839b5bc5 204-206,212-226
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_strategies.py
+  s_630edcd8abc96a::t_4667f828d3a2c4 53-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "9f80eb6c272c89d91d0e39cf39a522d042a83942",
+  "prompts": {},
+  "sessions": {
+    "s_630edcd8abc96a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25962-7858-78f0-8482-824f3b18c253",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_aa3ddc209cf8ad": 44
+  }
+}

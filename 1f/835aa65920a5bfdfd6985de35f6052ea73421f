@@ -1,0 +1,39 @@
+autocoding/tools/verifier-dashboard/sync_to_oss.py
+  s_7bbc29f8689a41::t_f7b1f3ad4c6046 1-11,14-71,73-82
+  s_7bbc29f8689a41::t_151df1280d1b22 12
+  s_7bbc29f8689a41::t_1532dde8c09424 13,72
+autocoding/tools/verifier-dashboard/dashboard.py
+  s_7bbc29f8689a41::t_a741266e47bf11 344
+  s_7bbc29f8689a41::t_f7b1f3ad4c6046 1,82-86,300-304,306,308-322,325-334,336-343,345,347-370,372-398,401,403,408-411,413-429
+  s_7bbc29f8689a41::t_1532dde8c09424 346,371
+autocoding/tools/verifier-dashboard/tests/test_sync.py
+  s_7bbc29f8689a41::t_1532dde8c09424 6,16
+  s_7bbc29f8689a41::t_24ac525f0324a5 2-5,7-15,17-37,44-75
+  s_7bbc29f8689a41::t_0025e43c2c5bbf 1,38-43
+autocoding/tools/verifier-dashboard/sync_cron.sh
+  s_7bbc29f8689a41::t_f7b1f3ad4c6046 1-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "1f835aa65920a5bfdfd6985de35f6052ea73421f",
+  "prompts": {},
+  "sessions": {
+    "s_7bbc29f8689a41": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a283ce-26ee-77e1-8081-c8a6207992bb",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0025e43c2c5bbf": 1,
+    "t_151df1280d1b22": 1,
+    "t_1532dde8c09424": 1,
+    "t_24ac525f0324a5": 1,
+    "t_a741266e47bf11": 1,
+    "t_f7b1f3ad4c6046": 1
+  }
+}

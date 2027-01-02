@@ -1,0 +1,67 @@
+apps/frontend-nextgen/test/components/BotWorkshop/DebugChatPanel.sidePanel.test.tsx
+  s_7382f543324dc6::t_8e4158d50bcf10 71-77
+  s_7382f543324dc6::t_dfab10a250ff56 1-45,48-70,78-122,124-131,133-143,145-149,151-163
+  s_b30c6247ccbdad::t_4e7bf1eaf8b8ce 46-47
+  s_7382f543324dc6::t_9ccc1450506ad9 123,132,144,150
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatSidePanel.tsx
+  s_7382f543324dc6::t_0667eae19584c1 64
+  s_7382f543324dc6::t_e3657a05cf8146 1-23,25-63,65-72,74-82
+  s_7382f543324dc6::t_f3d4307e9eb50d 73
+  s_7382f543324dc6::t_b90b3515f85017 24
+apps/frontend-nextgen/test/pages/BotWorkshop/DebugChatStage.test.tsx
+  s_b30c6247ccbdad::t_4e7bf1eaf8b8ce 78-80
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatPanel.tsx
+  s_7382f543324dc6::t_5337b4968e0a09 361-376
+  s_7382f543324dc6::t_3edb1226cbe8f7 96-99,101,104-105
+  s_7382f543324dc6::t_6774072c877c5a 6
+  s_7382f543324dc6::t_faefc72b95f7a3 35
+apps/frontend-nextgen/test/components/BotWorkshop/DebugChatPanel.identity.test.tsx
+  s_b30c6247ccbdad::t_4e7bf1eaf8b8ce 78,101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ab8eac5f530223981d971111600f8abaec0d0f5e",
+  "prompts": {},
+  "sessions": {
+    "s_7382f543324dc6": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "d79a8669-1692-4de0-b4e3-abceab68a06e",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_b30c6247ccbdad": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "328966ab-d805-4a18-b6e4-6602ed1b005b",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_027e405e1ee754": 24,
+    "t_05bb7b9dd4e6f3": 25,
+    "t_17074e6bbef228": 4,
+    "t_17ff96479d5abb": 29,
+    "t_21ffdcb59ac3f7": 25,
+    "t_32bca952774c5e": 24,
+    "t_3859ff1770f89f": 25,
+    "t_414f611e4777b1": 25,
+    "t_466475805a2df6": 25,
+    "t_4e7bf1eaf8b8ce": 3,
+    "t_50451841f09d19": 24,
+    "t_622b61b566faf9": 4,
+    "t_7be695e5cdf0e1": 29,
+    "t_854f810820bb68": 24,
+    "t_8ea093213f9af3": 25,
+    "t_9605c2d0fd67ea": 29,
+    "t_adccdfea30ca36": 26,
+    "t_aec32ed1b2735e": 4,
+    "t_c2ac9cb8430e1d": 25,
+    "t_e0f152e986d0ee": 26,
+    "t_ee41bad16ad5a2": 29
+  }
+}

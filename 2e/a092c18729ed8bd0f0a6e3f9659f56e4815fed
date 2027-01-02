@@ -1,0 +1,23 @@
+engine/adapter/src/engine/community/plugins/openclaw/tests/test_gateway_misc_port.py
+  s_4099a086aa10c2::t_286ede0a6a36ee 119
+apps/backend/tests/community/core/apply_engine/test_registered_capability_delivery.py
+  s_4099a086aa10c2::t_46ac9a16342ee9 20
+apps/backend/src/agentclaw/community/core/engine_runtime/README.md
+  s_4099a086aa10c2::t_46c00979c9a9ca 173-178
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "2ea092c18729ed8bd0f0a6e3f9659f56e4815fed",
+  "prompts": {},
+  "sessions": {
+    "s_4099a086aa10c2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2752a-c5a0-7252-848f-be51cd539cce",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

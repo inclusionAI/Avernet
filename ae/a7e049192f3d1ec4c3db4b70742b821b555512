@@ -1,0 +1,19 @@
+submodules/avernet
+  s_9952b15eb5b6f1::t_8b8936726ddce1 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "aea7e049192f3d1ec4c3db4b70742b821b555512",
+  "prompts": {},
+  "sessions": {
+    "s_9952b15eb5b6f1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "523d2b24-4a11-4049-969f-2075bd06307c",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

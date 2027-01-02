@@ -1,0 +1,38 @@
+apps/evolverun/clawweb/public/modules/clawinsight/docs/session-recovery-contract.md
+  s_810cb4c705f267::t_f78bf27ca5d5ed 38-42
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/owner-wait-schedule.test.ts
+  s_810cb4c705f267::t_b29fa49536da6e 1-49
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/schedule.ts
+  s_810cb4c705f267::t_b29fa49536da6e 32-33
+  s_810cb4c705f267::t_1574a980128758 7-8,11-12,21-31,34,37,39,42,47,51,55-57
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/closed-loop.test.ts
+  s_810cb4c705f267::t_b29fa49536da6e 237
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/task-state.test.ts
+  s_810cb4c705f267::t_b29fa49536da6e 37
+apps/evolverun/clawweb/scripts/sql/session-recovery-owner-wait-v169.mysql.sql
+  s_810cb4c705f267::t_b29fa49536da6e 1-8
+apps/evolverun/clawweb/public/shared/server/__tests__/recovery-maintenance-migration.test.ts
+  s_810cb4c705f267::t_b29fa49536da6e 1-32
+apps/evolverun/clawweb/public/shared/server/__tests__/schema-aistudio-train.test.ts
+  s_810cb4c705f267::t_b29fa49536da6e 55,95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "852b10ce8772ccaba935291b4d49cf1c4c0c6719",
+  "prompts": {},
+  "sessions": {
+    "s_810cb4c705f267": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24ece-c602-7422-9f48-278153eb272f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_b29fa49536da6e": 205,
+    "t_f78bf27ca5d5ed": 205
+  }
+}

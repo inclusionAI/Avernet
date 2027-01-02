@@ -1,0 +1,55 @@
+apps/frontend-nextgen/package.json
+  s_b1ff474e16fbaa::t_0409d95a83c108 60
+  s_b1ff474e16fbaa::t_7912ef3b9544b7 77
+apps/frontend-nextgen/src/components/Workspace/CodeBlock/useIsDark.ts
+  s_b1ff474e16fbaa::t_9748116864ec87 1-21
+apps/frontend-nextgen/src/components/Workspace/CodeBlock/codeBlockPlugin.ts
+  s_b1ff474e16fbaa::t_c14bb4d7534d30 1-12
+apps/frontend-nextgen/test/components/Workspace/CodeBlock/chatCodeBlockWiring.test.tsx
+  s_b1ff474e16fbaa::t_0165b54bdf4255 8,14-29
+  s_b1ff474e16fbaa::t_8f9f4f6765eb23 12,48,67
+  s_b1ff474e16fbaa::t_0054bec0f04249 36-38
+  s_b1ff474e16fbaa::t_474be9a5e8e200 1-7,9-10,30-35,39-47,49-57,59-61,72-73
+  s_b1ff474e16fbaa::t_71968b58ae53ec 11,13,58,62-66,68-71
+apps/frontend-nextgen/test/components/Workspace/CodeBlock/CodeBlock.test.tsx
+  s_b1ff474e16fbaa::t_75d2f9a7dc1069 56-57
+  s_b1ff474e16fbaa::t_8cc3102e8e8db5 6
+  s_b1ff474e16fbaa::t_6655be5492b16f 1-5,7-13,18,22-54,58-89,92-120,122,124-132,135-143
+  s_b1ff474e16fbaa::t_007f84099bf815 133-134
+  s_b1ff474e16fbaa::t_0dbe04f1d91b91 121,123
+  s_b1ff474e16fbaa::t_9a391fb3ba4d94 14-17,19-21
+  s_b1ff474e16fbaa::t_ed23e1f8ee1374 55
+  s_b1ff474e16fbaa::t_2bc239040520dc 90-91
+apps/frontend-nextgen/test/pages/Workspace/GroupChatPane.test.tsx
+  s_b1ff474e16fbaa::t_38fbb66034a5ba 552-557
+apps/frontend-nextgen/src/components/Workspace/CodeBlock/CodeBlock.tsx
+  s_b1ff474e16fbaa::t_b8a6849407144d 79-80
+  s_b1ff474e16fbaa::t_534e5f95ab1b5b 134
+  s_b1ff474e16fbaa::t_2e91bb439928c8 1-78,81-133,135-182
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/GroupChatBubble.tsx
+  s_b1ff474e16fbaa::t_3947191327c67f 2
+  s_b1ff474e16fbaa::t_1f66648c4ec69e 110
+apps/frontend-nextgen/src/components/Workspace/CodeBlock/index.ts
+  s_b1ff474e16fbaa::t_24717fdbf3f20f 1-2
+apps/frontend-nextgen/src/components/Workspace/ChatPanel/ChatMessageList.tsx
+  s_b1ff474e16fbaa::t_c6459549a5a9a3 5
+  s_b1ff474e16fbaa::t_41b773eb9679f8 199
+apps/frontend-nextgen/package-lock.json
+  s_b1ff474e16fbaa::t_b68c575faac387 47,64,6815-6824
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ab24e2270472296a8210ae75c9197b405f829855",
+  "prompts": {},
+  "sessions": {
+    "s_b1ff474e16fbaa": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "2310aeff-5b51-411c-bc5a-7fe7a5fb3eb2",
+        "model": "codefuse_official_channel/GLM-5.4-SPOT:glink_domestic"
+      },
+      "human_author": "fengtai <fengtai.xmy@antgroup.com>"
+    }
+  }
+}

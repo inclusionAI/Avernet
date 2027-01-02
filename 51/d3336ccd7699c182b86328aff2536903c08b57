@@ -1,0 +1,31 @@
+apps/baas/src/secbaas/community/core/repository/publish/_orm_repository.py
+  s_1450e706ca4721::t_ac51e520d1d4d2 5,134-190
+apps/baas/src/secbaas/community/core/repository/publish/_protocol.py
+  s_1450e706ca4721::t_fd190947302a69 59-71
+apps/baas/src/secbaas/community/core/service/publish_manage/_publish_service.py
+  s_1450e706ca4721::t_97043dcf346a77 3894-3914,3925,3955,3957,3960-3963,3965,5346,5470-5474,5477-5487,5648-5651,5654-5659,5661-5676,5680,5693,5699-5702,5705-5706,5708-5716,5718-5735,5738,5741
+apps/baas/tests/integration/core/service/test_bot_update_publish.py
+  s_1450e706ca4721::t_8108a08354cf14 8-9,15,17,21,165-225,232-241,246-248,278-292,317,326-328,330-333,335-336
+apps/baas/tests/unit/core/repository/publish/test_orm_publish_repository.py
+  s_1450e706ca4721::t_87e8e84cceb74d 669-717
+apps/baas/tests/unit/core/service/publish_manage/test_manual_device_retry.py
+  s_1450e706ca4721::t_58bcdca93e41c9 411-531
+apps/baas/tests/unit/core/service/publish_manage/test_retry_device_preconditions.py
+  s_1450e706ca4721::t_28942f6a52b11e 254-257,264-267,274-277,284-287
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "51d3336ccd7699c182b86328aff2536903c08b57",
+  "prompts": {},
+  "sessions": {
+    "s_1450e706ca4721": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a253d9-552c-75e2-ace0-c679c39d359f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

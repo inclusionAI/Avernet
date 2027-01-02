@@ -1,0 +1,71 @@
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_rollback_mixin.py
+  s_02a98430dea261::t_672ecf53f7dcc6 201-208
+apps/backend/src/agentclaw/community/core/service_bot/services/service_publication_facade.py
+  s_02a98430dea261::t_50f99ea62de8d5 917-924
+  s_02a98430dea261::t_6feb127f481e95 94
+apps/backend/src/agentclaw/community/core/service_bot/types.py
+  s_02a98430dea261::t_bedf906ecc9064 14-26
+  s_02a98430dea261::t_b4ee901c6d447d 27-28
+apps/backend/tests/community/core/service_bot/services/test_service_publication_facade.py
+  s_02a98430dea261::t_39a347d8b81a38 1684,1697-1700
+  s_02a98430dea261::t_f3302ef105e391 1670-1683,1685-1696,1701-1705
+apps/backend/tests/community/adapters/http/service_bot/test_router_publish_coverage.py
+  s_02a98430dea261::t_cea7aeecc3c86b 380-386,388-396,400,402-403
+  s_02a98430dea261::t_b165e424df7ce4 387,397-399,401
+  s_02a98430dea261::t_be99c8d90f848d 378-379
+apps/backend/src/agentclaw/community/adapters/http/service_bot/router_publish.py
+  s_02a98430dea261::t_d0fb400e033e9b 773-778,782-783
+  s_02a98430dea261::t_78c986a91b7488 779-781
+  s_02a98430dea261::t_9abfc2174d6ea4 61
+apps/backend/src/agentclaw/community/core/service_bot/services/bot_publish_service.py
+  s_02a98430dea261::t_de2b07c284ce4b 50-54
+  s_02a98430dea261::t_75fdd0b585fccc 1375-1377
+  s_02a98430dea261::t_a760b643fbe9d1 1367-1371,1373-1374,1378-1383
+apps/backend/tests/community/core/service_bot/services/test_bot_publish_service.py
+  s_02a98430dea261::t_5f82f601b6f05d 782-790
+  s_02a98430dea261::t_d8d7b7aa8b41b2 795-803,805-825,828-830,833,835-836
+  s_02a98430dea261::t_6cf93e519886b3 826-827,831-832,834
+  s_02a98430dea261::t_6a01fb147b8be2 2729-2776
+  s_02a98430dea261::t_2bc9982cd6f4a6 804
+  s_02a98430dea261::t_fe1aedd3c963df 794
+  s_02a98430dea261::t_766c20213d5078 2728
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d0bc289e605209e296c6a7b29ea866b15d411117",
+  "prompts": {},
+  "sessions": {
+    "s_02a98430dea261": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5c9be7b-862b-41b4-b8c3-07b379fe6513",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "rudyLi <fengdian.lf@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2bc9982cd6f4a6": 6,
+    "t_2efe94728f31c2": 6,
+    "t_39a347d8b81a38": 6,
+    "t_50f99ea62de8d5": 6,
+    "t_5f82f601b6f05d": 6,
+    "t_672ecf53f7dcc6": 6,
+    "t_6a01fb147b8be2": 6,
+    "t_6cf93e519886b3": 6,
+    "t_6feb127f481e95": 6,
+    "t_75fdd0b585fccc": 6,
+    "t_78c986a91b7488": 6,
+    "t_90c70340a632b6": 6,
+    "t_9abfc2174d6ea4": 6,
+    "t_a760b643fbe9d1": 6,
+    "t_b165e424df7ce4": 6,
+    "t_bedf906ecc9064": 6,
+    "t_cea7aeecc3c86b": 6,
+    "t_d0fb400e033e9b": 6,
+    "t_d8d7b7aa8b41b2": 6,
+    "t_de2b07c284ce4b": 6,
+    "t_f3302ef105e391": 6
+  }
+}

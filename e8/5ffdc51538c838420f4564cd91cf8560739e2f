@@ -1,0 +1,30 @@
+apps/backend/tests/e2e/service_bot_release_support.py
+  s_52e966a75bef93::t_c220965f869b33 7-10,57-61,63-78,344,661,681-690
+apps/backend/tests/e2e/test_service_bot_release.py
+  s_52e966a75bef93::t_c220965f869b33 95,105
+  s_52e966a75bef93::t_22c75dc2fa510f 122
+apps/backend/tests/community/framework/test_service_bot_release_support.py
+  s_52e966a75bef93::t_22c75dc2fa510f 1-103,105-167
+  s_52e966a75bef93::t_6944cc71ac1aa7 104,168-222
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e85ffdc51538c838420f4564cd91cf8560739e2f",
+  "prompts": {},
+  "sessions": {
+    "s_52e966a75bef93": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a9f-b56f-7a02-aaa1-9138c1bb7b93",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_22c75dc2fa510f": 1,
+    "t_6944cc71ac1aa7": 1,
+    "t_c220965f869b33": 1
+  }
+}

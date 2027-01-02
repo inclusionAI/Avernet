@@ -1,0 +1,18 @@
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_7d0b9a8bece088 227-231,248-252
+apps/backend/src/agentclaw/community/core/task/todos/product_state_sync_service.py
+  h_7d0b9a8bece088 452-455,462,464-466,470
+apps/backend/tests/community/core/task/todos/test_todo_product_state_sync.py
+  h_7d0b9a8bece088 43,920-929
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "1c72ab019a6d76c9fe7e4a5070196abdc2c5e9ce",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+apps/frontend-nextgen/public/runtime-config.js
+  h_d4c664c87f7cc5 1-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "adec3e9d806f7d401f67266d43902d312012934e",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

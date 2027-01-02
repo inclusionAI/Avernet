@@ -1,0 +1,85 @@
+singlebox/modules/bcs.sh
+  s_1bbf9a3c901b0a::t_ec126c36167ef7 227-229,268-271,274,284-293,296-314,708,842,844,937-968,979,1007-1008
+  s_1bbf9a3c901b0a::t_9d8abde92e7b66 709-716
+  s_1bbf9a3c901b0a::t_e1d030d2d1a39c 1009
+singlebox/modules/bots.sh
+  s_1bbf9a3c901b0a::t_734cc05bb0ad2c 398-401,408,415,417-428,433-441,451,455-473,584,588-590,593-595,600-609
+apps/bcs/scripts/start_bcs_bots.sh
+  s_1bbf9a3c901b0a::t_de57bcfb870be7 365-366
+  s_1bbf9a3c901b0a::t_d93737e28ab197 319-343,345-349,351-354,356-358,360,1091
+  s_1bbf9a3c901b0a::t_e7803d0710d0ba 260-282,285-305,307-312,316-318,344,350,355,359,361-364,367-379,451-452,464-474,477-478,484-485,487,489-495,497,664-669,1065,1068,1080,1083,1087-1090,1092-1100,1103-1110
+apps/bcs/scripts/ci/tests/test_legacy_bot_cleanup.py
+  s_1bbf9a3c901b0a::t_80ff33785adadf 405-449,478-503
+  s_1bbf9a3c901b0a::t_ece3c9e363351e 111,450-477
+singlebox/env/utils.sh
+  s_1bbf9a3c901b0a::t_aa059244daedcc 264,269,276,290,292-293,295-296,299-301,304,306,313,315-316,319-322,411-443,445-447,504-507,510-511,796,799-801
+singlebox/verity/test_singlebox_cleanup.py
+  s_1bbf9a3c901b0a::t_06e8421c6ef0a7 423-428,764-769,1137-1142,1264-1415,1417-1420,1422-1425,1427-1440,1446-1455,1458-1462,1465-1468,1470-1606,1616,1621
+  s_1bbf9a3c901b0a::t_47bf0233ecadb6 1463
+  s_1bbf9a3c901b0a::t_acf44949bd30d1 979-983,985-990,1000,1005,1019,1024,1416,1421,1426,1441-1445,1456-1457,1464,1469
+  s_1bbf9a3c901b0a::t_267fad0f47d8bd 1607-1615,1617-1620,1622-1653
+  s_820d08f67f7219::t_90fd63a67427de 1654
+singlebox/modules/bots_manifest.sh
+  s_1bbf9a3c901b0a::t_cce06771eb2797 133-329,331-339,342-349,352,354-356,359-383,528,531-578,581-585,587
+  s_1bbf9a3c901b0a::t_68d2f94fc182dd 330
+singlebox/modules/bots_openclaw.sh
+  s_1bbf9a3c901b0a::t_bf1a49804b1f50 179,182-184,188-189
+  s_820d08f67f7219::t_70fb840cb2d573 190
+apps/bcs/scripts/bcs_bots/config_checks.sh
+  s_1bbf9a3c901b0a::t_84d7c72e520ec5 168-171,174,183-192,194-217,222
+apps/bcs/scripts/bcs_bots/runtime.sh
+  s_1bbf9a3c901b0a::t_7b474736092af4 28-40,120-121,124-128,197,199-205,221-231,243-251,253-259,266
+singlebox/singlebox.sh
+  s_1bbf9a3c901b0a::t_871264328ab4d0 511,513-514,516
+docs/quick-start.md
+  s_1bbf9a3c901b0a::t_409d91d53ef986 244-246,251-255,261-271
+docs/quick-start.zh-CN.md
+  s_1bbf9a3c901b0a::t_86be73f6712262 199-201,204,210-213,215
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "eeb75400836982ed0e5ab4b1a0f6e4237609af9c",
+  "prompts": {},
+  "sessions": {
+    "s_1bbf9a3c901b0a": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "f8f520b5-be09-41b1-a939-7b55c43e1928",
+        "model": "gemini-4-neon-high"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    },
+    "s_820d08f67f7219": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c556-ef4c-7451-8d5b-9167fb74f2d2",
+        "model": "DeepSeek-V4.1-Flash-1214"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_06e8421c6ef0a7": 1,
+    "t_267fad0f47d8bd": 3,
+    "t_409d91d53ef986": 1,
+    "t_47bf0233ecadb6": 4,
+    "t_68d2f94fc182dd": 3,
+    "t_734cc05bb0ad2c": 1,
+    "t_7b474736092af4": 1,
+    "t_80ff33785adadf": 1,
+    "t_84d7c72e520ec5": 1,
+    "t_86be73f6712262": 1,
+    "t_871264328ab4d0": 1,
+    "t_9d8abde92e7b66": 1,
+    "t_aa059244daedcc": 1,
+    "t_acf44949bd30d1": 4,
+    "t_bf1a49804b1f50": 1,
+    "t_cce06771eb2797": 1,
+    "t_d93737e28ab197": 3,
+    "t_de57bcfb870be7": 1,
+    "t_e7803d0710d0ba": 1,
+    "t_ec126c36167ef7": 1,
+    "t_ece3c9e363351e": 3
+  }
+}

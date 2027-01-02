@@ -1,0 +1,14 @@
+apps/evolution/conf/docker/rsi/plugin/Dockerfile
+  h_d4c664c87f7cc5 18-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bf0142dd3b7aaeb30be353550c4c03074de1ae0a",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

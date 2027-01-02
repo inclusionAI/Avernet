@@ -1,0 +1,19 @@
+apps/frontend-nextgen/package.json
+  s_1187ec23c8f965::t_89b94bd9c4e6a2 49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "87ad3d5978982b7990f9004ea86c077b46559d7f",
+  "prompts": {},
+  "sessions": {
+    "s_1187ec23c8f965": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1ab07-7858-7893-8fa6-18f2f2a372bf",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}

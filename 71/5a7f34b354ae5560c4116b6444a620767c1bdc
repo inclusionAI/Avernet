@@ -1,0 +1,23 @@
+apps/backend/specs/pr6743-identity-snapshot-fixture/001-spec-output.md
+  s_2f5f2471b0bb82::t_a8834062dd89dd 1-30
+apps/backend/tests/corp/e2e/test_manifest_mcp_full_replace_flow.py
+  s_2f5f2471b0bb82::t_d3a43d391940a6 205-207,210-213
+apps/backend/specs/pr6743-identity-snapshot-fixture/009-pr-report.md
+  s_2f5f2471b0bb82::t_17990535585914 1-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "715a7f34b354ae5560c4116b6444a620767c1bdc",
+  "prompts": {},
+  "sessions": {
+    "s_2f5f2471b0bb82": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a234cd-21eb-7692-9c60-92a2bdb3bf56",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

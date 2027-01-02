@@ -1,0 +1,17 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "6ece7089e8d607e011003385a79a3e6d4e6bc52d",
+  "prompts": {},
+  "sessions": {
+    "s_7ebcc7e89eee1b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_7ebcc7e89eee1b",
+        "model": "unknown"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

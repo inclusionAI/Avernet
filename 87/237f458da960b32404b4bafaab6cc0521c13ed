@@ -1,0 +1,30 @@
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/extension.py
+  s_65c38640cafbe2::t_17f2fd15b796b0 426-439
+  s_65c38640cafbe2::t_13ecf9d0d9a0d5 103,112-114
+apps/backend/tests/corp/core/test_quality_bot_extension_di.py
+  s_65c38640cafbe2::t_edab14c1c3bcfc 47-55
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/accs_registry_sync.py
+  s_65c38640cafbe2::t_89494bec3bbf8a 12
+  s_65c38640cafbe2::t_741bf46e741643 1-11,13-112
+  s_65c38640cafbe2::t_ffe7f27afb7b96 113-114
+apps/backend/tests/corp/core/test_quality_accs_registry_sync.py
+  s_65c38640cafbe2::t_b8a4a255c0a4a0 1-104
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/app_services.py
+  s_65c38640cafbe2::t_89b9ff77cfb5e2 11-13,122,135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "87237f458da960b32404b4bafaab6cc0521c13ed",
+  "prompts": {},
+  "sessions": {
+    "s_65c38640cafbe2": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "b7442bab-c647-41dd-846a-43be0aa335aa",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "chunk.cj <chunk.cj@antgroup.com>"
+    }
+  }
+}

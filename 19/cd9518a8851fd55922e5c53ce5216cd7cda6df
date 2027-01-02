@@ -1,0 +1,26 @@
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  h_7a798d84ef6599 776
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/evolution_dispatch.py
+  h_7a798d84ef6599 129-131
+apps/backend/tests/corp/plugins/prod/test_rsi_arca_dispatch.py
+  h_7a798d84ef6599 407-408,691
+apps/evolution/plugins/clawevolve-plan.zh-CN.md
+  h_7a798d84ef6599 38
+apps/evolution/plugins/strategies/clawevolve/strategy.py
+  h_7a798d84ef6599 27-28
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/simulator-rsi-auth.test.ts
+  h_7a798d84ef6599 88-89,96,116-122
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/simulator-rsi-auth.ts
+  h_7a798d84ef6599 1,30-34,41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "19cd9518a8851fd55922e5c53ce5216cd7cda6df",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

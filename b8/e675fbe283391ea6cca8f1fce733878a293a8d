@@ -1,0 +1,22 @@
+apps/backend/src/agentclaw/community/core/repository/README.md
+  s_bae828edd9e301::t_d08fcc8151ecdb 308,420
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b8e675fbe283391ea6cca8f1fce733878a293a8d",
+  "prompts": {},
+  "sessions": {
+    "s_bae828edd9e301": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a5ea-e49c-75d2-8f61-246ae3460591",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "yue.weny <yue.weny@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_d08fcc8151ecdb": 1
+  }
+}

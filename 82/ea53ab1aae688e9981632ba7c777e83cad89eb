@@ -1,0 +1,29 @@
+engine/docker/arca-openclaw/opt/bin/entrypoint.sh
+  s_02f79795f3d37a::t_aaaacf8a393d22 169-170,176-177
+  s_02f79795f3d37a::t_a3b8c790744fa0 171-175
+engine/docker/arca-openclaw/tests/test_openclaw_ownership.py
+  s_02f79795f3d37a::t_aaaacf8a393d22 1-9,11-106,108-111,114-115,118,122-143,154-218
+  s_02f79795f3d37a::t_a64e97fb223ace 10,144-153
+  s_02f79795f3d37a::t_a3b8c790744fa0 107,112-113,116-117,119-121
+engine/docker/arca-openclaw/README.md
+  s_02f79795f3d37a::t_aaaacf8a393d22 4-5,8-29,38
+  s_02f79795f3d37a::t_a3b8c790744fa0 6-7,30-37
+engine/docker/arca-openclaw/opt/bin/repair_openclaw_ownership.py
+  s_02f79795f3d37a::t_aaaacf8a393d22 1-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "82ea53ab1aae688e9981632ba7c777e83cad89eb",
+  "prompts": {},
+  "sessions": {
+    "s_02f79795f3d37a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a05bec-667c-7102-9d27-cc8ec88f9217",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "evilcoda <yipu.hj@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "035b5c68d60b3ba7e2b4037905eaf084fa6c9b7d",
+  "prompts": {},
+  "sessions": {
+    "s_447c3cdbab046f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27357-bb55-7492-929b-553ddcd3cace",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "乔一凡 <qyf437240@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_939528db5c913c": 9
+  }
+}

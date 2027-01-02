@@ -1,0 +1,14 @@
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/run-session-scope.test.ts
+  h_bb3ca6fb13c5df 32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "b5c7d787366d3cb0de8ae3b7d42c5309e981b791",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,92 @@
+apps/frontend-nextgen/src/services/botWorkshop/botEditorMappers.ts
+  s_e1e121a06f69fa::t_a9ea2b9dea5199 58-70
+apps/frontend-nextgen/test/components/BotWorkshop/PublishProgressSection.slot.test.tsx
+  s_e1e121a06f69fa::t_17658478433af5 97-158
+  s_e1e121a06f69fa::t_04c935d3a976fd 51-52
+  s_e1e121a06f69fa::t_c68cab03361b2c 6-7,16,42-44
+  s_e1e121a06f69fa::t_f745004ab6799d 159-193
+apps/frontend-nextgen/test/components/BotWorkshop/BotStatusPublicationMenu.test.tsx
+  s_e1e121a06f69fa::t_02408322300a32 526-528
+apps/frontend-nextgen/test/services/botWorkshop/botEditorMappers.test.ts
+  s_e1e121a06f69fa::t_e871f43177fee9 44-91
+apps/frontend-nextgen/src/components/BotWorkshop/PublishProgressModal.tsx
+  s_e1e121a06f69fa::t_525d43303631cd 15
+  s_e1e121a06f69fa::t_6311b478848cc7 301-302,304-308
+apps/frontend-nextgen/test/components/BotWorkshop/PublishProgressModal.deviceRetry.test.tsx
+  s_e1e121a06f69fa::t_be93526b29cd4d 55-57
+apps/frontend-nextgen/src/domain/botEditor.ts
+  s_e1e121a06f69fa::t_1769ec79b448e9 101-111
+apps/frontend-nextgen/src/components/BotWorkshop/deviceRetryFeature.ts
+  s_e1e121a06f69fa::t_4bdfe336a8148b 1-9
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotStatusPublicationMenu.tsx
+  s_e1e121a06f69fa::t_74a71d9386c197 152
+  s_e1e121a06f69fa::t_bce080b21110de 54
+  s_e1e121a06f69fa::t_56f3d3ac55e39d 58-59
+  s_e1e121a06f69fa::t_62d9a92c6a875f 112-114
+  s_e1e121a06f69fa::t_30e24e28c41c88 60
+apps/frontend-nextgen/src/services/backendApi/bots/botEditorController.ts
+  s_e1e121a06f69fa::t_e212866f1612d2 532-539
+  s_e1e121a06f69fa::t_a893bd24f36e19 140-158,166
+apps/frontend-nextgen/src/services/botWorkshop/botEditorService.ts
+  s_e1e121a06f69fa::t_a80532baf78193 402-403
+apps/frontend-nextgen/test/components/BotWorkshop/deviceRetryFeature.test.ts
+  s_e1e121a06f69fa::t_72e37915a4c1e6 5
+  s_e1e121a06f69fa::t_b075027149de62 1-4,6-14
+apps/frontend-nextgen/src/components/BotWorkshop/PublishProgressSection.tsx
+  s_e1e121a06f69fa::t_6d1a4efc310984 233-235,241-243
+  s_e1e121a06f69fa::t_78d62cef37f593 75-93
+  s_e1e121a06f69fa::t_4bdc120beed8c3 6
+  s_e1e121a06f69fa::t_b38b7654210c9b 150
+  s_e1e121a06f69fa::t_4cad34cb0586da 134-135,140-143,145-149,151-159
+  s_e1e121a06f69fa::t_c41cef3482ef24 205-213,215-220
+  s_e1e121a06f69fa::t_0c9a3e50a95bb3 287
+  s_e1e121a06f69fa::t_12a4bf5b66a6d7 236-240
+  s_e1e121a06f69fa::t_9ccee8ee4187d7 136-139,144,160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5b044b758c84688703bf1e5fe78408ad0b19cd76",
+  "prompts": {},
+  "sessions": {
+    "s_e1e121a06f69fa": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "b7c950af-837e-4e13-b8de-f65706b0efa8",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_04c935d3a976fd": 31,
+    "t_0c9a3e50a95bb3": 32,
+    "t_12a4bf5b66a6d7": 32,
+    "t_17658478433af5": 31,
+    "t_1769ec79b448e9": 31,
+    "t_4bdc120beed8c3": 31,
+    "t_4bdfe336a8148b": 30,
+    "t_4cad34cb0586da": 31,
+    "t_525d43303631cd": 31,
+    "t_6311b478848cc7": 31,
+    "t_6350264416649f": 31,
+    "t_6d1a4efc310984": 31,
+    "t_72e37915a4c1e6": 31,
+    "t_78d62cef37f593": 32,
+    "t_8067a04e310bc1": 31,
+    "t_9ccee8ee4187d7": 32,
+    "t_a46e5252d70f46": 31,
+    "t_a80532baf78193": 31,
+    "t_a893bd24f36e19": 31,
+    "t_a9ea2b9dea5199": 31,
+    "t_b075027149de62": 31,
+    "t_b38b7654210c9b": 32,
+    "t_b3e6983408e211": 31,
+    "t_be93526b29cd4d": 31,
+    "t_c41cef3482ef24": 32,
+    "t_c68cab03361b2c": 31,
+    "t_e212866f1612d2": 31,
+    "t_e871f43177fee9": 31,
+    "t_f745004ab6799d": 32
+  }
+}

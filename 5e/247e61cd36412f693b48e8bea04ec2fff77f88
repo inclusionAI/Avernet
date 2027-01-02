@@ -1,0 +1,26 @@
+simulator/AGENTS.md
+  h_a129abc57ede46 1270-1279
+simulator/docs/lifecycle.md
+  h_a129abc57ede46 132-138
+simulator/scripts/cluster/backends/native-k3s.sh
+  h_a129abc57ede46 26
+simulator/scripts/down.sh
+  h_a129abc57ede46 99-121,123-126,128-132,135,147-150,153,155-157,162,164,166-169,173-193,221-231,234-238,241-244,247-249,258-262,270-277,281,289-290,295-296,299,344-347,354
+simulator/scripts/help.sh
+  h_a129abc57ede46 322-329
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 3914-3916,3959-3962,3965,3982-3985,4058-4111
+simulator/scripts/tests/test_native_k3s.py
+  h_a129abc57ede46 496
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5e247e61cd36412f693b48e8bea04ec2fff77f88",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

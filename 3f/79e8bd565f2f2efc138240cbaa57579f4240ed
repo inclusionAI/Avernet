@@ -1,0 +1,49 @@
+apps/frontend/src/pages/ServiceBot/ServiceBotList.tsx
+  s_beef723794b1b1::t_36ac3d8383d73c 113,1326,1709
+apps/frontend/src/pages/ServiceBot/components/PublishFailureDetails.tsx
+  s_beef723794b1b1::t_f0c12bfa96cb6c 22,32-36,42,53-54,62,67
+  s_beef723794b1b1::t_36ac3d8383d73c 1-10,12-21,23-30,90-94,97-104,110-116,120-121,124-128,151-153,158,165-166,174-177,182-188
+  s_beef723794b1b1::t_470beb5cad459a 37-41,43-52,55-61,68-73,79-80,83-86,105-109,117-119,122-123,129-150,154-157,159-164,167-173,178-181
+  s_beef723794b1b1::t_889bed80ed15a0 11,31,63-66,74-78,81-82,87-89,95-96
+apps/frontend/src/hooks/useServiceBots.ts
+  s_beef723794b1b1::t_889bed80ed15a0 156-157,159-161
+  s_beef723794b1b1::t_f0c12bfa96cb6c 158
+  s_beef723794b1b1::t_852039ec45617c 16,141-142,702-715
+  s_beef723794b1b1::t_10935ff3f77bbb 143-144,695,716
+apps/frontend/src/services/backend-api/ServiceBotController.ts
+  s_beef723794b1b1::t_852039ec45617c 23-42,79,149
+apps/frontend/src/pages/ServiceBot/components/__tests__/PublishFailureDetails.test.tsx
+  s_beef723794b1b1::t_6d28d924320901 1-4,7-15,25,40-42,53,56-60,64-76,80-86,94-95,103-109,115-120,135-139,167-168,212
+  s_beef723794b1b1::t_470beb5cad459a 5-6,16-24,26-39,43-52,54-55,61-63,77-79,87-93,96-102,110-114,121-134,143-165,175-211
+  s_beef723794b1b1::t_f0c12bfa96cb6c 171
+  s_beef723794b1b1::t_e1d6e6dca63e3c 140-142,166,169-170,172-174
+apps/frontend/src/hooks/__tests__/useServiceBots.publishFailure.test.tsx
+  s_beef723794b1b1::t_470beb5cad459a 5-7,19-21,23-31,48-50,53-57,60-62,73-75,81-85,87-89,97-108,116-118,120-123
+  s_beef723794b1b1::t_c6ce020320f5f7 1-4,8-18,22,32-47,51-52,58-59,63-72,76-80,86,90-96,109-115,119,124-126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3f79e8bd565f2f2efc138240cbaa57579f4240ed",
+  "prompts": {},
+  "sessions": {
+    "s_beef723794b1b1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f49-335d-7e53-9d3e-9f13732a7dc0",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0ee9d7e124d2a7": 7,
+    "t_36ac3d8383d73c": 7,
+    "t_470beb5cad459a": 7,
+    "t_6d28d924320901": 7,
+    "t_852039ec45617c": 7,
+    "t_889bed80ed15a0": 7,
+    "t_c6ce020320f5f7": 7,
+    "t_f0c12bfa96cb6c": 7
+  }
+}

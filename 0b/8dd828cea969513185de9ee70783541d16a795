@@ -1,0 +1,37 @@
+docs/aicoding/2026-11-03-quality-bot-v2-related-contract-spec.md
+  s_16227f80134039::t_b3ace9090f54ac 3
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/capability.py
+  s_16227f80134039::t_42422f3d696102 5-6,34,37,78,97,100-101,111,115,120
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/extension.py
+  s_16227f80134039::t_7c8d9a75dfe988 23,103,343,352,357,365,368-369,375,379,382
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/orchestrator.py
+  s_16227f80134039::t_0762fee79c4f5c 4,26,484,520,522,525,531
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/template_write_extension.py
+  s_16227f80134039::t_cf93a689cc030e 32,41-42,44,69,113,173,178,184,204-205,208-209,212,218,220
+apps/backend/tests/corp/core/test_quality_bot_admin_correction_scope.py
+  s_16227f80134039::t_4436bb6886f7cc 67,274,285,295-296,300
+apps/backend/tests/corp/core/test_quality_bot_create_flow_chain.py
+  s_16227f80134039::t_f3553e44451597 255-256,424,426,428,434,439,441,447,454,460,477,490
+apps/backend/tests/corp/core/test_quality_bot_orchestrator.py
+  s_16227f80134039::t_58a305245fa6e2 5,119,326,333,337,341,346,349,352-353,358,367-368,380,405
+apps/backend/tests/corp/core/test_quality_bot_payload_item.py
+  s_16227f80134039::t_ab856dd39600e9 133,139
+apps/backend/tests/corp/core/test_quality_bot_template_write_hook.py
+  s_16227f80134039::t_8f17c0c80d15d3 95,193,199,202,204,207,209,214,222-223,232,251,262,265,299,321,325-326,330-331,340-341,344,349,352,357,361
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "0b8dd828cea969513185de9ee70783541d16a795",
+  "prompts": {},
+  "sessions": {
+    "s_16227f80134039": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "cba24724-5eed-4282-b270-93af4ccfabbf",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "CapQing <honghu.hq@antgroup.com>"
+    }
+  }
+}

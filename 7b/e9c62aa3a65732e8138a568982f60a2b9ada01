@@ -1,0 +1,14 @@
+simulator/modules/storage/sql/agentclawdb-structure.sql
+  h_45bbed694cc8b0 11919-11922,11928-11955,11973-11974,11980-11999,12235,12243-12258,12328,12340-12355,12431,12439-12454,12571-12702
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7be9c62aa3a65732e8138a568982f60a2b9ada01",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

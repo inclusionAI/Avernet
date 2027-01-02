@@ -1,0 +1,24 @@
+autocoding/skills/teamclaw-clarify/SKILL.md
+  h_56e8fcc64455cc 27
+autocoding/skills/teamclaw-clarify/references/applications/backend/cdo-investigation.md
+  h_56e8fcc64455cc 1-22
+autocoding/skills/teamclaw-clarify/references/applications/backend/index.md
+  h_56e8fcc64455cc 8
+autocoding/skills/teamclaw-clarify/references/gate-a-delivery.md
+  h_56e8fcc64455cc 8,45-62,72
+autocoding/skills/teamclaw-clarify/references/investigation.md
+  h_56e8fcc64455cc 71
+autocoding/tests/test_clarify_routing.py
+  h_56e8fcc64455cc 73-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e3390e800fbecf3ca57f48f5a2d6b1bc69b89e4b",
+  "prompts": {},
+  "humans": {
+    "h_56e8fcc64455cc": {
+      "author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}

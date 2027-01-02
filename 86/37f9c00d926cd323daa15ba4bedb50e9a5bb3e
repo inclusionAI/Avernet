@@ -1,0 +1,29 @@
+apps/backend/tests/community/adapters/http/service_bot/test_router_publish_engine_config.py
+  s_5238181edaf89e::t_70cd4722754cfa 17-21
+  s_5238181edaf89e::t_b66d528b901dbd 234,247-266,268-288
+apps/backend/src/agentclaw/community/adapters/http/service_bot/router_publish.py
+  s_5238181edaf89e::t_5dd2262cd32a03 63-67
+  s_5238181edaf89e::t_1aee7a16edf2b1 484-524
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8637f9c00d926cd323daa15ba4bedb50e9a5bb3e",
+  "prompts": {},
+  "sessions": {
+    "s_5238181edaf89e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7cdd6854-1d54-4654-adf6-560bb0d8c2ab",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1aee7a16edf2b1": 1,
+    "t_5dd2262cd32a03": 1,
+    "t_70cd4722754cfa": 1,
+    "t_b66d528b901dbd": 1
+  }
+}

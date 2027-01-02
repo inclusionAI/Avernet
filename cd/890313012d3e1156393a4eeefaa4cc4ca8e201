@@ -1,0 +1,28 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/responses.py
+  s_b3e0055855578e::t_ba633ff0671a54 900
+  s_b3e0055855578e::t_bfeb3c0eefb75e 312
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/errors_device.py
+  s_b3e0055855578e::t_a9f65ae62f0c93 1-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cd890313012d3e1156393a4eeefaa4cc4ca8e201",
+  "prompts": {},
+  "sessions": {
+    "s_b3e0055855578e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "159d4c52-6d9f-46d0-9848-aa42907f2e74",
+        "model": "GLM-5.2"
+      },
+      "human_author": "r19-bot <r19-bot@local>"
+    }
+  },
+  "trace_turns": {
+    "t_a9f65ae62f0c93": 1,
+    "t_ba633ff0671a54": 1,
+    "t_bfeb3c0eefb75e": 1,
+    "t_f6ff0eeb9e1ee6": 1
+  }
+}

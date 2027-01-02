@@ -1,0 +1,33 @@
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/public-insight-principal.test.ts
+  s_6d114081e3e159::t_a1e82802921018 179-185,190-201
+  s_6d114081e3e159::t_a07b9cc328cc06 774-853
+  s_6d114081e3e159::t_76bb136dd67d40 157-161
+apps/evolverun/clawweb/public/app/clawweb/server/public-bootstrap.ts
+  s_6d114081e3e159::t_35ff2138cb1fab 533-535
+  s_6d114081e3e159::t_0d59971aa04b16 376-381
+  s_6d114081e3e159::t_e527c683725bbc 483-505,511,513-532,536-563,565,567-570,573,575,579-582
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2aab5b71f41664a563ff4ff417d88d9ab031b9e7",
+  "prompts": {},
+  "sessions": {
+    "s_6d114081e3e159": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86592a3f-7907-498b-860f-04002147f0f3",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0d59971aa04b16": 1,
+    "t_35ff2138cb1fab": 1,
+    "t_76bb136dd67d40": 1,
+    "t_a07b9cc328cc06": 1,
+    "t_a1e82802921018": 1,
+    "t_e527c683725bbc": 1
+  }
+}

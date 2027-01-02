@@ -1,0 +1,28 @@
+.agents/skills/teamclaw-auto-cr
+  h_059e888e5e4e82 1
+.claude/skills/teamclaw-auto-cr
+  h_059e888e5e4e82 1
+.gitignore
+  h_059e888e5e4e82 199,221
+autocoding/AGENTS.md
+  h_059e888e5e4e82 18
+autocoding/README.md
+  h_059e888e5e4e82 15,66,143
+autocoding/scripts/installer/manifest.json
+  h_059e888e5e4e82 26
+autocoding/skills/teamclaw-auto-cr/SKILL.md
+  h_059e888e5e4e82 1-109
+autocoding/tests/test_stage_skills_standalone.py
+  h_059e888e5e4e82 27-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "93c609c553c4ec70b59fac06f35037d35d4108b7",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

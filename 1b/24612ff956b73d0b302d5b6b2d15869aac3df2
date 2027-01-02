@@ -1,0 +1,28 @@
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_service.py
+  s_7d31a6e406f68c::t_9a47093d6889f5 226-247
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/queries.py
+  s_7d31a6e406f68c::t_a1aa8aa3057ee6 8
+  s_7d31a6e406f68c::t_22fa1f14385015 39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1b24612ff956b73d0b302d5b6b2d15869aac3df2",
+  "prompts": {},
+  "sessions": {
+    "s_7d31a6e406f68c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aebe0737-d31d-48fa-b116-63568ba14244",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_22fa1f14385015": 1,
+    "t_4ecf5db377166a": 1,
+    "t_9a47093d6889f5": 1,
+    "t_a1aa8aa3057ee6": 1
+  }
+}

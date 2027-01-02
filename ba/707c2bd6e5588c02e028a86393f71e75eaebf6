@@ -1,0 +1,34 @@
+autocoding/scripts/installer/manifest.json
+  h_56e8fcc64455cc 41,52,71-74
+autocoding/skills/teamclaw-clarify/references/runtime-evidence.md
+  h_56e8fcc64455cc 1,39-48
+autocoding/skills/teamclaw-workflow/SKILL.md
+  h_56e8fcc64455cc 12-13,22
+autocoding/skills/teamclaw-workflow/references/environment-preflight.md
+  h_56e8fcc64455cc 1-57
+autocoding/tests/test_clarify_routing.py
+  h_56e8fcc64455cc 73-88,106-113
+autocoding/tests/test_installer.py
+  h_56e8fcc64455cc 104-134
+autocoding/tests/test_workflow_preflight.py
+  h_56e8fcc64455cc 1-57
+autocoding/skills/teamclaw-clarify/SKILL.md
+  h_56e8fcc64455cc 27
+autocoding/skills/teamclaw-clarify/references/applications/backend/cdo-investigation.md
+  h_56e8fcc64455cc 1-4,6-10,12,14,16-19,23-24
+autocoding/skills/teamclaw-clarify/references/applications/backend/index.md
+  h_56e8fcc64455cc 8
+autocoding/skills/teamclaw-clarify/references/gate-a-delivery.md
+  h_56e8fcc64455cc 8,45-62,72
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ba707c2bd6e5588c02e028a86393f71e75eaebf6",
+  "prompts": {},
+  "humans": {
+    "h_56e8fcc64455cc": {
+      "author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}

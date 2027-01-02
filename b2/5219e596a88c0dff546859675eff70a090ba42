@@ -1,0 +1,31 @@
+apps/bcs-internal/crates/plugins/bcs-channel-dingtalk/src/outbound.rs
+  s_84f4ba45362cee::t_8b0cf9b1dbe227 23,48,204,210,215,231,847,850-853,855-857,859,871,1054,2510-2519,2521,2531,2536,2547,2550,2562,2565,2602,2616
+  s_84f4ba45362cee::t_679b5db78a3f9a 854,858,2520
+  s_84f4ba45362cee::t_f1d07ce1a4abeb 2522
+apps/bcs-internal/crates/plugins/bcs-channel-dingtalk/src/inbound.rs
+  s_84f4ba45362cee::t_8b0cf9b1dbe227 239-244,247,251-253,255-256,259-260,262-263,287-291,294
+apps/bcs-internal/crates/plugins/bcs-channel-dingtalk/README.md
+  s_84f4ba45362cee::t_8b0cf9b1dbe227 78,81-83,88-90,93-94,96
+apps/bcs-internal/crates/plugins/bcs-channel-dingtalk/src/lib.rs
+  s_84f4ba45362cee::t_8b0cf9b1dbe227 208-209
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "b25219e596a88c0dff546859675eff70a090ba42",
+  "prompts": {},
+  "sessions": {
+    "s_84f4ba45362cee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d0f-fc7f-7cf3-968f-4d685314d4d3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "卓人 <hx410025@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_679b5db78a3f9a": 7,
+    "t_8b0cf9b1dbe227": 7
+  }
+}

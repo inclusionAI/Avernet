@@ -1,0 +1,32 @@
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/pack-operation-migration.test.ts
+  h_bb3ca6fb13c5df 16
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/guardian-rsi.test.ts
+  h_bb3ca6fb13c5df 6,70,75-81,167-172
+apps/evolverun/clawweb/public/modules/workflow/server/routes/guardian-rsi.ts
+  h_bb3ca6fb13c5df 3-4,204-210,330-347
+apps/evolverun/clawweb/public/modules/workflow/web/pages/GuardianRsiDashboard.tsx
+  h_bb3ca6fb13c5df 39-41,48-52,58-60,68,71,73-78,80,88,90-91,140-141
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/GuardianRsiDashboard.test.tsx
+  h_bb3ca6fb13c5df 4-5,63-100
+apps/evolverun/clawweb/public/shared/server/__tests__/database-init.test.ts
+  h_bb3ca6fb13c5df 33
+apps/evolverun/clawweb/public/shared/server/__tests__/guardian-rsi-schema.test.ts
+  h_bb3ca6fb13c5df 1-101
+apps/evolverun/clawweb/public/shared/server/__tests__/managed-migrations.test.ts
+  h_bb3ca6fb13c5df 48
+apps/evolverun/clawweb/public/shared/server/db/migrations-registry.ts
+  h_bb3ca6fb13c5df 14-15,21,24,60-64
+apps/evolverun/clawweb/public/shared/server/schema-guardian-rsi.ts
+  h_bb3ca6fb13c5df 1-146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "b9a3f43d501a50400bd774f7d54e920b6c7d6236",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

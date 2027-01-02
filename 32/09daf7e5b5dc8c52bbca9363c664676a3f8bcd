@@ -1,0 +1,85 @@
+apps/backend/src/agentclaw/community/core/acli_clis/repository/delivery.py
+  s_56f58aadda466a::t_6e3bd219572100 131-134
+  s_56f58aadda466a::t_6998eac78a97c0 73-78,85-86,95-96,126,130,140-153,155
+  s_56f58aadda466a::t_cf5818fba9c0e2 139,154
+  s_56f58aadda466a::t_f8ee7af1c8b233 15,22-25
+  s_56f58aadda466a::t_4ae07485185d29 156
+apps/backend/src/agentclaw/community/core/acli_clis/README.md
+  s_56f58aadda466a::t_52c4317a85ff8f 15-20
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/cli_delivery_model.py
+  s_56f58aadda466a::t_4fd13a8ae0009a 1-34
+apps/backend/docs/openapi-v1/README.zh-CN.md
+  s_56f58aadda466a::t_31ad3ad1845469 985
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/apply_skill_set_commands.py
+  s_56f58aadda466a::t_88628135545adb 22,577
+apps/backend/src/agentclaw/community/core/acli_clis/repository/models.py
+  s_56f58aadda466a::t_4fd13a8ae0009a 16,86
+apps/backend/tests/community/endpoints/test_acli_clis_router.py
+  s_56f58aadda466a::t_f8ee7af1c8b233 23
+apps/backend/src/agentclaw/community/core/acli_clis/tasks.py
+  s_56f58aadda466a::t_efead8cc5af764 133,140,153,227-229
+  s_56f58aadda466a::t_f8ee7af1c8b233 44-46
+  s_56f58aadda466a::t_2613122060eea3 226
+apps/backend/tests/community/adapters/http/openapi_v1/test_managed_cli_delivery.py
+  s_56f58aadda466a::t_ca5070cb6cff57 348,366-369
+  s_56f58aadda466a::t_d3baafeccc6ff4 350-353,355-356,361-364,373-374,377-382,400-401
+  s_56f58aadda466a::t_f9ecc024e1963f 370-372
+  s_56f58aadda466a::t_a125291b86f004 347,349,354,357-360,365,375-376
+  s_56f58aadda466a::t_b7e5d187811793 383-399
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/capability_desired_state.py
+  s_56f58aadda466a::t_9d6a8ed9f4bd41 91,620,716
+apps/backend/docs/openapi-v1/README.md
+  s_56f58aadda466a::t_31ad3ad1845469 1967
+apps/backend/src/agentclaw/community/core/schema.py
+  s_56f58aadda466a::t_f8ee7af1c8b233 67
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/cli_control_plane.py
+  s_56f58aadda466a::t_f8ee7af1c8b233 20,39-40
+  s_56f58aadda466a::t_ea97a64906cdfc 289-290
+  s_dfb72f1ca2b788::t_be784d540c4557 41
+  s_56f58aadda466a::t_726cd0fde821ec 5-6,98-112,185-192,195,285,288,291
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3209daf7e5b5dc8c52bbca9363c664676a3f8bcd",
+  "prompts": {},
+  "sessions": {
+    "s_56f58aadda466a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24c3e-0688-7921-807a-c89d8eb344d7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    },
+    "s_dfb72f1ca2b788": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24b97-185e-7900-baa1-dba4cee6eb7b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2613122060eea3": 1,
+    "t_31ad3ad1845469": 1,
+    "t_4fd13a8ae0009a": 1,
+    "t_52c4317a85ff8f": 1,
+    "t_6998eac78a97c0": 1,
+    "t_6e3bd219572100": 1,
+    "t_726cd0fde821ec": 1,
+    "t_88628135545adb": 1,
+    "t_9d6a8ed9f4bd41": 1,
+    "t_a125291b86f004": 1,
+    "t_aa95f863a5abc7": 1,
+    "t_b7e5d187811793": 1,
+    "t_ca5070cb6cff57": 1,
+    "t_cf5818fba9c0e2": 1,
+    "t_d3baafeccc6ff4": 1,
+    "t_ea97a64906cdfc": 1,
+    "t_efead8cc5af764": 1,
+    "t_f8ee7af1c8b233": 1,
+    "t_f9ecc024e1963f": 1
+  }
+}

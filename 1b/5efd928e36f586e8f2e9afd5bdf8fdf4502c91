@@ -1,0 +1,24 @@
+apps/frontend-nextgen/test/services/workspace/botSessionMessageMapper.test.ts
+  s_3bdecea1894f33::t_9ca5d6cac98c0c 1
+  s_3bdecea1894f33::t_93ebc59efb127b 115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "1b5efd928e36f586e8f2e9afd5bdf8fdf4502c91",
+  "prompts": {},
+  "sessions": {
+    "s_3bdecea1894f33": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "99a942a4-e161-4157-b111-3e0fa0a813f4",
+        "model": "codefuse_official_channel/GLM-5.4-SPOT:glink_domestic"
+      },
+      "human_author": "fengtai <fengtai.xmy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_93ebc59efb127b": 72,
+    "t_9ca5d6cac98c0c": 72
+  }
+}

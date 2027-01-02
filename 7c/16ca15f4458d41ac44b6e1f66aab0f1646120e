@@ -1,0 +1,25 @@
+apps/backend/src/agentclaw/community/core/devices/services/README.md
+  s_12c2cd87272909::t_3eafe19ef321db 96-97
+apps/backend/tests/community/plugins/prod/test_baas_device_filesystem.py
+  s_12c2cd87272909::t_c5d205e5ba4f92 327-330
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7c16ca15f4458d41ac44b6e1f66aab0f1646120e",
+  "prompts": {},
+  "sessions": {
+    "s_12c2cd87272909": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6d2408ea-1f42-44d2-892a-4e33bfefefee",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3eafe19ef321db": 1,
+    "t_c5d205e5ba4f92": 1
+  }
+}

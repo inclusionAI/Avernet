@@ -1,0 +1,16 @@
+src/mobile/lib/models/others_session_model.dart
+  h_f0e9a87bc3eaea 209-221
+src/mobile/lib/services/unified_session_service.dart
+  h_f0e9a87bc3eaea 642-643
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "8de3b9c7cc014a3f024e649b161b20e37e5381c8",
+  "prompts": {},
+  "humans": {
+    "h_f0e9a87bc3eaea": {
+      "author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}

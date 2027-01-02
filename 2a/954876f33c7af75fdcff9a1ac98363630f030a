@@ -1,0 +1,14 @@
+apps/frontend-nextgen/src/internal/knowledge/README.md
+  h_39e1cf567fe571 219-222
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "2a954876f33c7af75fdcff9a1ac98363630f030a",
+  "prompts": {},
+  "humans": {
+    "h_39e1cf567fe571": {
+      "author": "乔一凡 <qyf437240@antgroup.com>"
+    }
+  }
+}

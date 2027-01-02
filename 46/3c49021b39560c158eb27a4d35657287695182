@@ -1,0 +1,71 @@
+apps/frontend-nextgen/src/components/BotWorkshop/PublishProgressModal.tsx
+  s_60ef5c6141eadc::t_9fbdf20fd86c0d 284-291,294-297
+  s_60ef5c6141eadc::t_fc580133f2f1d5 2
+  s_60ef5c6141eadc::t_4d00f8b6078978 305
+apps/frontend-nextgen/src/hooks/useBotWorkshop.ts
+  s_60ef5c6141eadc::t_71a24af0c54561 110-116,119-122
+  s_60ef5c6141eadc::t_d7272c78563111 48-59
+apps/frontend-nextgen/src/hooks/useCollaborationSquareList.ts
+  s_60ef5c6141eadc::t_75bad1541253a7 116-119
+  s_60ef5c6141eadc::t_f210ceafc31638 95-101
+  s_60ef5c6141eadc::t_8294455f48ebf4 156-159
+  s_60ef5c6141eadc::t_23fdd3431b56c2 137-140
+  s_60ef5c6141eadc::t_0b6936687f0650 14
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/ChannelConfigPanel.tsx
+  s_60ef5c6141eadc::t_7c34a6b629f08b 212-222
+  s_60ef5c6141eadc::t_668b734aeb342b 1,206-211,223
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotChat.ts
+  s_60ef5c6141eadc::t_d891e3d8667138 208-215
+apps/frontend-nextgen/src/pages/Workspace/hooks/useGroupSidebarProps.ts
+  s_60ef5c6141eadc::t_67ee7cd858951e 5
+  s_60ef5c6141eadc::t_511c0631890843 77-87
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatPanel.tsx
+  s_60ef5c6141eadc::t_f5ff0b959a83e0 234
+  s_60ef5c6141eadc::t_e25661c4b02d73 230,232-233,235-236,241-244
+apps/frontend-nextgen/src/capabilities/telemetry.ts
+  s_60ef5c6141eadc::t_e14f3accfeaebc 31-33,37-42
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/EngineConfigEditorPanel.tsx
+  s_60ef5c6141eadc::t_668b734aeb342b 3,94-97,101-104,107
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/RenderScreenPanel.tsx
+  s_60ef5c6141eadc::t_1905c195cc398d 49,51
+  s_60ef5c6141eadc::t_06818bcc94ebd6 1,39-47,50,52
+  s_60ef5c6141eadc::t_15f54f47c3d1e3 48
+apps/frontend-nextgen/src/shell/AppShell.tsx
+  s_60ef5c6141eadc::t_dd0c419bbc4200 41-62
+  s_60ef5c6141eadc::t_d44b66a48c2f56 106
+  s_60ef5c6141eadc::t_3e11302515f39b 147
+apps/frontend-nextgen/src/hooks/useBotWorkshopActions.ts
+  s_60ef5c6141eadc::t_cfb91e44780d19 2,24-35
+  s_60ef5c6141eadc::t_5a0b7c118d81e4 92-97,102
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotSessions.ts
+  s_60ef5c6141eadc::t_0a71e064cc9935 87,89-93,95-99
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessionCreation.ts
+  s_60ef5c6141eadc::t_b54778f3ea9e1f 89,91-95
+  s_60ef5c6141eadc::t_707fb2125a6ed1 229-231
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationSidebar.tsx
+  s_60ef5c6141eadc::t_6bef56b3592fed 85-113
+  s_60ef5c6141eadc::t_3d562a9de8ef56 8
+  s_60ef5c6141eadc::t_fbaeb596b96930 158
+  s_60ef5c6141eadc::t_2c564499ec90ca 19
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/IdentityConfigPanel.tsx
+  s_60ef5c6141eadc::t_06818bcc94ebd6 1,44-47,51-54,57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "463c49021b39560c158eb27a4d35657287695182",
+  "prompts": {},
+  "sessions": {
+    "s_60ef5c6141eadc": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "e45bad9d-021f-4636-b2e3-92b3b9249867",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_f5ff0b959a83e0": 15
+  }
+}

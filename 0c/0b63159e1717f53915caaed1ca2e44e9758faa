@@ -1,0 +1,23 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/router_listings.py
+  s_98713a19b49d8f::t_fddc3e0c405712 42,387-388,414-415,417-421
+apps/backend/tests/community/adapters/http/openapi_v1/inventory/test_inventory_handlers.py
+  s_98713a19b49d8f::t_e51c53b5470eb6 180-196
+apps/backend/tests/community/core/bot_pins/test_bot_pin_repository.py
+  s_98713a19b49d8f::t_9f0524e9d1af82 1-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0c0b63159e1717f53915caaed1ca2e44e9758faa",
+  "prompts": {},
+  "sessions": {
+    "s_98713a19b49d8f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bb97-16bd-70c3-a380-5558510eb265",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "pub_teamclaw_credential <pub_teamclaw_credential@antgroup.com>"
+    }
+  }
+}

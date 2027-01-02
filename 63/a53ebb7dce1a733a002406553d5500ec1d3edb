@@ -1,0 +1,35 @@
+apps/bcs/crates/adapters/ws/bcs-ws/src/bot/handler.rs
+  s_779dc991f45c1a::t_e6eb662334f565 477
+  s_779dc991f45c1a::t_0ecebf4775bc97 600-601
+  s_779dc991f45c1a::t_055810b74e2b4b 475-476
+  s_779dc991f45c1a::t_370ef6524c9b40 602-604
+apps/bcs/crates/adapters/ws/bcs-ws/src/shared/mod.rs
+  s_779dc991f45c1a::t_3828f2fdab4f1c 12-24
+apps/bcs/crates/adapters/ws/bcs-ws/src/web/handler.rs
+  s_779dc991f45c1a::t_688a0ec48112b2 16,239-262
+apps/bcs/crates/adapters/ws/bcs-ws/tests/metrics_lifecycle.rs
+  s_779dc991f45c1a::t_01454e305321b8 45-64
+apps/bcs/crates/adapters/ws/bcs-ws/tests/web_frame_compat/diagnostics.rs
+  s_779dc991f45c1a::t_8f565e4302aa85 142-150,155-158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "63a53ebb7dce1a733a002406553d5500ec1d3edb",
+  "prompts": {},
+  "sessions": {
+    "s_779dc991f45c1a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3546826f-4436-4d27-be5d-9d105aa39ccb",
+        "model": "GLM-5.3"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_0ecebf4775bc97": 1,
+    "t_b6c72d36e839ad": 1,
+    "t_e6eb662334f565": 1
+  }
+}

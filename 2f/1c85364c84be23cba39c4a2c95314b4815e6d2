@@ -1,0 +1,24 @@
+apps/backend/tests/community/core/resources/test_resource_file_search.py
+  s_f6b486bd4cc245::t_b7bf295b825933 196-202,204-221
+  s_f6b486bd4cc245::t_cd9d2b3b356147 4,7-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2f1c85364c84be23cba39c4a2c95314b4815e6d2",
+  "prompts": {},
+  "sessions": {
+    "s_f6b486bd4cc245": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b58fee0d-17d4-4d65-890f-e7423355586a",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_b7bf295b825933": 1,
+    "t_cd9d2b3b356147": 1
+  }
+}

@@ -1,0 +1,17 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "80562ed30efd39c4cde245b85db515d3a5a4f9df",
+  "prompts": {},
+  "sessions": {
+    "s_15b4c797cc970c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23cf3-1c8a-7493-8190-a030c87dee85",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

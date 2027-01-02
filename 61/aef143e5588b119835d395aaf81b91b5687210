@@ -1,0 +1,38 @@
+apps/bcs/scripts/ci/tests/test_bot_fixture.sh
+  h_63fb2d0a97db37 32-36,44-50,66,82-126,130,136,171,186,227,239-241,250-251
+apps/bcs/scripts/e2e-test/authority.sh
+  h_63fb2d0a97db37 61,92-96,212-213,266-268,301-303
+apps/bcs/scripts/e2e-test/bot_fixture.sh
+  h_63fb2d0a97db37 3,5,8,11-17,99,121,123,127-147,150,155-157,163-164,169
+apps/bcs/scripts/e2e-test/cli_error_paths_story.sh
+  h_63fb2d0a97db37 114-119,700,705-737,739-740,750,756,761,782-783,787,791-792,798,800-801,807-808,812-813,818
+apps/bcs/scripts/e2e-test/edge_permission.sh
+  h_63fb2d0a97db37 245,248,250,257-259
+apps/bcs/scripts/e2e-test/task_handle_story.py
+  h_63fb2d0a97db37 1-28
+apps/bcs/scripts/e2e-test/task_handle_story.sh
+  h_63fb2d0a97db37 2,8-11
+apps/bcs/scripts/test_local_auth_launchers.py
+  h_63fb2d0a97db37 58,201-211
+singlebox/modules/bcsfuse.sh
+  h_63fb2d0a97db37 16,24-27,182-183
+singlebox/modules/model_config.sh
+  h_63fb2d0a97db37 20-24
+singlebox/verity/test_bot_lifecycle_live.py
+  h_63fb2d0a97db37 1-165
+singlebox/verity/test_singlebox_model_config.sh
+  h_63fb2d0a97db37 20-21,677-687
+singlebox/verity/test_singlebox_service_guards.sh
+  h_63fb2d0a97db37 33-51,925
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "61aef143e5588b119835d395aaf81b91b5687210",
+  "prompts": {},
+  "humans": {
+    "h_63fb2d0a97db37": {
+      "author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}

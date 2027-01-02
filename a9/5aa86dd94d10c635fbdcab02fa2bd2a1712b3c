@@ -1,0 +1,16 @@
+apps/evolverun/clawweb/docs/recovery-owner-feedback/README.md
+  h_b601d8706f5d44 16,24,48
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/recovery-owner-callback.ts
+  h_b601d8706f5d44 46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a95aa86dd94d10c635fbdcab02fa2bd2a1712b3c",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

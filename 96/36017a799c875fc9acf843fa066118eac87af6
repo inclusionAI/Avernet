@@ -1,0 +1,49 @@
+apps/baas/tests/unit/core/repository/publish/test_orm_publish_repository.py
+  s_1450e706ca4721::t_87e8e84cceb74d 669-717
+apps/baas/src/secbaas/community/core/repository/publish_record/_orm_repository.py
+  s_1450e706ca4721::t_a075df9c3ec53b 338
+apps/baas/src/secbaas/community/core/repository/publish/_protocol.py
+  s_1450e706ca4721::t_5c37160c057fbb 59,66-67,69,71
+  s_1450e706ca4721::t_fd190947302a69 60-65,68,70,72-84
+apps/baas/src/secbaas/community/core/repository/publish_record/_record.py
+  s_1450e706ca4721::t_abc152a5312ce0 6,47-57,89-104
+apps/baas/tests/unit/core/service/publish_manage/test_retry_device_preconditions.py
+  s_1450e706ca4721::t_28942f6a52b11e 255-258,265-268,275-278,285-288
+  s_1450e706ca4721::t_f67cd9ebf5d8b6 180,200
+apps/baas/tests/unit/core/service/publish_manage/test_manual_device_retry.py
+  s_1450e706ca4721::t_e3b0dbdd568c64 532-535,538-546,548-555,557-563,565-571,573-578,580-593,595-596,599-604
+  s_1450e706ca4721::t_58bcdca93e41c9 411-531,536-537,547,556,564,572,579,594,597-598
+apps/baas/tests/integration/core/service/test_bot_update_publish.py
+  s_1450e706ca4721::t_8108a08354cf14 8-9,15,17,21,165-267,274-284,289-292,322-336,361,370-377,379-382,384-385
+apps/baas/src/secbaas/community/core/service/publish_manage/_publish_service.py
+  s_1450e706ca4721::t_d484af44771d56 2554,2564-2565,2567-2568,2570-2572,2574,2576-2578,2608-2609,2635-2645,3171-3177,3181-3182,3184-3185,3348-3351,3355,3432-3433,3437,5245-5246
+  s_1450e706ca4721::t_97043dcf346a77 2563,2566,2569,2573,2575,2579,3170,3178-3180,3183,3352-3354,3356-3357,3434-3436,3438-3439,3806-3826,3837,3867,3869,3872-3875,3877,5236,5256,5287-5298,5300,5302-5310,5313-5314,5381-5388,5401-5405,5408-5417,5578-5581,5584-5589,5591-5606,5610,5623,5629-5632,5635-5636,5638-5662,5664-5665,5668,5671
+  s_1450e706ca4721::t_49e93ef7cb5bd1 79-84,87,809,2544,2555,3430,5228-5235,5237-5244,5247-5255,5257
+apps/baas/src/secbaas/community/core/repository/publish/_orm_repository.py
+  s_1450e706ca4721::t_ac51e520d1d4d2 14,143-313
+  s_1450e706ca4721::t_be05dc1dd6114f 3-11
+apps/baas/tests/unit/core/repository/publish/test_claim_failed_update.py
+  s_1450e706ca4721::t_fbf36860f11728 1-119
+apps/baas/src/secbaas/community/core/repository/publish_record/__init__.py
+  s_1450e706ca4721::t_ab62a03101e981 6-11,14-15
+apps/baas/src/secbaas/community/core/service/publish_manage/_publish_retry_orchestrator.py
+  s_1450e706ca4721::t_74eee0be9d4989 27-29,33-35
+apps/baas/src/secbaas/community/core/service/publish_manage/_manual_retry.py
+  s_1450e706ca4721::t_8a9c8f5c65a35f 1-271
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "9636017a799c875fc9acf843fa066118eac87af6",
+  "prompts": {},
+  "sessions": {
+    "s_1450e706ca4721": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a253d9-552c-75e2-ace0-c679c39d359f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

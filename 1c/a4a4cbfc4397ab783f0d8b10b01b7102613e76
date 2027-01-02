@@ -1,0 +1,85 @@
+apps/backend/tests/community/plugins/prod/test_baas_device_filesystem.py
+  s_d30b7312212c7c::t_2fb842cb1b08a3 989
+  s_d30b7312212c7c::t_878151b998c522 452-455,459-462
+  s_d30b7312212c7c::t_3b9ff614a07d26 967-988,990-1092
+  s_d30b7312212c7c::t_2c8eb401485d9b 537-539,541-545,549-554
+  s_d30b7312212c7c::t_c81af6cba43cb7 848-850,853-856
+  s_d30b7312212c7c::t_c2c83464b6856c 233-236,243-247
+  s_d30b7312212c7c::t_d7bd2d798d62e6 49-52,57-61
+apps/backend/tests/community/plugins/prod/test_baas_device_filesystem_path_mapper.py
+  s_d30b7312212c7c::t_be32331d981cdd 49
+  s_d30b7312212c7c::t_255a753b9d27af 76-79
+  s_d30b7312212c7c::t_22d34c79843c99 92-95
+  s_d30b7312212c7c::t_cc72498e267498 112
+  s_d30b7312212c7c::t_945bc400ba7077 15
+apps/backend/tests/community/core/skill_center/test_local_skill_package_storage_io.py
+  s_d30b7312212c7c::t_3b6dc0bcfdc50f 211-213,218-220
+apps/backend/src/agentclaw/community/adapters/http/resources/file_router.py
+  s_d30b7312212c7c::t_a189b163dca6d4 264,266,270
+apps/backend/tests/community/plugins/prod/test_baas_invoke_transport.py
+  s_d30b7312212c7c::t_7961aadc3bb727 79-80
+  s_d30b7312212c7c::t_fc217e0ab784af 155-190
+apps/backend/tests/community/adapters/http/resources/test_files_router_checked_listing.py
+  s_d30b7312212c7c::t_4ac20d728baaa1 1-62,64-65,75-100
+  s_d30b7312212c7c::t_a3019dc576c131 63,66-74
+apps/backend/src/agentclaw/community/core/devices/services/baas_invoke_transport.py
+  s_d30b7312212c7c::t_bb8d38227973dc 299-309,311-312
+  s_d30b7312212c7c::t_517143e1795dff 107-116
+  s_d30b7312212c7c::t_00661e9792abd7 233-243
+apps/backend/tests/community/adapters/http/openapi_v1/resources/test_delete_workspace_path.py
+  s_d30b7312212c7c::t_4179a2e3fa4c21 41-43
+apps/backend/src/agentclaw/community/core/devices/services/baas_device_filesystem.py
+  s_d30b7312212c7c::t_6a0aa730da1828 499-515
+  s_d30b7312212c7c::t_639f79d34a9466 15,29
+  s_d30b7312212c7c::t_4fd860f987d60c 54-67,70-73
+  s_d30b7312212c7c::t_a87079e9153cb2 153-154,163-166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1ca4a4cbfc4397ab783f0d8b10b01b7102613e76",
+  "prompts": {},
+  "sessions": {
+    "s_d30b7312212c7c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f13503d9-d36b-4542-b003-94868d48690b",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_00661e9792abd7": 1,
+    "t_21816c5f78a9fe": 1,
+    "t_22d34c79843c99": 1,
+    "t_255a753b9d27af": 1,
+    "t_2c8eb401485d9b": 1,
+    "t_2fb842cb1b08a3": 1,
+    "t_3b6dc0bcfdc50f": 1,
+    "t_3b9ff614a07d26": 1,
+    "t_4179a2e3fa4c21": 1,
+    "t_4ac20d728baaa1": 1,
+    "t_4c81c2973e4fff": 1,
+    "t_4fd860f987d60c": 1,
+    "t_517143e1795dff": 1,
+    "t_639f79d34a9466": 1,
+    "t_6a0aa730da1828": 1,
+    "t_7961aadc3bb727": 1,
+    "t_878151b998c522": 1,
+    "t_8f5fe81aad501e": 1,
+    "t_945bc400ba7077": 1,
+    "t_a189b163dca6d4": 1,
+    "t_a3019dc576c131": 1,
+    "t_a87079e9153cb2": 1,
+    "t_bb8d38227973dc": 1,
+    "t_be32331d981cdd": 1,
+    "t_c2c83464b6856c": 1,
+    "t_c81af6cba43cb7": 1,
+    "t_cc72498e267498": 1,
+    "t_d7bd2d798d62e6": 1,
+    "t_f0afa4a994aa82": 1,
+    "t_f678f5ad26cf64": 1,
+    "t_fc217e0ab784af": 1
+  }
+}

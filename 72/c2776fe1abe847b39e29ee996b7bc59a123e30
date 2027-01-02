@@ -1,0 +1,45 @@
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotStatusPublicationMenu.tsx
+  s_0a9e7dff724ca7::t_1f82d2d868590e 54-55
+  s_0a9e7dff724ca7::t_2d8942112ef4f1 145-147
+apps/frontend-nextgen/src/services/botWorkshop/botEditorService.ts
+  s_0a9e7dff724ca7::t_13cfc423bed500 62-69,71
+apps/frontend-nextgen/src/hooks/useBotPublicationMenu.ts
+  s_0a9e7dff724ca7::t_044b138109551e 99-102
+apps/frontend-nextgen/src/components/BotWorkshop/ServicePublicationDrawer.tsx
+  s_0a9e7dff724ca7::t_cff9ff8b6c9c8d 191-197
+  s_0a9e7dff724ca7::t_d4d27ac400713b 201-207,219-221
+apps/frontend-nextgen/test/components/BotWorkshop/BotStatusPublicationMenu.test.tsx
+  s_0a9e7dff724ca7::t_7a674b8963c168 334-336,349,352,359-368
+  s_0a9e7dff724ca7::t_4e71d94859096e 369-370
+apps/frontend-nextgen/test/hooks/useBotPublicationMenu.resetToDraft.test.tsx
+  s_0a9e7dff724ca7::t_ac2be022f7059b 95,103-117
+  s_0a9e7dff724ca7::t_7d0dc9acb9c5a8 41-43,54
+  s_dc10999cfe38e7::t_7bed1ad1cc39bf 48-51
+apps/frontend-nextgen/test/components/BotWorkshop/ServicePublicationDrawer.test.tsx
+  s_0a9e7dff724ca7::t_663da81b14d10c 146-179
+  s_0a9e7dff724ca7::t_b30e7fa629e1b2 109-111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "72c2776fe1abe847b39e29ee996b7bc59a123e30",
+  "prompts": {},
+  "sessions": {
+    "s_0a9e7dff724ca7": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "ff40b5d5-77ab-4212-a5c0-5ed5f6c9c182",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_dc10999cfe38e7": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "cf6f4c01-c265-47fc-8f82-b9772842c8d7",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": null
+    }
+  }
+}

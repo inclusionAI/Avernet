@@ -1,0 +1,26 @@
+apps/bcs-internal/Cargo.lock
+  h_17d626b26a0ddc 2122-2123,2125,2137,2762
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/Cargo.toml
+  h_17d626b26a0ddc 32-33,35,51
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/auth.rs
+  h_17d626b26a0ddc 1-627
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/cell.rs
+  h_17d626b26a0ddc 6,12-15,44-47,49,52,56-59,68,71-76,81,86-87
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  h_17d626b26a0ddc 2,5,8,15,24-26,31,77-112,172-197,200-207,219-302,304-309,311-313,379,540-695
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/mosn.rs
+  h_17d626b26a0ddc 1-98
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/tests/dev_process.rs
+  h_17d626b26a0ddc 12-13,21,53,79,93,108-109,135,141,182,197-198,217,237,268,287-289,303-522
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "88e871bb66959a17941fa030dc229bfc9b919afa",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

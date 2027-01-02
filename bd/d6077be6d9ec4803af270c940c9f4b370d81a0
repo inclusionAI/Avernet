@@ -1,0 +1,28 @@
+apps/bcs-internal/bcnruntime-configs/dist-config.toml
+  h_45bbed694cc8b0 15,24-43
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/lib.rs
+  h_45bbed694cc8b0 799-901
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/resolve.rs
+  h_45bbed694cc8b0 28-30,416,441,444,675,700,703,728-825
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/schema.rs
+  h_45bbed694cc8b0 63-77,89
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  h_45bbed694cc8b0 34
+apps/bcs-internal/crates/plugins/bcs-tbase-store/README.md
+  h_45bbed694cc8b0 33-38,416-426
+apps/bcs-internal/crates/runtime/bcs-dist-stores-internal/src/lib.rs
+  h_45bbed694cc8b0 196-200,202-203
+apps/bcs-internal/dist-configs/dist-config.toml
+  h_45bbed694cc8b0 13,23-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bdd6077be6d9ec4803af270c940c9f4b370d81a0",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

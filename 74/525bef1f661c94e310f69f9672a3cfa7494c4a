@@ -1,0 +1,18 @@
+apps/agentclawscs/docker/bcnruntime/README.md
+  h_45bbed694cc8b0 22
+apps/agentclawscs/docker/bcnruntime/scripts/admin/bin/preStop.sh
+  h_45bbed694cc8b0 2-3,6
+apps/agentclawscs/docker/bcnruntime/tests/test_lifecycle.py
+  h_45bbed694cc8b0 177-178
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "74525bef1f661c94e310f69f9672a3cfa7494c4a",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

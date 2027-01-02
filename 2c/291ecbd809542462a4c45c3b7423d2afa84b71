@@ -1,0 +1,24 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_contracts.py
+  h_059e888e5e4e82 198-199
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/stage_task_input.py
+  h_059e888e5e4e82 57-59,62
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 413-415
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_059e888e5e4e82 77-80
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_manual_review.py
+  h_059e888e5e4e82 124,141-144
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_stage_input.py
+  h_059e888e5e4e82 64-84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "2c291ecbd809542462a4c45c3b7423d2afa84b71",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

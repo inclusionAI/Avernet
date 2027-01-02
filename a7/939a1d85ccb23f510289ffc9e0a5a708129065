@@ -1,0 +1,45 @@
+apps/bcs/crates/tools/bcs-admin/src/migrate_mysql_chain_tests.rs
+  s_55e8352393a620::t_3cda603d9e8078 38-40,244
+apps/bcs/crates/services/bcs-bot/tests/agent_code_column_lookup.rs
+  s_55e8352393a620::t_3d3e03c9d8f0d6 13-15,446-450
+  s_55e8352393a620::t_ce909d5a3ee3b7 451
+apps/bcs/docs/agent-code-column-lookup-rollout.md
+  s_55e8352393a620::t_d9596f1dff1afe 24-25,27-39,107-108,112,118-119,121-124,130,132-133,169,175-176,178,180,188,196,217,219-220,223-228,232,234,241-244,246-250,255,257-261,267,269,274,276-277,279-283,288-289,292-293
+  s_55e8352393a620::t_1e161fbe478f06 26
+  s_55e8352393a620::t_a08b568e7e2906 109,140,186,195,239,251,256,284
+  s_55e8352393a620::t_52b09d2d3d068d 137,141-142,144-146,149-150,179,192,197,199-201,204-205,252,285,290-291,294,297-299
+apps/bcs/crates/services/bcs-bot-store/tests/support/agent_code_rollout_contract.rs
+  s_55e8352393a620::t_a08b568e7e2906 20,31,36,45,56,61,75,82,89,96
+  s_55e8352393a620::t_99e3254e352e62 1-19,21-30,32-35,37-44,46-55,57-60,62-74,76-81,83-88,90-95,97-209
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "a7939a1d85ccb23f510289ffc9e0a5a708129065",
+  "prompts": {},
+  "sessions": {
+    "s_55e8352393a620": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c6ed-9416-7681-b508-094fd6a0e1a3",
+        "model": "DeepSeek-V4.1-Flash-1214"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0f1348e6e59a31": 3,
+    "t_1e161fbe478f06": 3,
+    "t_3c726b5c275190": 3,
+    "t_3cda603d9e8078": 3,
+    "t_3d3e03c9d8f0d6": 3,
+    "t_4ff29e3ea5a6b3": 3,
+    "t_7ff837fdf347b0": 3,
+    "t_99e3254e352e62": 3,
+    "t_a08b568e7e2906": 3,
+    "t_a231a051b59e22": 3,
+    "t_d2ace6df4706eb": 3,
+    "t_d9596f1dff1afe": 3,
+    "t_fed389bb637950": 3
+  }
+}

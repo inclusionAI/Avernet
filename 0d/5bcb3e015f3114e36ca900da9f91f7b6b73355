@@ -1,0 +1,14 @@
+devops/pipeline/PRChecker.aci.yml
+  h_bb3ca6fb13c5df 548
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "0d5bcb3e015f3114e36ca900da9f91f7b6b73355",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

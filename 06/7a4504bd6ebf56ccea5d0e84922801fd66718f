@@ -1,0 +1,22 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_assessment_review.py
+  s_7a625a864009d9::t_a3cffb55a2fae3 225-226
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "067a4504bd6ebf56ccea5d0e84922801fd66718f",
+  "prompts": {},
+  "sessions": {
+    "s_7a625a864009d9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2631c-63d5-7df3-9a8a-afb408255138",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_a3cffb55a2fae3": 1
+  }
+}

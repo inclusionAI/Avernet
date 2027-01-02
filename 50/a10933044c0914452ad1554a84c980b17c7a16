@@ -1,0 +1,91 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/deprecated/resources.py
+  s_dff91eb9328eec::t_336f157eb88749 63
+  s_dff91eb9328eec::t_fcf1f12e067c65 59-61
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_routes.py
+  s_dff91eb9328eec::t_4c76d830e00e6a 364-366
+  s_dff91eb9328eec::t_a3d2ab34209d45 363
+apps/frontend-nextgen/test/components/BotWorkshop/ResourcePanelRowClick.test.tsx
+  s_dff91eb9328eec::t_7bfc42ebd2f90c 65-66,75-84,86-95
+  s_dff91eb9328eec::t_bc6adcdf89b0d2 67-74,85
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/ResourcePanel.tsx
+  s_dff91eb9328eec::t_04e431b3d94959 13-14,27,45
+  s_dff91eb9328eec::t_34ac05a7aaa2e7 7,59-62,96-118,191-213,215-245,293-294
+apps/backend/tests/community/adapters/http/openapi_v1/resources/test_resources_handlers.py
+  s_dff91eb9328eec::t_bc6adcdf89b0d2 328,392,449-450,461-462
+  s_dff91eb9328eec::t_0328672764e3ba 38,373-391,393
+  s_dff91eb9328eec::t_07aab84961196b 800,803
+  s_dff91eb9328eec::t_f15d26fe38d5d2 394-395
+apps/frontend-nextgen/src/services/botWorkshop/botEditorService.ts
+  s_dff91eb9328eec::t_c53373ac651f11 394-397
+apps/frontend-nextgen/src/domain/botEditor.ts
+  s_dff91eb9328eec::t_09e7e0254657d3 222-223
+apps/frontend-nextgen/test/services/botWorkshop/botEditorService.test.ts
+  s_dff91eb9328eec::t_bc6adcdf89b0d2 67,72-76
+  s_dff91eb9328eec::t_0328672764e3ba 18,57
+  s_dff91eb9328eec::t_09e1ccb94d47b3 65-66,68-71,77-89
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/DetailPanelContent.tsx
+  s_dff91eb9328eec::t_c53373ac651f11 176
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/ResourcePanelRow.tsx
+  s_dff91eb9328eec::t_09e7e0254657d3 226,258
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/resources/router.py
+  s_dff91eb9328eec::t_b27cbdad8df03a 99,369-395
+  s_dff91eb9328eec::t_09e7e0254657d3 5-6,190-191,196
+  s_dff91eb9328eec::t_ad83bd72a5b4d2 396-397
+apps/frontend-nextgen/src/services/botWorkshop/botEditorMappers.ts
+  s_dff91eb9328eec::t_c53373ac651f11 25-26,28-33
+  s_dff91eb9328eec::t_09e7e0254657d3 34
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules.py
+  s_dff91eb9328eec::t_111d285231a564 371
+apps/backend/src/agentclaw/community/core/services/resource_file_service.py
+  s_dff91eb9328eec::t_87b0e9efd83a21 459-513
+apps/backend/tests/community/core/resources/test_resource_file_service.py
+  s_dff91eb9328eec::t_0328672764e3ba 84-105
+  s_dff91eb9328eec::t_96219749e71f59 83
+apps/frontend-nextgen/src/services/botWorkshop/editorReadonlyGate.ts
+  s_dff91eb9328eec::t_18061a078f2a09 83
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/resources/schemas.py
+  s_dff91eb9328eec::t_b27cbdad8df03a 84-90
+  s_dff91eb9328eec::t_09e7e0254657d3 34-35,42,59-62
+  s_dff91eb9328eec::t_0c3eee05cbc02c 63
+apps/frontend-nextgen/src/services/backendApi/bots/botEditorController.ts
+  s_dff91eb9328eec::t_c53373ac651f11 63-66,414-418
+  s_dff91eb9328eec::t_09e7e0254657d3 58
+  s_dff91eb9328eec::t_7b8ed7af668125 419
+apps/frontend-nextgen/src/hooks/useBotEditor.ts
+  s_dff91eb9328eec::t_c53373ac651f11 174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "50a10933044c0914452ad1554a84c980b17c7a16",
+  "prompts": {},
+  "sessions": {
+    "s_dff91eb9328eec": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a08131-6f5d-7ec0-98ef-57f54596a8fd",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0328672764e3ba": 5,
+    "t_04e431b3d94959": 5,
+    "t_07aab84961196b": 5,
+    "t_09e1ccb94d47b3": 5,
+    "t_09e7e0254657d3": 6,
+    "t_111d285231a564": 5,
+    "t_18061a078f2a09": 5,
+    "t_336f157eb88749": 5,
+    "t_34ac05a7aaa2e7": 5,
+    "t_4c76d830e00e6a": 5,
+    "t_7bfc42ebd2f90c": 5,
+    "t_87b0e9efd83a21": 5,
+    "t_b27cbdad8df03a": 5,
+    "t_bc6adcdf89b0d2": 6,
+    "t_c53373ac651f11": 5,
+    "t_d1a69cbf42b7d0": 5,
+    "t_fcf1f12e067c65": 5
+  }
+}

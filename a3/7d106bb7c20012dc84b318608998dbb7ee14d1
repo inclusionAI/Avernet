@@ -1,0 +1,38 @@
+simulator/AGENTS.md
+  h_a129abc57ede46 1181-1182,1184-1187,1219-1220
+simulator/modules/db-init/manifest/job.yaml
+  h_a129abc57ede46 2-5,30-31,55-69
+simulator/profiles/README.md
+  h_a129abc57ede46 7-8,23
+simulator/profiles/default/profile.yaml
+  h_a129abc57ede46 25-28
+simulator/profiles/openclaw-fe/profile.yaml
+  h_a129abc57ede46 23-26
+simulator/scripts/cluster-common.sh
+  h_a129abc57ede46 233-236,970-1023,1474,1477,1506-1514
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 3267
+simulator/scripts/tests/test-storage-bcs-seed.sh
+  h_a129abc57ede46 30-31
+simulator/scripts/tests/test_db_init_selection.py
+  h_a129abc57ede46 1-83
+simulator/scripts/tests/test_db_provider.py
+  h_a129abc57ede46 149,189-190
+simulator/scripts/tests/test_profile_sql_seed.py
+  h_a129abc57ede46 1-193
+simulator/scripts/tests/test_storage_startup.py
+  h_a129abc57ede46 146-152,163-166
+simulator/scripts/up.sh
+  h_a129abc57ede46 181,206-209,212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a37d106bb7c20012dc84b318608998dbb7ee14d1",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

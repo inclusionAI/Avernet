@@ -1,0 +1,20 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/EXECUTION.md
+  h_059e888e5e4e82 54-61
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/commands.py
+  h_059e888e5e4e82 14-69,302-303,315-316,463-465
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 342-348
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_safety.py
+  h_059e888e5e4e82 43,218-326
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "243717d0edec40aa8d4772ecd5a3c379f9696d12",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

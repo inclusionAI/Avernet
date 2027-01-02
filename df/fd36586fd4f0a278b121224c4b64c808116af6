@@ -1,0 +1,17 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dffd36586fd4f0a278b121224c4b64c808116af6",
+  "prompts": {},
+  "sessions": {
+    "s_c45b03bee96bf5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25145-e115-7fa3-8d28-aa693478e7be",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

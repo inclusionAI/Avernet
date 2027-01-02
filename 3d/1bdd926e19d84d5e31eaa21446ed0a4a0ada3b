@@ -1,0 +1,34 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3d1bdd926e19d84d5e31eaa21446ed0a4a0ada3b",
+  "prompts": {},
+  "sessions": {
+    "s_481a57512977d3": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "02b9dc3a-703d-431b-8abd-d5b697e24deb",
+        "model": "glink/GLM-5.2:glink_domestic"
+      },
+      "human_author": "rudyLi <fengdian.lf@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_022381da3b3cd5": 62,
+    "t_3b51b50bfa4ed1": 62,
+    "t_482be1025bf25a": 50,
+    "t_4f619860058445": 62,
+    "t_51b29f87eb7125": 62,
+    "t_6dc428b0ba4d6b": 60,
+    "t_89d3d9f1bf356e": 62,
+    "t_9892a7f3033abe": 59,
+    "t_9d92e390c08aa6": 50,
+    "t_b807c5432bddd1": 62,
+    "t_d2be1cc928436a": 50,
+    "t_e56e05cf1f7c76": 50,
+    "t_e5bae441cdaed0": 60,
+    "t_f5a55c799f3c2d": 62,
+    "t_f9d55203a0b2a3": 62
+  }
+}

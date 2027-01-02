@@ -1,0 +1,14 @@
+apps/bcs/crates/services/bcs-bot/src/application/human_actor.rs
+  h_61281d7158529e 242-251,253,259-281
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "58fd3c8d7056a6142cb0e32e586dbffa15471de8",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

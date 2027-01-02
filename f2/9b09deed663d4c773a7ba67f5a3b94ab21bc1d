@@ -1,0 +1,58 @@
+apps/baas/docs/async-chat-transports.md
+  s_d14b5b4660d5bf::t_555951d107c7ab 169-170,176-177
+  s_d14b5b4660d5bf::t_bc7662117b4778 171-175,178-181
+apps/baas/src/secbaas/community/core/service/bot_run/_worker_abort.py
+  s_d14b5b4660d5bf::t_3e6b27eacadd1a 7,28,34-35,46,62,108-111
+  s_d14b5b4660d5bf::t_555951d107c7ab 53,92
+apps/baas/tests/unit/core/repository/bot_run/test_orm_bot_run_repository.py
+  s_d14b5b4660d5bf::t_555951d107c7ab 318,326,345
+  s_d14b5b4660d5bf::t_a59d6cce90944e 319-325,331,334,337-344,347
+  s_d14b5b4660d5bf::t_be8e03a021b221 335-336
+  s_d14b5b4660d5bf::t_ed25dd295e289a 327-330,332-333,346,348-349
+apps/baas/src/secbaas/community/core/repository/bot_run/_protocol.py
+  s_d14b5b4660d5bf::t_555951d107c7ab 101-106
+  s_d14b5b4660d5bf::t_036e8a3acbe2c8 107-109
+apps/baas/tests/unit/core/service/bot_run/test_abort_race_regressions.py
+  s_d14b5b4660d5bf::t_685804fc6e779a 122-134
+  s_d14b5b4660d5bf::t_a53b2d21aa8d10 31-121
+  s_d14b5b4660d5bf::t_784045001da258 1-30
+apps/baas/tests/unit/core/service/bot_run/test_abort_session_fence.py
+  s_d14b5b4660d5bf::t_a53b2d21aa8d10 87,89,91,97-98,151,159,251-253,255-257,297
+apps/baas/tests/unit/core/service/bot_run/test_exact_run_abort.py
+  s_d14b5b4660d5bf::t_555951d107c7ab 135
+apps/baas/tests/unit/core/service/bot_run/test_worker_abort.py
+  s_d14b5b4660d5bf::t_a59d6cce90944e 179,204
+  s_d14b5b4660d5bf::t_63b63613ea8421 205
+apps/baas/src/secbaas/community/core/repository/bot_run/_orm_repository.py
+  s_d14b5b4660d5bf::t_3e6b27eacadd1a 196-220
+  s_d14b5b4660d5bf::t_555951d107c7ab 179-195
+  s_d14b5b4660d5bf::t_b49259f27f7d13 221-223
+apps/baas/src/secbaas/community/core/service/bot_run/_worker.py
+  s_d14b5b4660d5bf::t_bc7662117b4778 143
+  s_d14b5b4660d5bf::t_3e6b27eacadd1a 29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f29b09deed663d4c773a7ba67f5a3b94ab21bc1d",
+  "prompts": {},
+  "sessions": {
+    "s_d14b5b4660d5bf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a277a2-37dd-7832-91e4-efecc1f7bc84",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3e6b27eacadd1a": 1,
+    "t_555951d107c7ab": 1,
+    "t_685804fc6e779a": 1,
+    "t_a53b2d21aa8d10": 1,
+    "t_a59d6cce90944e": 1,
+    "t_bc7662117b4778": 1,
+    "t_be8e03a021b221": 1
+  }
+}

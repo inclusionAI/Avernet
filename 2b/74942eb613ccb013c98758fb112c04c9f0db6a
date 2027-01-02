@@ -1,0 +1,39 @@
+singlebox/ci/tests/test_singlebox_coverage_workflow.py
+  s_3939a9ccaa445c::t_115aee163629ea 54-57
+singlebox/verity/test_singlebox_coverage_gate.sh
+  s_3939a9ccaa445c::t_115aee163629ea 311
+singlebox/ci/tests/test_verify_singlebox_coverage_artifacts.py
+  s_3939a9ccaa445c::t_115aee163629ea 116,122-126
+apps/bcs/scripts/pre_push.sh
+  s_3939a9ccaa445c::t_14d924b14967a7 130,137,270
+.github/workflows/singlebox-coverage.yml
+  s_3939a9ccaa445c::t_14d924b14967a7 46-47,285-286
+singlebox/ci/verify_singlebox_coverage_artifacts.py
+  s_3939a9ccaa445c::t_14d924b14967a7 58-59
+singlebox/ci/singlebox_coverage.sh
+  s_3939a9ccaa445c::t_14d924b14967a7 20-21
+docs/agents/validation.md
+  s_3939a9ccaa445c::t_14d924b14967a7 93
+apps/bcs/scripts/e2e_coverage.sh
+  s_3939a9ccaa445c::t_14d924b14967a7 27-28,386-387
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2b74942eb613ccb013c98758fb112c04c9f0db6a",
+  "prompts": {},
+  "sessions": {
+    "s_3939a9ccaa445c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f07-25e5-71a3-89d4-0b1d912bf157",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "carolynli <9972507+carolynli@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_115aee163629ea": 2,
+    "t_14d924b14967a7": 2
+  }
+}

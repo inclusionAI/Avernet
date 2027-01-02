@@ -1,0 +1,22 @@
+simulator/docs/bcs-e2e.md
+  h_61281d7158529e 145-150
+simulator/scripts/bcs-e2e-licenses.py
+  h_61281d7158529e 196-202
+simulator/scripts/bcs_e2e_cohort_ready.py
+  h_61281d7158529e 41-69,81-82
+simulator/scripts/tests/test_bcs_e2e_licenses_ledger.py
+  h_61281d7158529e 21,61
+simulator/scripts/tests/test_bcs_e2e_owner_inventory.py
+  h_61281d7158529e 1-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "29235559aed26741009ab0bd7ea96f5c53149a02",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

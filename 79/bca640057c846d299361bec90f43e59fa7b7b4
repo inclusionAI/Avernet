@@ -1,0 +1,31 @@
+apps/backend/tests/community/endpoints/test_skillset_cli_resources.py
+  s_c5f23490699c1f::t_f2a0303249e6a9 9
+  s_c5f23490699c1f::t_79cabd59055248 307
+  s_c5f23490699c1f::t_c483b5e32be716 137-152
+apps/backend/tests/community/endpoints/conftest.py
+  s_c5f23490699c1f::t_8e07fbffb1256e 22-23
+  s_c5f23490699c1f::t_f46c45bda48ff8 40-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "79bca640057c846d299361bec90f43e59fa7b7b4",
+  "prompts": {},
+  "sessions": {
+    "s_c5f23490699c1f": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "692caa84-e4db-42cd-b983-5bc725df466b",
+        "model": "antchat/DeepSeek-V4.1-Flash-1214"
+      },
+      "human_author": "CapQing <honghu.hq@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_79cabd59055248": 3,
+    "t_8e07fbffb1256e": 3,
+    "t_c483b5e32be716": 3,
+    "t_f2a0303249e6a9": 3,
+    "t_f46c45bda48ff8": 3
+  }
+}

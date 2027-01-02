@@ -1,0 +1,39 @@
+scripts/check_agent_docs.py
+  s_9046a1fc8ebcc9::t_e3a09cd2a101a6 39-44
+  s_9046a1fc8ebcc9::t_ec4ef90e0a7733 6-7,9,29-33,55,57-108,152-157,159-165,202
+.github/workflows/e2e-gates.yml
+  s_9046a1fc8ebcc9::t_bbdd1065a40bb4 41-43
+apps/baas/tests/architecture/test_protocol_exports.py
+  s_9046a1fc8ebcc9::t_bbdd1065a40bb4 23-24,96-132,135-152,156-158,161,163-164,171
+  s_9046a1fc8ebcc9::t_e3a09cd2a101a6 133-134,153-155
+apps/backend/README.md
+  s_9046a1fc8ebcc9::t_ec4ef90e0a7733 211
+docs/agents/validation.md
+  s_9046a1fc8ebcc9::t_c37fda48b8761c 6-12
+apps/baas/tests/architecture/architecture-baseline.json
+  s_9046a1fc8ebcc9::t_c37fda48b8761c 472,480-486,498
+scripts/test_check_agent_docs.py
+  s_9046a1fc8ebcc9::t_bbdd1065a40bb4 1-103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "08e1338dd8ccd0b43fc246eff00bc60bb53f2d7f",
+  "prompts": {},
+  "sessions": {
+    "s_9046a1fc8ebcc9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a253b8-2650-7ac0-ae17-1516fbd630aa",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_bbdd1065a40bb4": 1,
+    "t_c37fda48b8761c": 1,
+    "t_e3a09cd2a101a6": 1,
+    "t_ec4ef90e0a7733": 1
+  }
+}

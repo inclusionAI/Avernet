@@ -1,0 +1,24 @@
+singlebox/verity/test_singlebox_bcs_runtime_config.sh
+  s_c8cf6c78b7c17b::t_fa8b6da1bc7dd7 201,203,205-208,212,216-218,220-222
+singlebox/modules/bcs_runtime_config.sh
+  s_c8cf6c78b7c17b::t_fa8b6da1bc7dd7 97-110,112-118,410
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "73978afb0176e34f28382a38c8bd02399a54ae3d",
+  "prompts": {},
+  "sessions": {
+    "s_c8cf6c78b7c17b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fa1-7c64-7760-9341-b8e85e6186a4",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_fa8b6da1bc7dd7": 27
+  }
+}

@@ -1,0 +1,96 @@
+apps/frontend/src/utils/skillSetAddError.ts
+  s_524a91e3eb3395::t_3fc0ec031955cb 81-89,91-93,97
+  s_524a91e3eb3395::t_165e6a855b5048 94,106,110
+  s_524a91e3eb3395::t_c12e8069021d1f 98-99,107-109
+  s_524a91e3eb3395::t_00cb9ee35a7ab7 66-80,90,95-96,103-105,111-115
+  s_524a91e3eb3395::t_aaf640bb39a61c 100-102
+apps/frontend/src/pages/Market/SkillMarket/SkillMarketComponents.tsx
+  s_524a91e3eb3395::t_77a9ed285a35f7 30,274-276
+  s_524a91e3eb3395::t_165e6a855b5048 340,345,359
+  s_cd8e845f02779a::t_69091f39e5e760 362,413
+  s_524a91e3eb3395::t_c12e8069021d1f 361,363-374,382
+  s_524a91e3eb3395::t_b66cd9e07f4ed7 360
+apps/frontend/src/hooks/useMcpMarket.ts
+  s_524a91e3eb3395::t_165e6a855b5048 595
+  s_cd8e845f02779a::t_69091f39e5e760 9-10,12,14,77-78,324,378,381-382,386,455,460-461,469,471,644
+  s_524a91e3eb3395::t_77a9ed285a35f7 21,28,81,83-86,383-385,387,394,403-405,414-415,436,654
+  s_524a91e3eb3395::t_c12e8069021d1f 79-80,412-413,458-459,462,468,472,596-611,645-651,799
+  s_cd8e845f02779a::t_0ffd33a567eaaf 11
+  s_524a91e3eb3395::t_a320742dae491e 467
+  s_cd8e845f02779a::t_1590522938c57f 470
+  s_524a91e3eb3395::t_8cb6163dce3e69 652-653
+  s_524a91e3eb3395::t_dbd45d8260bb90 655-657
+apps/frontend/src/services/mock/McpController.ts
+  s_524a91e3eb3395::t_77a9ed285a35f7 7,302
+  s_cd8e845f02779a::t_69091f39e5e760 8,301,304
+apps/frontend/src/utils/activeBotContext.ts
+  s_524a91e3eb3395::t_c12e8069021d1f 173-174,220
+apps/frontend/src/pages/Assistant/Skill/SkillTab.tsx
+  s_cd8e845f02779a::t_69091f39e5e760 83-89,260,268,272-273,282,1433,1475
+  s_cd8e845f02779a::t_719ba52d523ee5 80
+apps/frontend/src/services/backend-api/__tests__/McpController.test.ts
+  s_524a91e3eb3395::t_c12e8069021d1f 1-20,22,28-59,76
+  s_cd8e845f02779a::t_f40f558b805009 21,23-27,60-75
+apps/frontend/src/hooks/useMcpInstall.ts
+  s_524a91e3eb3395::t_00cb9ee35a7ab7 1-2,4-7,15-20,27-29,41-47,49,53-68,75-77,82-83,89-92
+  s_524a91e3eb3395::t_3fc0ec031955cb 3,8-10,12-14,69-74,84-88
+  s_cd8e845f02779a::t_f40f558b805009 21-25,78-81
+  s_cd8e845f02779a::t_69091f39e5e760 26,30-40,50
+  s_cd8e845f02779a::t_7d3fb21aa28e86 11,48,51-52
+apps/frontend/src/pages/Assistant/Skill/SkillModal.tsx
+  s_cd8e845f02779a::t_69091f39e5e760 5,60,185,616
+  s_524a91e3eb3395::t_77a9ed285a35f7 2,194-195,201
+apps/frontend/src/services/backend-api/McpController.ts
+  s_524a91e3eb3395::t_77a9ed285a35f7 236
+  s_cd8e845f02779a::t_69091f39e5e760 232-233,235,508,517
+  s_524a91e3eb3395::t_c12e8069021d1f 575
+  s_524a91e3eb3395::t_165e6a855b5048 580,583,1116-1117
+apps/frontend/src/pages/Market/SkillMarket/__tests__/AddToSkillSetModal.test.tsx
+  s_cd8e845f02779a::t_f71e7f00b6c6c0 121,123-174
+  s_cd8e845f02779a::t_56b91689f26e5f 122
+  s_cd8e845f02779a::t_f40f558b805009 1-120
+apps/frontend/src/pages/Market/MCPMarket/MCPDetailPage.tsx
+  s_524a91e3eb3395::t_77a9ed285a35f7 414-416,508-511
+apps/frontend/src/hooks/__tests__/useMcpInstall.test.ts
+  s_cd8e845f02779a::t_f40f558b805009 75,78,81-85,89-93,95-128,237,248,259
+  s_524a91e3eb3395::t_3fc0ec031955cb 3-73,80,86,94,129-222,233,244
+  s_cd8e845f02779a::t_5499332e9d1e74 1-2,74,76-77,79,87-88,223-232,234-236,238-243,245-247,249-258
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "65664530a018d3e4e24d26db2e789ab9c29e8f8e",
+  "prompts": {},
+  "sessions": {
+    "s_524a91e3eb3395": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27964-60c8-7160-8da0-6535ebc9798e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "s_cd8e845f02779a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27973-68cf-78f3-87fa-8322f01d2249",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_00cb9ee35a7ab7": 1,
+    "t_165e6a855b5048": 1,
+    "t_3ebc75fb9db631": 1,
+    "t_3fc0ec031955cb": 1,
+    "t_56b91689f26e5f": 1,
+    "t_69091f39e5e760": 1,
+    "t_77a9ed285a35f7": 1,
+    "t_891303cfb3e9c4": 1,
+    "t_899300deebdcf1": 1,
+    "t_c12e8069021d1f": 1,
+    "t_f40f558b805009": 1,
+    "t_f71e7f00b6c6c0": 1
+  }
+}

@@ -1,0 +1,22 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/hosted_rollout_capabilities.py
+  h_7d0b9a8bece088 463-479
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_7d0b9a8bece088 325-328
+apps/backend/src/agentclaw/community/core/task/todos/progress_projection_service.py
+  h_7d0b9a8bece088 36-38,43-45,226-232
+apps/backend/tests/community/core/task/todos/test_todo_progress_projection.py
+  h_7d0b9a8bece088 4,59-60,248-254,388-407
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_hosted_runtime_di.py
+  h_7d0b9a8bece088 3,25,162-223
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "315ac83895775f52947e32f2ecda9fb37e52160f",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

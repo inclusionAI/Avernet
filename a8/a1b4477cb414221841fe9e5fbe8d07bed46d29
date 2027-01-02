@@ -1,0 +1,42 @@
+apps/evolverun/clawweb/public/modules/clawinsight/docs/session-recovery-contract.md
+  s_27680eeb941c76::t_54c72b61e95b9e 44,48
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/owner-cards.ts
+  s_27680eeb941c76::t_54c72b61e95b9e 49-50,90-96,107,110-112,116
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/owner-expiry.ts
+  s_27680eeb941c76::t_54c72b61e95b9e 3,12-15,17-19,32
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-task-repository.ts
+  s_27680eeb941c76::t_54c72b61e95b9e 12,15,369,376-380
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/owner-expiry.test.ts
+  s_27680eeb941c76::t_7c8ff3fc03f921 90,93-103,105-108,110-112,114-133,209-258,262,264-265,278-279
+  s_27680eeb941c76::t_a7e1b1f6b2ab13 27,42,91-92,104,109,113
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-contracts.ts
+  s_27680eeb941c76::t_54c72b61e95b9e 193-196,216-217
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/owner-cooperation.ts
+  s_27680eeb941c76::t_54c72b61e95b9e 60-66
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-service.ts
+  s_27680eeb941c76::t_54c72b61e95b9e 17,407,412-414,416-417,419-420,422-424,426-427
+  s_27680eeb941c76::t_ac046204f39701 411
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/intervention-result.test.ts
+  s_27680eeb941c76::t_a53c15be4a2caa 231,264-270
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a8a1b4477cb414221841fe9e5fbe8d07bed46d29",
+  "prompts": {},
+  "sessions": {
+    "s_27680eeb941c76": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25490-1d9a-72d2-8094-05dd3bc9b3b6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_54c72b61e95b9e": 1,
+    "t_7c8ff3fc03f921": 1,
+    "t_a7e1b1f6b2ab13": 1
+  }
+}

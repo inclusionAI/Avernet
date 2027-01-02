@@ -1,0 +1,43 @@
+apps/bcs-internal/docs/flows/bcn-cell-failover.md
+  s_08ecfb95a3f932::t_bd944f503f7597 33-34,37-39
+  s_08ecfb95a3f932::t_2ebb2d2fe3afee 40
+apps/bcs-internal/docs/flows/README.md
+  s_08ecfb95a3f932::t_bd944f503f7597 3
+apps/bcs-internal/bcnruntime-configs/dist-config.toml
+  s_08ecfb95a3f932::t_184518d55fa757 128-130
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/src/poll.rs
+  s_08ecfb95a3f932::t_f5fe420ab40372 65,70-71,79,102
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/src/poll_tests.rs
+  s_08ecfb95a3f932::t_be4374b545fcb9 49,73-132
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/src/source.rs
+  s_08ecfb95a3f932::t_f7941464e13dbf 113,162-167,224-225
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/src/topology.rs
+  s_08ecfb95a3f932::t_abfa0759741809 17-18,55,58-61,63-68,74,79,89,164-165
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/lib.rs
+  s_08ecfb95a3f932::t_05fc9738959147 294-295
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/resolve.rs
+  s_08ecfb95a3f932::t_4eb1395b2b1596 1085
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/schema.rs
+  s_08ecfb95a3f932::t_3ee3b9d0453e36 149
+apps/bcs-internal/crates/bootstrap/bcs-runtime-internal/src/runtime.rs
+  s_08ecfb95a3f932::t_56893f883b3ae8 408-409
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "6707cf58bf49ee90ea912ac2495b1f02d136016b",
+  "prompts": {},
+  "sessions": {
+    "s_08ecfb95a3f932": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f11-7418-7293-ba83-3a8c38c209b9",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_bd944f503f7597": 50
+  }
+}

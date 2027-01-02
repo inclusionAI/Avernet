@@ -1,0 +1,26 @@
+apps/backend/src/agentclaw/community/core/services/resource_file_service.py
+  s_e5fb99f3e601b7::t_bdd18de0a51ad7 49,60-76
+  s_e5fb99f3e601b7::t_1662543a8427bd 77
+apps/backend/src/agentclaw/community/core/services/resource_file_paths.py
+  s_e5fb99f3e601b7::t_8ece637d5e16b7 1-176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "53ffd93643d3ae25d9b1d75e35f1e15f35af7b55",
+  "prompts": {},
+  "sessions": {
+    "s_e5fb99f3e601b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9a535307-7521-43ce-8938-c6cce84b7cba",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_8ece637d5e16b7": 1,
+    "t_bdd18de0a51ad7": 1
+  }
+}

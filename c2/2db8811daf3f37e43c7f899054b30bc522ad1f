@@ -1,0 +1,25 @@
+apps/baas/src/secbaas/community/core/service/bot_run/_worker_abort.py
+  s_b0f202e366e394::t_19b7ba49c1f80d 93-95,105-115,117-125,128-134,136
+apps/baas/src/secbaas/community/core/repository/bot_run/_orm_repository.py
+  s_b0f202e366e394::t_19b7ba49c1f80d 12,380-417
+apps/baas/src/secbaas/community/core/repository/bot_run/_protocol.py
+  s_b0f202e366e394::t_19b7ba49c1f80d 162-177
+apps/baas/tests/unit/core/service/bot_run/test_worker_abort.py
+  s_b0f202e366e394::t_19b7ba49c1f80d 173-258
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "c22db8811daf3f37e43c7f899054b30bc522ad1f",
+  "prompts": {},
+  "sessions": {
+    "s_b0f202e366e394": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "5874daa0-fd6f-41a1-8769-e47d14858ccd",
+        "model": "GLM-5.4-SPOT:glink_domestic"
+      },
+      "human_author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

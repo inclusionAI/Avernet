@@ -1,0 +1,25 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/responses.py
+  s_cdeec457607f48::t_a72025943c0f4d 759-763
+apps/backend/src/agentclaw/community/plugin_api/device_adapter_transport.py
+  s_cdeec457607f48::t_f5f26065e4fb8f 120-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "07febc4782cdd35a5d1ec26536a2fab0f2d3ce74",
+  "prompts": {},
+  "sessions": {
+    "s_cdeec457607f48": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86115ea1-4def-4065-819d-c48a32241e22",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_a72025943c0f4d": 1,
+    "t_f5f26065e4fb8f": 1
+  }
+}

@@ -1,0 +1,40 @@
+apps/frontend-nextgen/src/components/BotWorkshop/BotWorkshopToolbar.tsx
+  s_dd05d582942db9::t_8ea55a611ec062 67,195
+apps/frontend-nextgen/src/services/botWorkshop/botCreatePolicy.ts
+  s_dd05d582942db9::t_8ea55a611ec062 9-13,39-43,75-76,84
+apps/frontend-nextgen/src/domain/botWorkshop.ts
+  s_dd05d582942db9::t_8ea55a611ec062 43,327
+apps/frontend-nextgen/src/hooks/useBotEngineOptions.ts
+  s_dd05d582942db9::t_8ea55a611ec062 4
+apps/frontend-nextgen/src/services/botWorkshop/botMapper.ts
+  s_dd05d582942db9::t_8ea55a611ec062 5,117,125,129,195
+apps/frontend-nextgen/src/components/BotWorkshop/CreateBotModal/CreateBotFormFields.tsx
+  s_dd05d582942db9::t_8ea55a611ec062 68-69,73-74,87-90
+apps/frontend-nextgen/src/capabilities/types.ts
+  s_dd05d582942db9::t_8ea55a611ec062 231-232
+apps/frontend-nextgen/test/components/BotWorkshop/CreateBotModal.test.tsx
+  s_dd05d582942db9::t_8ea55a611ec062 76-104
+apps/frontend-nextgen/src/components/BotWorkshop/BotBasicInfoDialog.tsx
+  s_dd05d582942db9::t_8ea55a611ec062 78
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotTagsCell.tsx
+  s_dd05d582942db9::t_8ea55a611ec062 32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "fd2a8e5791eaec2c6e3ba282634894563c69e3ac",
+  "prompts": {},
+  "sessions": {
+    "s_dd05d582942db9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c019-2a19-7950-ade4-9e124e8dd5dd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "evilcoda <yipu.hj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_8ea55a611ec062": 2
+  }
+}

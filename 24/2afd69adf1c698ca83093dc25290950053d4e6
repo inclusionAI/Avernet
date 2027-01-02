@@ -1,0 +1,42 @@
+offline/clawinsight/llm_as_judge/README.md
+  h_6e282997fdde87 28-40
+offline/clawinsight/llm_as_judge/application/pipeline.py
+  h_6e282997fdde87 187-191,194-218,294,312-321,748
+offline/clawinsight/llm_as_judge/application/pipeline_contracts.py
+  h_6e282997fdde87 123-126
+offline/clawinsight/llm_as_judge/cli/run_judge.py
+  h_6e282997fdde87 336-338
+offline/clawinsight/llm_as_judge/docs/09-llm-invocation-architecture.md
+  h_6e282997fdde87 7-70,162-164,203-205,209-211,219-220,530,546-547
+offline/clawinsight/llm_as_judge/infrastructure/llm/adaptive_limiter.py
+  h_6e282997fdde87 147,471-483,839-840
+offline/clawinsight/llm_as_judge/infrastructure/llm/client.py
+  h_6e282997fdde87 74-76
+offline/clawinsight/llm_as_judge/infrastructure/llm/limiter_config.py
+  h_6e282997fdde87 91-92
+offline/clawinsight/llm_as_judge/infrastructure/llm/replay.py
+  h_6e282997fdde87 1-112
+offline/clawinsight/llm_as_judge/infrastructure/llm/scheduler.py
+  h_6e282997fdde87 62-69,200-203,210-211,243-244,252,255-262,264,267-268,272-276,295-304,307-308,312,315-316,324-328,331,336,344-351,386-387,410,420,438-444,446-447,488-489
+offline/clawinsight/llm_as_judge/infrastructure/llm/scheduler_core.py
+  h_6e282997fdde87 69,77,98,110-111,114-115,199-200,209,483,707-708
+offline/clawinsight/llm_as_judge/infrastructure/metrics/llm_metrics_window.py
+  h_6e282997fdde87 117,138
+offline/clawinsight/llm_as_judge/main/main_bot_judge.py
+  h_6e282997fdde87 29-31,202-238,259-260,267,271-273,283-307
+offline/clawinsight/llm_as_judge/main/tests/test_1214_production.py
+  h_6e282997fdde87 1-189
+offline/clawinsight/llm_as_judge/main/tests/test_1214_replay.py
+  h_6e282997fdde87 1-227
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "242afd69adf1c698ca83093dc25290950053d4e6",
+  "prompts": {},
+  "humans": {
+    "h_6e282997fdde87": {
+      "author": "江绅 <zhaosen.lzs@antgroup.com>"
+    }
+  }
+}

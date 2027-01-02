@@ -1,0 +1,19 @@
+apps/frontend-nextgen/scripts/guardrails/rules/file-size-thresholds.mjs
+  s_81e59a1109a044::t_ef6a4228252415 2-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d0488240bcbee6c73c0070c93069e9eaf6b27652",
+  "prompts": {},
+  "sessions": {
+    "s_81e59a1109a044": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "3746d349-e7b8-4daa-8d7f-8f229fc00ee3",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

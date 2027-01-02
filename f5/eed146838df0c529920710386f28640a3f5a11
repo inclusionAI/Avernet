@@ -1,0 +1,24 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/market/acli_clis.py
+  s_5f44c377ba3542::t_1c34d7a488f96d 15-19,48,103
+apps/gateway/configs/schemas/bots.openapi.json
+  s_5f44c377ba3542::t_26f5b895650471 35682-35696,44870-44884
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f5eed146838df0c529920710386f28640a3f5a11",
+  "prompts": {},
+  "sessions": {
+    "s_5f44c377ba3542": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fc0-5861-72d2-89a2-83450769a7cd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1c34d7a488f96d": 4
+  }
+}

@@ -1,0 +1,43 @@
+apps/backend/src/agentclaw/community/core/skill_center/factories.py
+  s_c8cf6c78b7c17b::t_1ef0e80ed6ce08 459-461
+apps/backend/tests/community/api/skill_center/_skills_api_fixtures.py
+  s_c8cf6c78b7c17b::t_1ef0e80ed6ce08 19,32-34,47-50,52,59,67,69,79-82,94-96,167,179,181,183-188
+engine/adapter/src/engine/community/core/adapters/openclaw/tests/test_cron.py
+  s_c8cf6c78b7c17b::t_1ef0e80ed6ce08 262-280
+  s_c8cf6c78b7c17b::t_935b9b799812d1 261
+apps/backend/src/agentclaw/community/core/skill_center/services/runtime_layout_probe.py
+  s_c8cf6c78b7c17b::t_1ef0e80ed6ce08 5,120-122
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_c8cf6c78b7c17b::t_1ef0e80ed6ce08 154,175
+apps/backend/tests/e2e/legacy/test_routines_harness.py
+  s_c8cf6c78b7c17b::t_1ef0e80ed6ce08 470
+apps/backend/tests/community/api/skill_center/test_skills_api_async_correctness.py
+  s_c8cf6c78b7c17b::t_1ef0e80ed6ce08 2-3,5,7-19,25,27,33-39,41-46,75,103,107-267,300,319
+apps/backend/tests/e2e/legacy/test_skillsets.py
+  s_c8cf6c78b7c17b::t_1ef0e80ed6ce08 171
+engine/adapter/src/engine/community/core/adapters/openclaw/cron.py
+  s_c8cf6c78b7c17b::t_1ef0e80ed6ce08 179-189
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_service.py
+  s_c8cf6c78b7c17b::t_1ef0e80ed6ce08 26-34,51-55,103,135,499-534,541,556-559
+apps/backend/src/agentclaw/community/adapters/http/skill_center/skills_activation_routes.py
+  s_c8cf6c78b7c17b::t_1ef0e80ed6ce08 3-4,31-38,40-43,46-49,51,53,58,69-77,79-83,89,99,125,157,168-169,172-174,176-191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e0ecf3cfd18cfc62d45427ae5053e2e5df2600b6",
+  "prompts": {},
+  "sessions": {
+    "s_c8cf6c78b7c17b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fa1-7c64-7760-9341-b8e85e6186a4",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1ef0e80ed6ce08": 5
+  }
+}

@@ -1,0 +1,53 @@
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_symlink_listener.py
+  s_5cc51326edea5d::t_c0facdff537b4b 27-34
+  s_5cc51326edea5d::t_0e255373822f24 49-64
+  s_5cc51326edea5d::t_a9beb602427cb1 282-296
+apps/backend/src/agentclaw/community/core/skill_center/services/recovering_bot_runtime_projector.py
+  s_5cc51326edea5d::t_210f677b4db2a1 21,23-28,35-41,43-44
+  s_5cc51326edea5d::t_bc54b111ce6ea9 22,42
+  s_5cc51326edea5d::t_7e7e782d9b9455 93,95
+  s_5cc51326edea5d::t_558ec3fe9789bc 235-240,244-250
+  s_5cc51326edea5d::t_30199febd3e1c8 149,151
+  s_5cc51326edea5d::t_6aab868b428eca 251
+apps/backend/tests/community/core/skill_center/test_recovering_bot_runtime_projector.py
+  s_5cc51326edea5d::t_f113c7e8f84e72 124-167
+  s_8479b4fa8ac092::t_c639d5fa7e85c8 123
+apps/backend/tests/community/core/skill_center/services/test_skill_symlink_listener.py
+  s_5cc51326edea5d::t_8874b658eb5e6d 248-288
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bea6d116429ea74d26bfa004c8a53a54ee07250f",
+  "prompts": {},
+  "sessions": {
+    "s_5cc51326edea5d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "913368d2-b0c9-4726-a9a0-21325174883e",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    },
+    "s_8479b4fa8ac092": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be8ce659-29ee-4da3-b1e3-499ec4b42eea",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0e255373822f24": 1,
+    "t_210f677b4db2a1": 1,
+    "t_30199febd3e1c8": 1,
+    "t_558ec3fe9789bc": 1,
+    "t_7e7e782d9b9455": 1,
+    "t_8874b658eb5e6d": 1,
+    "t_a9beb602427cb1": 1,
+    "t_bc54b111ce6ea9": 1,
+    "t_c0facdff537b4b": 1,
+    "t_f113c7e8f84e72": 1
+  }
+}

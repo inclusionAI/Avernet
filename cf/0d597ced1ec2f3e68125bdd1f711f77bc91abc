@@ -1,0 +1,21 @@
+apps/bcs-internal/Cargo.lock
+  s_e5c23c1e3b9778::t_ac0b19848a4c39 3032
+submodules/avernet
+  s_e5c23c1e3b9778::t_d2979b5444a500 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "cf0d597ced1ec2f3e68125bdd1f711f77bc91abc",
+  "prompts": {},
+  "sessions": {
+    "s_e5c23c1e3b9778": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ed6-e3f3-71f0-a749-39849e0c5786",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/__tests__/teclaw-model.test.ts
+  h_b601d8706f5d44 5,19,24-25,37-39,65
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/agent-tools/teclaw-model.ts
+  h_b601d8706f5d44 16-20,22,73,90
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/report-validation.ts
+  h_b601d8706f5d44 154
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/runtime-agent.ts
+  h_b601d8706f5d44 474
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/agent-service.test.ts
+  h_b601d8706f5d44 449
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/closed-loop.test.ts
+  h_b601d8706f5d44 773
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/bootstrap-context.ts
+  h_b601d8706f5d44 53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "6a932bab1411cb87bcd1c4b0b4d73b31185b6fdd",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

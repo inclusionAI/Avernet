@@ -1,0 +1,32 @@
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/column.py
+  h_a129abc57ede46 253-255,263,276
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/README.md
+  h_a129abc57ede46 1,6,8,10-14,16-18,23-25,27-29
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/__init__.py
+  h_a129abc57ede46 1
+apps/backend/tests/corp/di/test_local_k8s_column.py
+  h_a129abc57ede46 21-22,51,102-103,173,182,190
+apps/backend/tests/corp/plugins/prod/test_mcp_mock_http.py
+  h_a129abc57ede46 5,15-16,31-35
+apps/backend/tests/corp/plugins/test_cli_center.py
+  h_a129abc57ede46 20
+docs/specs/simulator-mcp-mocks.md
+  h_a129abc57ede46 15-21
+docs/specs/simulator-mcp-validation.md
+  h_a129abc57ede46 199
+simulator/modules/backend/config/application-local-k8s.yaml
+  h_a129abc57ede46 133,136
+simulator/modules/mock-services/README.md
+  h_a129abc57ede46 264-268
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2d6b89583aea55553beffdc1e83773e728554057",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

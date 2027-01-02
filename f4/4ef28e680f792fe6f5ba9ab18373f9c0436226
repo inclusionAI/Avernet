@@ -1,0 +1,31 @@
+apps/bcs/scripts/e2e-test/chat_a2a_gray_policy_story.py
+  s_178d917498defc::t_49604b6294d729 1-157
+apps/bcs/scripts/e2e-test/fixtures/print-config-default.json
+  s_178d917498defc::t_e4c760d751e2dc 394-403
+singlebox/modules/bcs_runtime_config.sh
+  s_178d917498defc::t_81d43631c9e31c 316-336
+apps/bcs/scripts/e2e-test/e2e.sh
+  s_178d917498defc::t_b62b1eda3ec71f 139-148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f44ef28e680f792fe6f5ba9ab18373f9c0436226",
+  "prompts": {},
+  "sessions": {
+    "s_178d917498defc": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "c91f58b9-3a72-4db8-80f1-e2f29e91f177",
+        "model": "glink/GLM-5.3:glink_domestic"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_49604b6294d729": 7,
+    "t_81d43631c9e31c": 7,
+    "t_b62b1eda3ec71f": 7,
+    "t_e4c760d751e2dc": 7
+  }
+}

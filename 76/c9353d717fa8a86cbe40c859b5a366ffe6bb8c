@@ -1,0 +1,26 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/SKILL.md
+  h_b601d8706f5d44 12,21,30
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/scripts/repair_v2.py
+  h_b601d8706f5d44 11-19
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/stage_output.py
+  h_b601d8706f5d44 20,22,43-48,126-127
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_repair_v2.py
+  h_b601d8706f5d44 75-89
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/repair-v2.test.ts
+  h_b601d8706f5d44 2-4,6-14,17-32
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/repair-v2.ts
+  h_b601d8706f5d44 3-5,7-15,17-32
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/session-recovery-runtime.ts
+  h_b601d8706f5d44 1,30,32,68-69,102-103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "76c9353d717fa8a86cbe40c859b5a366ffe6bb8c",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,43 @@
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ChatHeaderActions.tsx
+  s_11dc7822d62c7b::t_58e05c1f294df0 9,12,106-107
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatTaskEscort.tsx
+  s_11dc7822d62c7b::t_5f4435b6f8c8f7 1-21,27
+  s_11dc7822d62c7b::t_a2d331f1234ecc 22-26
+apps/frontend-nextgen/test/components/BotWorkshop/DebugChatPanel.header.test.tsx
+  s_11dc7822d62c7b::t_58e05c1f294df0 66,77
+  s_11dc7822d62c7b::t_ce551071b9be6f 91-101
+  s_11dc7822d62c7b::t_082da75b91d499 102
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatPanel.tsx
+  s_11dc7822d62c7b::t_58e05c1f294df0 5,263-269
+apps/frontend-nextgen/test/components/BotWorkshop/DebugChatTaskEscort.test.tsx
+  s_11dc7822d62c7b::t_57bd99bd58a3d3 1-240
+apps/frontend-nextgen/docs/task-escort-chat-demo.md
+  s_11dc7822d62c7b::t_58e05c1f294df0 34-46
+  s_11dc7822d62c7b::t_17d7a1681eb045 132-133
+apps/frontend-nextgen/src/components/Workspace/TaskEscortPanel/TaskEscortTrigger.tsx
+  s_11dc7822d62c7b::t_58e05c1f294df0 1-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f082b6a7f911e2e63b307b56b0605b71a787b18d",
+  "prompts": {},
+  "sessions": {
+    "s_11dc7822d62c7b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fd3-6d04-7043-865d-216292e01bfd",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_17d7a1681eb045": 6,
+    "t_57bd99bd58a3d3": 2,
+    "t_58e05c1f294df0": 4,
+    "t_5f4435b6f8c8f7": 2,
+    "t_a2d331f1234ecc": 4,
+    "t_ce551071b9be6f": 4
+  }
+}

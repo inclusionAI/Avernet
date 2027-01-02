@@ -1,0 +1,19 @@
+apps/bcs-internal/Cargo.lock
+  s_5b44cec08841c4::t_a6227ef42a9baf 2398
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "98c18facb774813c6f3e19e1760777fe258dd29b",
+  "prompts": {},
+  "sessions": {
+    "s_5b44cec08841c4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20bc3-1a1a-7d92-9cc9-503e72584124",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "仰望 <lifang.shen@antgroup.com>"
+    }
+  }
+}

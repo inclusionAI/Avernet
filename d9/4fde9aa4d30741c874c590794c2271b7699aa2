@@ -1,0 +1,30 @@
+apps/bcsfuse/tests/e2e/simulator/test_bcsfuse_simulator.py
+  h_9d7cfd405752f5 1-305
+apps/bcsfuse/tests/e2e/FEATURE-MAP.md
+  h_9d7cfd405752f5 1-15
+apps/evolverun/tests/e2e/test_clawweb_simulator.py
+  h_9d7cfd405752f5 1-242
+apps/bcsfuse/tests/e2e/simulator/conftest.py
+  h_9d7cfd405752f5 1-62
+apps/evolverun/tests/e2e/FEATURE-MAP.md
+  h_9d7cfd405752f5 1-6,10-18
+FEATURE-MAP.md
+  h_9d7cfd405752f5 11-12
+apps/evolverun/tests/e2e/conftest.py
+  h_9d7cfd405752f5 2-4,5-9,16,21-23,45
+tests/e2e/avernet_e2e/domain_registry.py
+  h_9d7cfd405752f5 576-577
+apps/bcsfuse/conftest.py
+  h_9d7cfd405752f5 14-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "d94fde9aa4d30741c874c590794c2271b7699aa2",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

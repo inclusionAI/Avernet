@@ -1,0 +1,19 @@
+apps/backend/tests/corp/plugins/prod/test_mcp_server_permission.py
+  s_0629f465324d43::t_9e35b60c3727db 7,14-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "50697d2a4b5eb01d017d057819f5792197a02b0f",
+  "prompts": {},
+  "sessions": {
+    "s_0629f465324d43": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20b92-28db-7ad1-ac92-b1d8c48c5ad9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

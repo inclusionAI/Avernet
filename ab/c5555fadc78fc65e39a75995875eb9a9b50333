@@ -1,0 +1,49 @@
+apps/bcs/crates/service-api/bcs-service-api/CONTEXT.md
+  s_d0f149fcb5c36e::t_db1ae235e54380 25-29
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/mod.rs
+  s_d0f149fcb5c36e::t_b6e6346d68c896 95
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/permission_request.rs
+  s_d0f149fcb5c36e::t_6d4dfc312bcc37 28-35,42-43,48,99-100
+apps/bcs/crates/services/bcs-bot-store/tests/support/candidate_friend_set_contract.rs
+  s_d0f149fcb5c36e::t_0d035f684d6330 41
+apps/bcs/crates/services/bcs-edge-permission-store/CONTEXT.md
+  s_d0f149fcb5c36e::t_faf5444863ed4a 165-166,215-235
+apps/bcs/crates/services/bcs-edge-permission-store/src/connect_write.rs
+  s_d0f149fcb5c36e::t_d85e7e412ee719 1-147
+apps/bcs/crates/services/bcs-edge-permission-store/src/lib.rs
+  s_d0f149fcb5c36e::t_3e7899625e7347 39,58
+apps/bcs/crates/services/bcs-edge-permission-store/src/memory.rs
+  s_d0f149fcb5c36e::t_d680dabe1fc1b1 36,534,550-562,589,679-688
+apps/bcs/crates/services/bcs-edge-permission-store/src/memory_tests.rs
+  s_d0f149fcb5c36e::t_bcecbf603f0da9 168,444-464
+apps/bcs/crates/services/bcs-edge-permission-store/src/requests.rs
+  s_d0f149fcb5c36e::t_b71d5118e8fb71 3-6,71,73-113,169,178,193-197,200-215,221-231,233,235,341-345,358-374,429-434,477,493,499,521
+apps/bcs/crates/services/bcs-edge-permission/src/connect.rs
+  s_d0f149fcb5c36e::t_c6271a05243495 28,34-48,513-531,545,547,549,568,587-588,643,645,647,666,685-686
+apps/bcs/crates/services/bcs-edge-permission/src/connect/lifecycle.rs
+  s_d0f149fcb5c36e::t_0913fd3ef5690a 66-71,134,137-138,162,167,179,198,210,273,373,429
+apps/bcs/crates/services/bcs-edge-permission/src/tests/atomic_lifecycle.rs
+  s_d0f149fcb5c36e::t_41258d4815e61c 220,550,636-638
+apps/bcs/crates/services/bcs-edge-permission/src/tests/connect_creation_regressions.rs
+  s_d0f149fcb5c36e::t_a14f6081339c03 1-182
+apps/bcs/crates/tools/bcs-admin/src/migrate_connect_creation_contract.rs
+  s_d0f149fcb5c36e::t_5e49a616e71152 1-112
+apps/bcs/crates/tools/bcs-admin/src/migrate_retire_chain_contract.rs
+  s_d0f149fcb5c36e::t_66397b1f8803e6 36-38,153,741-742
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "abc5555fadc78fc65e39a75995875eb9a9b50333",
+  "prompts": {},
+  "sessions": {
+    "s_d0f149fcb5c36e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fd0-1716-7a00-b2f2-6200d6c70636",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}

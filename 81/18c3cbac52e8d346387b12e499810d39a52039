@@ -1,0 +1,16 @@
+.github/CODEOWNERS
+  h_9d7cfd405752f5 188-190
+.github/auto-merge/backend.yml
+  h_9d7cfd405752f5 1-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "8118c3cbac52e8d346387b12e499810d39a52039",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

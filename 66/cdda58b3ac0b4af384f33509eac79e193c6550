@@ -1,0 +1,22 @@
+apps/bcs/crates/services/bcs-collaboration-store/src/run_snapshot_cache.rs
+  s_d90144add39067::t_946d047c08b87b 16-22,24,28-39,44,47-50,54,58-62,64-65,69-70,72-74,77,81-85,87,91-95,112,116,119-125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "66cdda58b3ac0b4af384f33509eac79e193c6550",
+  "prompts": {},
+  "sessions": {
+    "s_d90144add39067": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "02ace16e-4d03-4e9a-b874-82e0a03842f3",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_946d047c08b87b": 1
+  }
+}

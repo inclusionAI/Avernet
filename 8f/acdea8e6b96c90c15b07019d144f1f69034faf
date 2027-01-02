@@ -1,0 +1,27 @@
+tests/e2e/test_selector_domains.py
+  s_6dc51c33913a45::t_35922bf9c24e03 1,289-309
+tests/e2e/avernet_e2e/domain_registry.py
+  s_6dc51c33913a45::t_aa8f2bd1782613 23,552-563,592
+apps/evolverun/specs/2026-12-23-clawweb-recovery-aicoding/spec.md
+  s_6dc51c33913a45::t_aa8f2bd1782613 65-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "8facdea8e6b96c90c15b07019d144f1f69034faf",
+  "prompts": {},
+  "sessions": {
+    "s_6dc51c33913a45": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a6b9-02ec-78e0-b0ce-442a0fbfc587",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_35922bf9c24e03": 33,
+    "t_aa8f2bd1782613": 33
+  }
+}

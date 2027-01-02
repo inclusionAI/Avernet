@@ -1,0 +1,27 @@
+apps/baas/tests/unit/adapters/web/websocket/test_local_ws.py
+  s_a1960982537acd::t_8e6e386dc9e863 1408-1416,1422-1432,1434-1443,1447-1493
+apps/baas/src/secbaas/community/adapters/web/websocket/local_management_ws.py
+  s_a1960982537acd::t_99ea86f952576f 549-561,563-564,567-585
+  s_a1960982537acd::t_4af652c2cbe6a4 49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7fcdf7fed9fa76981928539f9c23e26ebe69e3d7",
+  "prompts": {},
+  "sessions": {
+    "s_a1960982537acd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ce54409-d84e-42da-963c-2643174a562c",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4af652c2cbe6a4": 1,
+    "t_8e6e386dc9e863": 1,
+    "t_99ea86f952576f": 1
+  }
+}

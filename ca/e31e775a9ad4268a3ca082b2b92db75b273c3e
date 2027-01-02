@@ -1,0 +1,24 @@
+singlebox/compat/bailian/README.md
+  s_57bbc6532d8464::t_dac10e50bdcd4a 121,134,136,141,167
+.github/workflows/bailian-engine-smoke.yml
+  s_57bbc6532d8464::t_dac10e50bdcd4a 270,302
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "cae31e775a9ad4268a3ca082b2b92db75b273c3e",
+  "prompts": {},
+  "sessions": {
+    "s_57bbc6532d8464": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bbba-893a-7970-812a-f22f51695c2c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卓人 <hx410025@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_dac10e50bdcd4a": 1
+  }
+}

@@ -1,0 +1,28 @@
+apps/backend/tests/community/core/devices/services/test_checked_file_reads.py
+  s_e889f63f4f0a69::t_7da4073294e5b7 197-268
+apps/backend/src/agentclaw/community/core/devices/services/baas_device_filesystem.py
+  s_e889f63f4f0a69::t_572b6278fe7aaa 403-428,430-436,454-471,473
+apps/backend/src/agentclaw/community/adapters/http/resources/file_router.py
+  s_e889f63f4f0a69::t_d35f191db5efd2 443-450
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c54cec8ca9dbdcf150758dfcd3d8064b04aaa7ed",
+  "prompts": {},
+  "sessions": {
+    "s_e889f63f4f0a69": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aaafd2f4-66e1-4f0d-8520-f023acba4d82",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_572b6278fe7aaa": 1,
+    "t_7da4073294e5b7": 1,
+    "t_d35f191db5efd2": 1
+  }
+}

@@ -1,0 +1,68 @@
+apps/bcs/scripts/e2e-runner/tests/test_edge_cleanup_receipts.py
+  h_63fb2d0a97db37 1-459
+apps/bcs/scripts/e2e-runner/tests/test_singlebox_temp_bots.py
+  h_63fb2d0a97db37 1-63
+apps/bcs/scripts/e2e-runner/tests/test_slow_judge_dual_registration.py
+  h_63fb2d0a97db37 1-91
+apps/bcs/scripts/e2e-runner/tests/test_tri_account_bindings.py
+  h_63fb2d0a97db37 1-726
+apps/bcs/scripts/e2e-runner/tests/test_tri_cleanup_gate.py
+  h_63fb2d0a97db37 1-114
+apps/bcs/scripts/e2e-runner/tests/test_tri_kit_catalog.py
+  h_63fb2d0a97db37 1-30
+apps/bcs/scripts/e2e-runner/tests/test_tri_kit_results.py
+  h_63fb2d0a97db37 1-48
+apps/bcs/scripts/e2e-runner/tests/test_tri_ordered_round.py
+  h_63fb2d0a97db37 1-149
+apps/bcs/scripts/e2e-runner/tests/test_tri_setup_stages.py
+  h_63fb2d0a97db37 1-133
+apps/bcs/scripts/e2e-runner/tests/test_tri_temp_lifecycle.py
+  h_63fb2d0a97db37 1-476
+apps/bcs/scripts/e2e-runner/tests/test_tri_temp_token.py
+  h_63fb2d0a97db37 1-87
+apps/bcs/scripts/e2e-runner/tests/test_tri_trio_lifecycle.py
+  h_63fb2d0a97db37 1-502
+apps/bcs/scripts/e2e-runner/tri_account/__init__.py
+  h_63fb2d0a97db37 1
+apps/bcs/scripts/e2e-runner/tri_account/__main__.py
+  h_63fb2d0a97db37 1-346
+apps/bcs/scripts/e2e-runner/tri_account/bindings.py
+  h_63fb2d0a97db37 1-262
+apps/bcs/scripts/e2e-runner/tri_account/capacity.py
+  h_63fb2d0a97db37 1-42
+apps/bcs/scripts/e2e-runner/tri_account/catalog.py
+  h_63fb2d0a97db37 1-91
+apps/bcs/scripts/e2e-runner/tri_account/edge_peers.py
+  h_63fb2d0a97db37 1-116
+apps/bcs/scripts/e2e-runner/tri_account/execute.py
+  h_63fb2d0a97db37 1-74
+apps/bcs/scripts/e2e-runner/tri_account/fresh.py
+  h_63fb2d0a97db37 1-380
+apps/bcs/scripts/e2e-runner/tri_account/issuer.py
+  h_63fb2d0a97db37 1-50
+apps/bcs/scripts/e2e-runner/tri_account/operator_trio.py
+  h_63fb2d0a97db37 1-159
+apps/bcs/scripts/e2e-runner/tri_account/order.py
+  h_63fb2d0a97db37 1-24
+apps/bcs/scripts/e2e-runner/tri_account/pool.py
+  h_63fb2d0a97db37 1-377
+apps/bcs/scripts/e2e-runner/tri_account/preflight.py
+  h_63fb2d0a97db37 1-233
+apps/bcs/scripts/e2e-runner/tri_account/results.py
+  h_63fb2d0a97db37 1-121
+apps/bcs/scripts/e2e-runner/tri_account/temp_token.py
+  h_63fb2d0a97db37 1-260
+apps/bcs/scripts/e2e-runner/tri_account_preprod_run.py
+  h_63fb2d0a97db37 1-999
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "86f51f10193308ad5a6a072ab84851de9a62c4c6",
+  "prompts": {},
+  "humans": {
+    "h_63fb2d0a97db37": {
+      "author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}

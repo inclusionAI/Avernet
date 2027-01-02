@@ -1,0 +1,16 @@
+apps/backend/tests/community/framework/coverage_baseline.txt
+  h_9d7cfd405752f5 164
+apps/backend/tests/e2e/legacy/test_bots.py
+  h_9d7cfd405752f5 96-99,102-105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6ebf988b5e39c37322b001d81603cc7a4a6972ae",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

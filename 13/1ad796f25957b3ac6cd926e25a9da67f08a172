@@ -1,0 +1,38 @@
+.github/workflows/taskguard-ci.yml
+  h_bb3ca6fb13c5df 6,43-44
+apps/evolverun/taskguard/docs/approval-snapshot-migration.md
+  h_bb3ca6fb13c5df 62-66
+apps/evolverun/taskguard/docs/flow-timeout-closeout.md
+  h_bb3ca6fb13c5df 106-110
+apps/evolverun/taskguard/src/card/approval-card-persistence.ts
+  h_bb3ca6fb13c5df 2,29-30,125-130,134-135,137,148,150,172-173
+apps/evolverun/taskguard/src/db/repositories/flow-run-lifecycle.ts
+  h_bb3ca6fb13c5df 1,12-13,15,20-21,23-78,87-88,90,93,100-101
+apps/evolverun/taskguard/src/db/repositories/flow-run-repository.ts
+  h_bb3ca6fb13c5df 1,156,213-215,244,257,263,381-382,390,392,407
+apps/evolverun/taskguard/src/db/repositories/node-execution-repository.ts
+  h_bb3ca6fb13c5df 6,8,10,227-232,243-275,278,294,302,324-325,335,346-347,352,363,365,367-368,383,402-403,405,412,427-428,430-431,433,445,450,452-455,559,592-606
+apps/evolverun/taskguard/src/db/repositories/run-log-repository.ts
+  h_bb3ca6fb13c5df 88,92-95,97-115,118
+apps/evolverun/taskguard/src/db/sqlite-database.ts
+  h_bb3ca6fb13c5df 7,10,14-15,27-29,34-53,55-60,62-67,77-81,84-121,125,127-130,132-141,144-155,160-189,191
+apps/evolverun/taskguard/tests/approval-card-persistence.test.ts
+  h_bb3ca6fb13c5df 83-84,86,90-148,230,333,335-336,342-345,349-350,357-362
+apps/evolverun/taskguard/tests/closeout-repositories-sqlite.test.ts
+  h_bb3ca6fb13c5df 6,11,22,264-447
+apps/evolverun/taskguard/tests/db/sqlite-transaction-isolation.test.ts
+  h_bb3ca6fb13c5df 1-178
+apps/evolverun/taskguard/tests/node-execution-repository-fence.test.ts
+  h_bb3ca6fb13c5df 1-327
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "131ad796f25957b3ac6cd926e25a9da67f08a172",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

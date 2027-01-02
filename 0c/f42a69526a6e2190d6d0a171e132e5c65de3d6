@@ -1,0 +1,25 @@
+apps/bcs/scripts/e2e-test/README.md
+  s_85afb465060104::t_5ebc14d4391d18 5-55
+apps/bcs/scripts/db_contract_e2e_coverage.sh
+  s_85afb465060104::t_446a9ee9510540 5-6,9-16,29-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0cf42a69526a6e2190d6d0a171e132e5c65de3d6",
+  "prompts": {},
+  "sessions": {
+    "s_85afb465060104": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6c20cabf-b050-4a8a-9a32-9c796baf5e8c",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_446a9ee9510540": 1,
+    "t_5ebc14d4391d18": 1
+  }
+}

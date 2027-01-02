@@ -1,0 +1,27 @@
+apps/backend/src/agentclaw/community/adapters/http/knowledge_management/content_router.py
+  s_980f88dc417414::t_089176c094d4ca 7,17,42-46
+apps/backend/src/agentclaw/community/adapters/http/knowledge_management/content_schemas.py
+  s_980f88dc417414::t_3ef35aca29ee1e 9-26
+apps/backend/src/agentclaw/community/adapters/knowledge_platform/content.py
+  s_980f88dc417414::t_d5fb95480a1657 67-74
+apps/backend/src/agentclaw/community/api/knowledge_content_service.py
+  s_980f88dc417414::t_1766226c86add6 44-49
+apps/backend/src/agentclaw/community/core/knowledge_management/README.md
+  s_980f88dc417414::t_16f456542236e9 274-300
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "1e54c542985671009248bc87c0ae12a1e52066f3",
+  "prompts": {},
+  "sessions": {
+    "s_980f88dc417414": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2967e-7078-7e30-90f8-9c830a6ee48c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "qiaoyifan <28057829+qiaoyifan@users.noreply.github.com>"
+    }
+  }
+}

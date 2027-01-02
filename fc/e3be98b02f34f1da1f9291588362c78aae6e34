@@ -1,0 +1,24 @@
+apps/backend/tests/community/plugins/prod/test_teclaw_device_filesystem.py
+  s_26b858e4be685f::t_1d9a0631d723a7 225-300
+apps/backend/src/agentclaw/community/core/devices/services/teclaw_device_filesystem.py
+  s_26b858e4be685f::t_456b0266872a9c 72-74,78-81,85-89,99,159-161,175-183,214-225,238-239,242-243
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fce3be98b02f34f1da1f9291588362c78aae6e34",
+  "prompts": {},
+  "sessions": {
+    "s_26b858e4be685f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "032d88a0-4478-4b17-904a-e491027f26d8",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1d9a0631d723a7": 1
+  }
+}

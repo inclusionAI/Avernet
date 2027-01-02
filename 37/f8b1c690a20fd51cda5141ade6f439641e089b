@@ -1,0 +1,19 @@
+apps/bcs/scripts/e2e-test/providers/judge.py
+  s_a99fff13d75687::t_fcbe898175449c 19,66,208
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "37f8b1c690a20fd51cda5141ade6f439641e089b",
+  "prompts": {},
+  "sessions": {
+    "s_a99fff13d75687": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d88-3e81-7a31-97e3-b251ff39d6f8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

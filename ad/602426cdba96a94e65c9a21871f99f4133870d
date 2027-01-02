@@ -1,0 +1,31 @@
+apps/bcs/scripts/ci/tests/test_e2e_deployment.py
+  s_3412f764dbe03b::t_86a305a5ed5352 1-52
+apps/bcs/scripts/e2e-test/README.md
+  s_3412f764dbe03b::t_0fcbe60e177670 8-23
+apps/bcs/scripts/e2e-test/a2a_story.py
+  s_3412f764dbe03b::t_8b00fb593bfade 14,34,294-299,302,835-836
+apps/bcs/scripts/e2e-test/agentpass_subbots_story.py
+  s_3412f764dbe03b::t_21208d6f9230c6 144-162,367
+apps/bcs/scripts/e2e-test/cli_error_paths_story.sh
+  s_3412f764dbe03b::t_660fc92df1f210 858,862-866,873-879
+apps/bcs/scripts/e2e-test/e2e.sh
+  s_3412f764dbe03b::t_ef94119e6109c4 24-28
+apps/bcs/scripts/e2e-test/stories.sh
+  s_3412f764dbe03b::t_6827e3ed49ef09 320-326
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ad602426cdba96a94e65c9a21871f99f4133870d",
+  "prompts": {},
+  "sessions": {
+    "s_3412f764dbe03b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278fc-b081-7bb1-9b1c-a6d523b51c3e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

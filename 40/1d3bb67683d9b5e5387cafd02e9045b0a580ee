@@ -1,0 +1,25 @@
+.gitmodules
+  s_edf35847d557ec::t_cf7c550fcab558 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "401d3bb67683d9b5e5387cafd02e9045b0a580ee",
+  "prompts": {},
+  "sessions": {
+    "s_edf35847d557ec": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "50f59a36-12f9-48f2-a670-f0cc6a53fb92",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_84fd753ee13179": 25,
+    "t_9a5ae332d3d88f": 27,
+    "t_ac67cfb62d418b": 27,
+    "t_cf7c550fcab558": 14
+  }
+}

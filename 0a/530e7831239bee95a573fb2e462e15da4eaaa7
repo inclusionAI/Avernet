@@ -1,0 +1,38 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/service_eval/schemas.py
+  h_8cf115709f234f 8,105-108,130-136
+apps/backend/src/agentclaw/community/core/service_bot/services/baas_request_id.py
+  h_8cf115709f234f 1-18
+apps/backend/src/agentclaw/community/core/service_bot/services/bot_build_service.py
+  h_8cf115709f234f 58,797-801
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/eval_publish_mixin.py
+  h_8cf115709f234f 81,131,157,159,161-162,178,180-182
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/operation_runner.py
+  h_8cf115709f234f 33
+apps/backend/src/agentclaw/community/core/service_bot/services/service_bot_eval_service.py
+  h_8cf115709f234f 371-399,418,478
+apps/backend/tests/community/adapters/http/openapi_v1/test_service_env_endpoints.py
+  h_8cf115709f234f 91-92,103,108
+apps/backend/tests/community/contracts/test_eval_env_target.py
+  h_8cf115709f234f 39-62
+apps/backend/tests/community/core/service_bot/services/publish_flow/test_eval_publish_external_params.py
+  h_8cf115709f234f 9,11,22-24,72-73,294-295,297-298,301,304,308-309,316-317,490-518
+apps/backend/tests/community/core/service_bot/services/test_bot_build_service_teclaw_routing.py
+  h_8cf115709f234f 10,15,134-157
+apps/backend/tests/community/core/service_bot/services/test_service_bot_eval_service.py
+  h_8cf115709f234f 530-569
+apps/backend/tests/community/endpoints/test_openapi_service_envs.py
+  h_8cf115709f234f 240,251
+apps/backend/tests/e2e/test_evaluation.py
+  h_8cf115709f234f 159-160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "0a530e7831239bee95a573fb2e462e15da4eaaa7",
+  "prompts": {},
+  "humans": {
+    "h_8cf115709f234f": {
+      "author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}

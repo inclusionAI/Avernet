@@ -1,0 +1,19 @@
+apps/backend/src/agentclaw/community/core/devices/services/baas_device_filesystem.py
+  s_d2106cc56ba96d::t_0d9fe32f86ef64 231-232,236,239-243,249-253,642-644,668
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "099c100e1ff7c272d8e972cfb721f6cc36c2ad7e",
+  "prompts": {},
+  "sessions": {
+    "s_d2106cc56ba96d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2648c88-45df-4275-906f-54a4f0981efa",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+apps/backend/src/agentclaw/community/core/desktop_bot/services/desktop_publish_lifecycle.py
+  s_aa52f8d7bf17a5::t_10af693cddfa6e 555-561,563,567
+apps/backend/tests/community/core/desktop_bot/services/test_desktop_bot_service.py
+  s_aa52f8d7bf17a5::t_78cda6d502fbe2 2989-3044
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d1f3834cc0628567f49b8b198a94f4a16bbacd17",
+  "prompts": {},
+  "sessions": {
+    "s_aa52f8d7bf17a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e439a9eb-e336-47ac-95c3-77153a8d8446",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_10af693cddfa6e": 1,
+    "t_78cda6d502fbe2": 1
+  }
+}

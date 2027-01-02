@@ -1,0 +1,21 @@
+apps/gateway/configs/application-prepub.yaml
+  s_369d72b275548c::t_69b21fb6c1de77 14
+apps/gateway/tests/test_oss_schema_catalog.py
+  s_369d72b275548c::t_69b21fb6c1de77 88,131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "1b808f0ec3b6e9db9361fdc10cec0e497d8aef49",
+  "prompts": {},
+  "sessions": {
+    "s_369d72b275548c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20cd8-fbe1-78d3-b5c0-47fd76c46499",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}

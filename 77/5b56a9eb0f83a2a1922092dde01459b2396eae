@@ -1,0 +1,32 @@
+apps/evolverun/clawweb/public/modules/clawinsight/docs/session-recovery-api.md
+  h_b601d8706f5d44 386-398
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-plan-observation.ts
+  h_b601d8706f5d44 1-3,12-17,20,24-25,29,42,45-47,49-50,63-100,102-103,107-108,111,119
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/notifications/dingtalk-sender.ts
+  h_b601d8706f5d44 9-10,87,96,101-102,104-106,109-110,115-120,122-126
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/intervention-result.test.ts
+  h_b601d8706f5d44 32-33,64-66,68,336-339,359,365,370-391
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/plan-notification.test.ts
+  h_b601d8706f5d44 7-8,17-27,31,33-34,43,47,57,136,240-547
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/bootstrap-context.ts
+  h_b601d8706f5d44 45-46
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/index.ts
+  h_b601d8706f5d44 67
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/plan-card.ts
+  h_b601d8706f5d44 1-167
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/plan-notification.ts
+  h_b601d8706f5d44 2,5-7,55,88-90,123-156
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-service.ts
+  h_b601d8706f5d44 292-293,483,491
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "775b56a9eb0f83a2a1922092dde01459b2396eae",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+apps/backend/tests/e2e/FEATURE-MAP.md
+  h_9d7cfd405752f5 81-83,91,112-113,137,162-165,192,200
+apps/backend/tests/e2e/legacy/test_bot_lifecycle_golden.py
+  h_9d7cfd405752f5 1-693
+apps/backend/tests/e2e/legacy/test_bot_recovery_golden.py
+  h_9d7cfd405752f5 1-575
+apps/backend/tests/e2e/legacy/test_chat_and_space_golden.py
+  h_9d7cfd405752f5 1-480
+apps/backend/tests/e2e/legacy/test_config_apply_golden.py
+  h_9d7cfd405752f5 1-530
+apps/backend/tests/e2e/legacy/test_identity_golden.py
+  h_9d7cfd405752f5 1-359
+apps/backend/tests/e2e/legacy/test_publication_delivery_golden.py
+  h_9d7cfd405752f5 1-519
+apps/backend/tests/e2e/legacy/test_publication_lifecycle_golden.py
+  h_9d7cfd405752f5 1-342
+apps/backend/tests/e2e/legacy/test_skills_golden.py
+  h_9d7cfd405752f5 1-320
+tests/e2e/avernet_e2e/domain_registry.py
+  h_9d7cfd405752f5 23-25,37,64,151,226,249-250,264,296,323,328,333
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "b7ea8fdf996896fd76541699e8cf25c41400e8b7",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

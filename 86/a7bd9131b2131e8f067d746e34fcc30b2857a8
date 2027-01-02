@@ -1,0 +1,138 @@
+apps/baas/configs/application-prepub.yaml
+  h_d4c664c87f7cc5 76-80
+apps/baas/configs/application-prod.yaml
+  h_d4c664c87f7cc5 75-78
+apps/baas/configs/application.yaml
+  h_d4c664c87f7cc5 59,132-135
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  h_d4c664c87f7cc5 757
+apps/backend/tests/corp/plugins/prod/test_rsi_arca_dispatch.py
+  h_d4c664c87f7cc5 403-404
+apps/backend/tests/corp/singlebox/test_cron_adapter_contract.py
+  h_d4c664c87f7cc5 139
+apps/bcs-internal/crates/plugins/bcs-channel-dingtalk/README.md
+  h_d4c664c87f7cc5 78,81-83,88-90,93-94,96
+apps/bcs-internal/crates/plugins/bcs-channel-dingtalk/src/inbound.rs
+  h_d4c664c87f7cc5 239-244,247,251-253,255-256,259-260,262-263,287-291,294
+apps/bcs-internal/crates/plugins/bcs-channel-dingtalk/src/lib.rs
+  h_d4c664c87f7cc5 208-209
+apps/bcs-internal/crates/plugins/bcs-channel-dingtalk/src/outbound.rs
+  h_d4c664c87f7cc5 23,48,204,210,215,231,847,850-859,871,1054,2510-2522,2531,2536,2547,2550,2562,2565,2602,2616
+apps/evolverun/clawweb-ais-base/tests/test_runtime_llm.py
+  h_d4c664c87f7cc5 71
+apps/evolverun/clawweb-skills/clawevolve-skills/README.md
+  h_d4c664c87f7cc5 7-8,31
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/SKILL.md
+  h_d4c664c87f7cc5 6,8,12,18-19,22,24,30-31,34-36
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/references/clawevolve-recovery-handbook/SKILL.md
+  h_d4c664c87f7cc5 1-6
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/scripts/run.sh
+  h_d4c664c87f7cc5 3,5
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/scripts/runtime_repair/base_entry.py
+  h_d4c664c87f7cc5 1,5-12,14
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/scripts/runtime_repair/mcp_server.py
+  h_d4c664c87f7cc5 1-31,34
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/scripts/runtime_repair/protocol.py
+  h_d4c664c87f7cc5 1,4,6-35,37-64,66-92
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/scripts/runtime_repair/runner.py
+  h_d4c664c87f7cc5 1-140
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/scripts/runtime_repair/workspace.py
+  h_d4c664c87f7cc5 1,4-5,7,10-30,32-35
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/tests/test_runtime_repair.py
+  h_d4c664c87f7cc5 1-2,4-7,9-98,100-154,158-160,175-260
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/execution.py
+  h_d4c664c87f7cc5 1,4,7,10,13
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/handbook.py
+  h_d4c664c87f7cc5 7,21
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/mcp_server.py
+  h_d4c664c87f7cc5 1,3-4,6-12,36-42,45-53,56-62,67-73,76-77
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/runner.py
+  h_d4c664c87f7cc5 8-9,11,14,17-18,138,144-147,152-177,179-180,182-215,217-247,249-272,277-280,283-286,288,291-298,300-360,362-427
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/workspace.py
+  h_d4c664c87f7cc5 3,28,30,32,53
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/references/ocb-context/README.md
+  h_d4c664c87f7cc5 5,72,86
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/references/runtime-capabilities.md
+  h_d4c664c87f7cc5 3,20,30,51,59,71
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/references/tool-contract.md
+  h_d4c664c87f7cc5 1,3,7,15-18,24,47,68,74,88
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/__init__.py
+  h_d4c664c87f7cc5 1
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/catalog.py
+  h_d4c664c87f7cc5 1-25
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/clawweb.py
+  h_d4c664c87f7cc5 10-11,67,75
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/execution.py
+  h_d4c664c87f7cc5 1,4-85
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/openclaw_adapter.py
+  h_d4c664c87f7cc5 1
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/session_files.py
+  h_d4c664c87f7cc5 21,90
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/stage_runner.py
+  h_d4c664c87f7cc5 1,3-61,63-147
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/tool_bridge.py
+  h_d4c664c87f7cc5 1,3,9-34,36-70,74-135,137-177,179-225,227-230,234,236,238,241
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/tool_schemas.py
+  h_d4c664c87f7cc5 44
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/workspace.py
+  h_d4c664c87f7cc5 33-34
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/tests/test_base_openclaw_state.py
+  h_d4c664c87f7cc5 29
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/tests/test_bootstrap_context_budget.py
+  h_d4c664c87f7cc5 11,21
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/tests/test_clawweb.py
+  h_d4c664c87f7cc5 88
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/tests/test_cron_session_files.py
+  h_d4c664c87f7cc5 21,30,38,45,52,61
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/tests/test_openclaw_adapter.py
+  h_d4c664c87f7cc5 19,23,79,477,813,841,857,1828,1841
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/tests/test_session_files.py
+  h_d4c664c87f7cc5 24,34,36,46,49,65,68,108,117,128,141,143,146,148,158,161-170
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/tests/test_workspace.py
+  h_d4c664c87f7cc5 14,77,82-83,89,104-105
+apps/evolverun/clawweb-skills/pytest.ini
+  h_d4c664c87f7cc5 2-3
+apps/evolverun/clawweb-skills/scripts/package_clawweb_ais_skills.sh
+  h_d4c664c87f7cc5 74,78,86,99-107,110-112
+apps/evolverun/clawweb-skills/scripts/package_internal_clawevolve_skills.sh
+  h_d4c664c87f7cc5 95
+apps/evolverun/clawweb-skills/tests/package_fixture.py
+  h_d4c664c87f7cc5 1,5,7,10-11,13-26
+apps/evolverun/clawweb-skills/tests/test_base_entry.py
+  h_d4c664c87f7cc5 8,139-142,145-150
+apps/evolverun/clawweb-skills/tests/test_release_version_contract.py
+  h_d4c664c87f7cc5 24,29,78
+apps/evolverun/clawweb-skills/tests/test_skill_packages.py
+  h_d4c664c87f7cc5 18,27-29,32-34,37-40,50,52,54,58-65,97,101,103-106
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/clawevolve-gateway-auth.test.ts
+  h_d4c664c87f7cc5 13,44-46,121,125-134
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/oc-trajectory-evidence.test.ts
+  h_d4c664c87f7cc5 2
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/recovery-owner-callback.test.ts
+  h_d4c664c87f7cc5 149-175
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/session-recovery-runtime.test.ts
+  h_d4c664c87f7cc5 19-20,22,77-88,91-93,111,124-126,128
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/shutdown.test.ts
+  h_d4c664c87f7cc5 115-116
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/body-parsers.ts
+  h_d4c664c87f7cc5 23
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/clawevolve-module-loader.ts
+  h_d4c664c87f7cc5 62
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_d4c664c87f7cc5 33-37,171,226,316,514,516,594-607,612,615,622-627,629-635,643-645,853-855
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/recovery-owner-callback.ts
+  h_d4c664c87f7cc5 3,11,25-26,28-29,32-33,36,50,58-59,63-64,66,69
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/session-recovery-runtime.ts
+  h_d4c664c87f7cc5 3-4,6,16,29-36,39,41-43,46-47,99-122,128,132,136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "86a7bd9131b2131e8f067d746e34fcc30b2857a8",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

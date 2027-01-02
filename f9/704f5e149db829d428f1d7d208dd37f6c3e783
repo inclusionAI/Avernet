@@ -1,0 +1,26 @@
+apps/bcs/scripts/e2e-test/session_lock_retry_story.py
+  s_439d672c7fa2a1::t_47944e4f89e1e0 177,180-185,188,206,214-218,220-224
+  s_439d672c7fa2a1::t_8d66d2b5cf2cbd 48-61,68-76
+  s_439d672c7fa2a1::t_60134472ecc699 156-158,163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f9704f5e149db829d428f1d7d208dd37f6c3e783",
+  "prompts": {},
+  "sessions": {
+    "s_439d672c7fa2a1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "32b2921f-1f35-4c49-815b-f1733b443b27",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_47944e4f89e1e0": 1,
+    "t_60134472ecc699": 1,
+    "t_8d66d2b5cf2cbd": 1
+  }
+}

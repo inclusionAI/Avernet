@@ -1,0 +1,43 @@
+autocoding/skills/teamclaw-pr-handoff-patrol/SKILL.md
+  s_9da511ce2f4505::t_9a77ec4758ffec 97
+autocoding/skills/teamclaw-pr-handoff-patrol/assets/scheduled-patrol-prompt.md
+  s_9da511ce2f4505::t_11482c733fb1d6 22
+autocoding/skills/teamclaw-pr-handoff-patrol/references/verifier-integration.md
+  s_9da511ce2f4505::t_a208657802dd26 9
+autocoding/skills/teamclaw-pr-handoff-patrol/references/vm-funnel.md
+  s_9da511ce2f4505::t_f240ebf0430ad4 7,13-20,60,64,76
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/test_verifier_integration.py
+  s_9da511ce2f4505::t_2eec134d736298 94,390
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verification_adapter.py
+  s_9da511ce2f4505::t_fa566ea728f030 23,238
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/full_stack.py
+  s_9da511ce2f4505::t_6e82e3f957c0db 1-243
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/remote_vm_funnel.py
+  s_9da511ce2f4505::t_d5a1a5b2d67d2f 178,195-229,387-388,414,456,466-469,473-474,483,491,509,514-523,536-540,543,545-552
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/vm_images.py
+  s_9da511ce2f4505::t_a9c9771172b645 53,58-60,86-87
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/vm_runtime.py
+  s_9da511ce2f4505::t_fd67fca1e8ddf7 8,11,32-34,120-122,129-134,139-144,146-149,151-156,163-164,185-186,188
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/vm_tests.py
+  s_9da511ce2f4505::t_59d6d794e49799 33-45,402-405,407-410,431-433,479,507-509
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_qr_stack.py
+  s_9da511ce2f4505::t_b846b832eaf623 1-195
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_vm_apply.py
+  s_9da511ce2f4505::t_a30718acecbdb9 137-138,144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "2adad1003d7bd1b194bf2fb37798bfd0055c0429",
+  "prompts": {},
+  "sessions": {
+    "s_9da511ce2f4505": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27df5-4770-7271-bd19-940d2d3d5d92",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,54 @@
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/public-approval-consumption-auth.test.ts
+  h_bb3ca6fb13c5df 342-343,348-351,357
+apps/evolverun/clawweb/public/app/clawweb/server/public-bootstrap.ts
+  h_bb3ca6fb13c5df 287
+apps/evolverun/clawweb/public/modules/workflow/docs/approval-handler-visibility.md
+  h_bb3ca6fb13c5df 14-38,45-53
+apps/evolverun/clawweb/public/modules/workflow/docs/approval-workbench.md
+  h_bb3ca6fb13c5df 118-119,243-244
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/approval-card-repository.ts
+  h_bb3ca6fb13c5df 49,253-272,274-275,306-308,310
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/internal-approval-card-snapshots.test.ts
+  h_bb3ca6fb13c5df 30-31,38-39,41-45,192,200-337
+apps/evolverun/clawweb/public/modules/workflow/server/routes/approval-read-origin.ts
+  h_bb3ca6fb13c5df 2,12,33,35-37,42
+apps/evolverun/clawweb/public/modules/workflow/server/routes/approval.ts
+  h_bb3ca6fb13c5df 5-8,17,22,44-45,46-47,51-73,164-166,191,227-229,275
+apps/evolverun/clawweb/public/modules/workflow/web/api/approval-notification.ts
+  h_bb3ca6fb13c5df 1-9
+apps/evolverun/clawweb/public/modules/workflow/web/components/ApprovalNodeDetails.tsx
+  h_bb3ca6fb13c5df 3,6,8,52,98-101
+apps/evolverun/clawweb/public/modules/workflow/web/components/ApprovalNotificationPeople.tsx
+  h_bb3ca6fb13c5df 1-18
+apps/evolverun/clawweb/public/modules/workflow/web/components/ApprovalPanel.tsx
+  h_bb3ca6fb13c5df 2,4,25,79-83
+apps/evolverun/clawweb/public/modules/workflow/web/components/ApprovalSlidePanel.tsx
+  h_bb3ca6fb13c5df 2,8,46,176-181,417-420
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/ApprovalNodeDetails.test.tsx
+  h_bb3ca6fb13c5df 6,15,21,58,64,161-172
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/ApprovalPanel.test.tsx
+  h_bb3ca6fb13c5df 1-34
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/ApprovalSlidePanelAuth.test.tsx
+  h_bb3ca6fb13c5df 36-37,54-56,65-93
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/ApprovalWorkbenchFields.tsx
+  h_bb3ca6fb13c5df 1-2,5,11,31
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/ApprovalWorkbench.roles.test.tsx
+  h_bb3ca6fb13c5df 19,152,158,170-186
+apps/evolverun/clawweb/public/modules/workflow/web/pages/Approval.tsx
+  h_bb3ca6fb13c5df 2,53
+apps/evolverun/clawweb/public/modules/workflow/web/pages/ApprovalDetails.tsx
+  h_bb3ca6fb13c5df 1-4,54,57-97,99-108,110-111,113-116,118-123,125-128,130-140
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/ApprovalDisplay.test.tsx
+  h_bb3ca6fb13c5df 4,93-111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e7dc76aa497e095e2ce232fc6fe97da979681d9f",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

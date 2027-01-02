@@ -1,0 +1,32 @@
+apps/baas/src/secbaas/community/core/service/bot_run/_baas_service.py
+  s_9796aa81d36ad8::t_b051e6c6dc5b69 1157
+apps/baas/src/secbaas/community/core/service/bot_run/_claw_service.py
+  s_9796aa81d36ad8::t_7b9771ea31f856 774
+apps/baas/tests/unit/core/service/bot_run/test_baas_service.py
+  s_9796aa81d36ad8::t_b977db6c8c8d12 3762,3769-3772
+apps/baas/tests/unit/core/service/bot_run/test_claw_service.py
+  s_9796aa81d36ad8::t_1fdf1665a6a7e9 864,870-873
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0b8116d9738bacd5c560672af44e04f9971e347b",
+  "prompts": {},
+  "sessions": {
+    "s_9796aa81d36ad8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0dc5f445-b249-4f84-8bde-112e0dcd6137",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1fdf1665a6a7e9": 1,
+    "t_7b9771ea31f856": 1,
+    "t_b051e6c6dc5b69": 1,
+    "t_b977db6c8c8d12": 1,
+    "t_bb500261649c4a": 1
+  }
+}

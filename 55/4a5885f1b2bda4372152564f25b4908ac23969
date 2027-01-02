@@ -1,0 +1,16 @@
+simulator/AGENTS.md
+  h_a129abc57ede46 1038-1044
+simulator/modules/backend/sql/seed.sql
+  h_a129abc57ede46 1,11-12,71-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "554a5885f1b2bda4372152564f25b4908ac23969",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

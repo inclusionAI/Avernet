@@ -1,0 +1,58 @@
+apps/backend/src/agentclaw/community/core/devices/services/device_read_errors.py
+  s_e917e57d151dac::t_56c793bdde5619 18-27
+apps/backend/tests/community/endpoints/test_runtime_unavailability.py
+  s_e917e57d151dac::t_ea2acd05116d63 30,33,35,37-38
+  s_e917e57d151dac::t_0282a19fc74893 34,36
+  s_e917e57d151dac::t_31dcd82651b886 26-29,31-32,39-41,44-45,48,56,58-59
+  s_e917e57d151dac::t_70e0c0003a858f 42-43,46-47,49-55,57
+apps/backend/src/agentclaw/community/core/devices/services/baas_device_filesystem.py
+  s_e917e57d151dac::t_ce7e64eb4f3f4f 359-374
+apps/backend/src/agentclaw/community/adapters/http/resources/legacy_storage.py
+  s_e917e57d151dac::t_8dbc2846cfb22c 74-78,82-85
+apps/backend/src/agentclaw/community/core/devices/services/README.md
+  s_e917e57d151dac::t_e4b01af77bc210 93-97
+apps/backend/tests/community/endpoints/test_legacy_resource_reads.py
+  s_e917e57d151dac::t_16c5a69dda9464 482-509
+apps/backend/src/agentclaw/community/adapters/http/resources/file_router.py
+  s_e917e57d151dac::t_054b1c87dc6da1 266-270
+apps/backend/tests/community/plugins/prod/test_baas_device_filesystem.py
+  s_e5fb99f3e601b7::t_8364c7420a0366 409-410
+  s_e917e57d151dac::t_045b395897d320 300,302-307,326-408
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9ea09bed87668648626732076c1d72cec73c5795",
+  "prompts": {},
+  "sessions": {
+    "s_e5fb99f3e601b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9a535307-7521-43ce-8938-c6cce84b7cba",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    },
+    "s_e917e57d151dac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9ead6d81-c545-41ba-afe0-4c20cb413ed5",
+        "model": "GLM-5.3"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_0282a19fc74893": 1,
+    "t_045b395897d320": 1,
+    "t_054b1c87dc6da1": 1,
+    "t_16c5a69dda9464": 1,
+    "t_31dcd82651b886": 1,
+    "t_56c793bdde5619": 1,
+    "t_70e0c0003a858f": 1,
+    "t_8dbc2846cfb22c": 1,
+    "t_ce7e64eb4f3f4f": 1,
+    "t_e4b01af77bc210": 1,
+    "t_ea2acd05116d63": 1
+  }
+}

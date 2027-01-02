@@ -1,0 +1,18 @@
+apps/bcs-internal/Cargo.lock
+  h_17d626b26a0ddc 1413,1420,2767
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/cell.rs
+  h_17d626b26a0ddc 8,11-12,21-27,32,67,71-76,85-87,90,94-98
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  h_17d626b26a0ddc 12,201,260
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "befae99cef6cae617eb5298a344336259eb9982c",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "6a29a539a6f3eb9314483a92fe601072f45f8f98",
+  "prompts": {},
+  "sessions": {
+    "s_a99fff13d75687": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d88-3e81-7a31-97e3-b251ff39d6f8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_189731bb2b1430": 33,
+    "t_4d648b1373ddfe": 33,
+    "t_69d434e20a67f8": 33,
+    "t_dbce0622a325e9": 33
+  }
+}

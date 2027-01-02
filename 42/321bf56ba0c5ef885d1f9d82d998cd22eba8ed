@@ -1,0 +1,28 @@
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/aistudio-train-watch-repository.ts
+  s_cdce6b38ff6c35::t_5e1bd261568cc8 7,41,61,117,138
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/aistudio-train-manual-audit-repository.ts
+  s_cdce6b38ff6c35::t_5e1bd261568cc8 1,42,52
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/aistudio-train-state.ts
+  s_cdce6b38ff6c35::t_5e1bd261568cc8 80-111,123-129,132,134-145,148-153
+  s_cdce6b38ff6c35::t_d61b755e84be52 112-122,130-131,133
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/aistudio-train-state-schema.test.ts
+  s_cdce6b38ff6c35::t_b2ad8f0b5d6518 7,14-17,84,97-123,211-238,240-242,251-283,290,295,301,303,306,309-310
+  s_cdce6b38ff6c35::t_ae2d941ce1ebf9 286,296-297,299,307-308,312-347
+  s_cdce6b38ff6c35::t_63488808937402 284-285,287-289,291-294,298,300,302,304-305,311
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "42321bf56ba0c5ef885d1f9d82d998cd22eba8ed",
+  "prompts": {},
+  "sessions": {
+    "s_cdce6b38ff6c35": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a1c-5878-7620-8cf5-0a14892beb4f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

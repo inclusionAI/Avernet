@@ -1,0 +1,28 @@
+apps/baas/src/secbaas/enterprise/plugins/a2a/remote_client.py
+  s_180588b47d804b::t_f81d4d24b676b1 69-70
+  s_180588b47d804b::t_66eae01e7c53d7 41-42
+  s_180588b47d804b::t_f8b363f4873c58 68,77
+apps/baas/tests/unit/plugins/a2a/test_sdk_plugin.py
+  s_180588b47d804b::t_98e9630aec25d6 353-385
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7ab984ffc2b33bd8e799cc59984fe0d92b056501",
+  "prompts": {},
+  "sessions": {
+    "s_180588b47d804b": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "d02766a3-0bf1-4bb4-babe-d643bba2eedd",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_66eae01e7c53d7": 2,
+    "t_f306fe55d7ebb2": 2,
+    "t_f81d4d24b676b1": 2
+  }
+}

@@ -1,0 +1,14 @@
+singlebox/verity/test_bot_lifecycle.py
+  h_63fb2d0a97db37 17-19,69,104-105,133,136,235-236
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "6750b23a4f2191ec0d93580b7e86a9a854adfa45",
+  "prompts": {},
+  "humans": {
+    "h_63fb2d0a97db37": {
+      "author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}

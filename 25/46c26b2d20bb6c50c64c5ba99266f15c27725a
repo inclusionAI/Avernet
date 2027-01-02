@@ -1,0 +1,27 @@
+apps/backend/src/agentclaw/community/adapters/http/error_logging.py
+  s_4847732fa82ff3::t_a2f55b221d6b5a 47-50
+  s_4847732fa82ff3::t_30ef2502443bb6 336-360,366-375,379-381
+apps/backend/tests/community/adapters/http/test_error_logging.py
+  s_4847732fa82ff3::t_c436ab05f2cf3c 338-396
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2546c26b2d20bb6c50c64c5ba99266f15c27725a",
+  "prompts": {},
+  "sessions": {
+    "s_4847732fa82ff3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0dd26eb6-711f-4c1d-97d7-7058ed636a65",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_30ef2502443bb6": 1,
+    "t_a2f55b221d6b5a": 1,
+    "t_c436ab05f2cf3c": 1
+  }
+}

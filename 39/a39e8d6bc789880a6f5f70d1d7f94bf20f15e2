@@ -1,0 +1,81 @@
+apps/frontend-nextgen/test/components/Workspace/ToolSteps/ToolStepsView.test.tsx
+  s_3bdecea1894f33::t_3f1d35a5255e63 28
+  s_b1ff474e16fbaa::t_e948f59cc0c609 1-26,29-111,113-193
+  s_b1ff474e16fbaa::t_0570b14d47aec1 112
+  s_3bdecea1894f33::t_57de3f9c92cb32 27
+apps/frontend-nextgen/src/components/Workspace/ToolSteps/ThinkingRow.tsx
+  s_b1ff474e16fbaa::t_b38d8e06be1084 1-70
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/GroupChatBubble.tsx
+  s_b1ff474e16fbaa::t_29a4dd158f1335 3
+  s_b1ff474e16fbaa::t_6444279a93f54b 111-112
+apps/frontend-nextgen/test/components/Workspace/CodeBlock/chatCodeBlockWiring.test.tsx
+  s_239e9d6008c080::t_0143ffa17bc48e 58,71
+apps/frontend-nextgen/src/components/Workspace/ToolSteps/index.ts
+  s_b1ff474e16fbaa::t_9e68e4f7d2e367 1-3
+apps/frontend-nextgen/src/components/Workspace/ToolSteps/toolStepsPresentation.ts
+  s_b1ff474e16fbaa::t_de311503513053 1-167
+apps/frontend-nextgen/src/components/Workspace/ToolSteps/toolStepsPlugin.ts
+  s_b1ff474e16fbaa::t_f424fcd4ba926d 1-13
+apps/frontend-nextgen/src/components/Workspace/ToolSteps/ToolStepsView.tsx
+  s_b1ff474e16fbaa::t_83c49600c48eea 1-3,5-104,106-121,129-198
+  s_b1ff474e16fbaa::t_6e5d8d3acecc57 105,122-124
+  s_b1ff474e16fbaa::t_2db7c2deecc774 4
+  s_b1ff474e16fbaa::t_cef39e956a34da 125-128
+apps/frontend-nextgen/test/pages/Workspace/GroupChatPane.test.tsx
+  s_239e9d6008c080::t_0143ffa17bc48e 557
+apps/frontend-nextgen/src/components/Workspace/ChatPanel/ChatMessageList.tsx
+  s_b1ff474e16fbaa::t_aaec91e62a48e5 200
+  s_b1ff474e16fbaa::t_2e0ea34372bbac 6
+  s_b1ff474e16fbaa::t_c80761ac06aaec 33-35
+  s_b1ff474e16fbaa::t_cb3ba5fb638dc4 203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "39a39e8d6bc789880a6f5f70d1d7f94bf20f15e2",
+  "prompts": {},
+  "sessions": {
+    "s_239e9d6008c080": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "scheduled-task-ee341501-6400-40a1-9a12-6512068ef58a",
+        "model": "codefuse_official_channel/GLM-5.3"
+      },
+      "human_author": "fengtai <fengtai.xmy@antgroup.com>"
+    },
+    "s_3bdecea1894f33": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "99a942a4-e161-4157-b111-3e0fa0a813f4",
+        "model": "codefuse_official_channel/GLM-5.4-SPOT:glink_domestic"
+      },
+      "human_author": null
+    },
+    "s_b1ff474e16fbaa": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "2310aeff-5b51-411c-bc5a-7fe7a5fb3eb2",
+        "model": "codefuse_official_channel/GLM-5.4-SPOT:glink_domestic"
+      },
+      "human_author": "fengtai <fengtai.xmy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_29a4dd158f1335": 43,
+    "t_2db7c2deecc774": 43,
+    "t_2e0ea34372bbac": 43,
+    "t_3f1d35a5255e63": 46,
+    "t_57de3f9c92cb32": 46,
+    "t_6444279a93f54b": 43,
+    "t_6e5d8d3acecc57": 43,
+    "t_83c49600c48eea": 43,
+    "t_9e68e4f7d2e367": 43,
+    "t_aaec91e62a48e5": 43,
+    "t_b38d8e06be1084": 43,
+    "t_c80761ac06aaec": 43,
+    "t_cb3ba5fb638dc4": 43,
+    "t_cef39e956a34da": 43,
+    "t_de311503513053": 43,
+    "t_f424fcd4ba926d": 43
+  }
+}

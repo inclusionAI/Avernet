@@ -1,0 +1,14 @@
+simulator/modules/baas/config/application-dev.yaml
+  h_a129abc57ede46 49-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "1e61529c21525f8b2e8a8a14d592852e63dc41b2",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

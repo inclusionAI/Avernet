@@ -1,0 +1,19 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-bound-publication.test.ts
+  s_63c447fadef1b6::t_78fc99bae4a437 12,30-32,38,40-41,44-46,51-56,60,87,135-233,340,347-348,363-369
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "241efffa3d4e7888fa4ea1fa33be5689a6bb72ea",
+  "prompts": {},
+  "sessions": {
+    "s_63c447fadef1b6": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "a192acf3-d089-4744-bd79-a6993ea2aa6e",
+        "model": "codefuse_official_channel/GLM-5.3:glink_domestic"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+apps/bcs/crates/services/bcs-session-store/tests/mysql_session_lock_wait.rs
+  s_707080cbfed6a4::t_b3c5bb036a4abb 28-30
+  s_707080cbfed6a4::t_dd008ea8c0dab4 362-371,374-508
+  s_707080cbfed6a4::t_70722c5da7e506 20-27,31
+  s_707080cbfed6a4::t_01294356ffa80a 372-373
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d0e581bc1962ba1e89cbf15dd685f3765f428d33",
+  "prompts": {},
+  "sessions": {
+    "s_707080cbfed6a4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "45737d51-9a31-41a5-a1c9-300b605d67bf",
+        "model": "GLM-5.2"
+      },
+      "human_author": "juangua.swj <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_01294356ffa80a": 1,
+    "t_70722c5da7e506": 1,
+    "t_b3c5bb036a4abb": 1,
+    "t_dd008ea8c0dab4": 1
+  }
+}

@@ -1,0 +1,24 @@
+apps/bcs/crates/adapters/ws/bcs-ws/src/bot/handler.rs
+  s_7440237054332f::t_64c811da6317c0 605-606
+  s_7440237054332f::t_b62b9955552df6 446-449,480-482
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ee495c84a8295a7d068a7c7e6a80757cad4eafad",
+  "prompts": {},
+  "sessions": {
+    "s_7440237054332f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f882779a-c596-45ef-a113-4d1ba78239a7",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_64c811da6317c0": 1,
+    "t_b62b9955552df6": 1
+  }
+}

@@ -1,0 +1,51 @@
+apps/bcs/crates/bootstrap/bcs/src/friend_connect_notification.rs
+  s_146bc90a7ec3a7::t_c449a3bb48664f 533,565,602,622,641,659,679,694,723,731,755,780,794,838,859,883,917,960,989,1014,1060,1066,1085,1090,1096-1125,1128-1132,1149
+  s_146bc90a7ec3a7::t_8827b81acd6025 1093-1095
+  s_146bc90a7ec3a7::t_e32108b57f4bf8 7-8
+  s_146bc90a7ec3a7::t_3a52423191089f 316-317,321
+  s_146bc90a7ec3a7::t_06f01a1dd51a19 144-153,232-234,261-315,318-320,322-332,370-389
+  s_146bc90a7ec3a7::t_969102e058be3d 1091-1092
+apps/bcs/crates/service-api/bcs-service-api/src/port/mod.rs
+  s_146bc90a7ec3a7::t_a20190ba115c27 77-78
+apps/bcs/crates/services/bcs-edge-permission/src/connect.rs
+  s_146bc90a7ec3a7::t_612b45276bb9a2 25-26,477-480,492,543-569,571-588
+  s_146bc90a7ec3a7::t_68e2140032d54e 481-491,505
+  s_146bc90a7ec3a7::t_20ed64d2cb2c8d 570
+  s_146bc90a7ec3a7::t_99873dc5574a0a 589
+apps/bcs/crates/service-api/bcs-service-api/src/port/friend_connect_notification.rs
+  s_146bc90a7ec3a7::t_fe90c768bc2f4f 21-45,73-76
+apps/bcs/crates/services/bcs-edge-permission/src/tests/notifications.rs
+  s_146bc90a7ec3a7::t_630648f6586fe2 88-95,146-161
+apps/bcs/crates/bootstrap/bcs/src/friend_connect_notification/legacy_bot.rs
+  s_146bc90a7ec3a7::t_0b824ecf309281 128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a1f3d96f0b5b57de0627a3c78eb222a4bb8fa8b8",
+  "prompts": {},
+  "sessions": {
+    "s_146bc90a7ec3a7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c6e0-e59a-7240-bb5e-04bb34da252b",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_06f01a1dd51a19": 1,
+    "t_20ed64d2cb2c8d": 1,
+    "t_3a52423191089f": 1,
+    "t_612b45276bb9a2": 1,
+    "t_630648f6586fe2": 1,
+    "t_68e2140032d54e": 1,
+    "t_8827b81acd6025": 1,
+    "t_a20190ba115c27": 1,
+    "t_c449a3bb48664f": 1,
+    "t_dcf4b2575ad04d": 1,
+    "t_e32108b57f4bf8": 1,
+    "t_fe90c768bc2f4f": 1
+  }
+}

@@ -1,0 +1,35 @@
+apps/backend/tests/community/core/skill_center/test_per_domain_skill_reconcile_degradation.py
+  s_fcb022247333b0::t_ef639b6ac07121 86-98
+  s_fcb022247333b0::t_6e4a6b1a292757 1089-1109,1111-1117
+  s_fcb022247333b0::t_468e32b92d4711 1259-1439
+  s_6b40c84b7b4194::t_e3311846d6ca4f 1258
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c3c7782f3bf32e7d76f58e44d978ca11aec09dc1",
+  "prompts": {},
+  "sessions": {
+    "s_6b40c84b7b4194": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0fffba8a-281b-4c9f-87a4-a227ae974623",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    },
+    "s_fcb022247333b0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2df65d0-fcfc-41a3-b3fb-064ca217d537",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_468e32b92d4711": 1,
+    "t_6e4a6b1a292757": 1,
+    "t_ef639b6ac07121": 1
+  }
+}

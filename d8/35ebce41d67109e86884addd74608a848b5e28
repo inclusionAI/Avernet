@@ -1,0 +1,19 @@
+submodules/avernet
+  s_cd12323f2fe56c::t_15104f931fddd5 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d835ebce41d67109e86884addd74608a848b5e28",
+  "prompts": {},
+  "sessions": {
+    "s_cd12323f2fe56c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_cd12323f2fe56c",
+        "model": "unknown"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

@@ -1,0 +1,35 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair/references/runtime-capabilities.md
+  s_d53263993a86f6::t_67fbddb3da789e 51
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair/references/tool-contract.md
+  s_d53263993a86f6::t_67fbddb3da789e 107
+  s_d53263993a86f6::t_d09cf228642ed2 94
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-recovery-handbook/common/mcp/handbook.md
+  s_d53263993a86f6::t_8f2966e3509a43 64,67
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair/scripts/repair_runtime/tool_schemas.py
+  s_d53263993a86f6::t_9fc925d6024555 44,127,130
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair/scripts/repair_runtime/tool_validation.py
+  s_d53263993a86f6::t_aee779d396bd78 103,133
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_tool_modes.py
+  s_d53263993a86f6::t_235e05eba3dc3a 91-92,97-109
+apps/evolverun/clawweb/scripts/ci/mcp-schema-command.integration.mjs
+  s_d53263993a86f6::t_19eb732be76526 23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9516032da2e4e58c28384f9cea0d91baa43bfdb9",
+  "prompts": {},
+  "sessions": {
+    "s_d53263993a86f6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26466-147f-7d90-92a2-8a48d2890e95",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_67fbddb3da789e": 33
+  }
+}

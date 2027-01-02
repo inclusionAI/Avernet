@@ -1,0 +1,21 @@
+apps/frontend-nextgen/test/components/BotWorkshop/CapabilitySetManager.cli.test.tsx
+  s_59cb022e2981ea::t_af1caee3cb7f49 131-136
+apps/frontend-nextgen/test/pages/BotWorkshop/DetailPanelContent.cli.test.tsx
+  s_59cb022e2981ea::t_97a2b7f746b29b 7,10-11,34,36-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "04c1eefba80500b08c20949d8fa92202042b5cdb",
+  "prompts": {},
+  "sessions": {
+    "s_59cb022e2981ea": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27dfa-3c8c-7761-83cd-1fcd077474ae",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

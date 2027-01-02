@@ -1,0 +1,72 @@
+apps/bcs/migrations/mysql/056_event_scope_epoch_backfill.sql
+  s_d8ad75dab67198::t_58c6522b1e8b68 17-22
+apps/bcs/crates/plugin-api/bcs-db-api/src/lib.rs
+  s_d8ad75dab67198::t_85e61a9a97b490 129-133,136-137,140-147,150-151
+  s_d8ad75dab67198::t_b7aaa56f1e77ea 243-274
+  s_d8ad75dab67198::t_b195bda76f79da 70-87
+  s_d8ad75dab67198::t_98057ef9ebe507 154-156,160,162-166
+apps/bcs/crates/plugins/bcs-db-mysql/src/manager.rs
+  s_d8ad75dab67198::t_399d3efca425f0 443-445,449-451,455-456
+  s_d8ad75dab67198::t_1fc2dd25bdc310 239-247,253-255
+  s_d8ad75dab67198::t_963b9f90e92c85 769-778
+  s_d8ad75dab67198::t_f6244852927393 1082
+  s_d8ad75dab67198::t_e8fa91d3e9e4f4 461-491
+  s_d8ad75dab67198::t_a010f6940f1479 719-723,725-726,728
+  s_d8ad75dab67198::t_99089d953a2bcb 724,727,729-733
+  s_d8ad75dab67198::t_e11470a6d5c1ba 457,1044-1081,1083-1099
+apps/bcs/crates/services/bcs-message-store/src/mysql_tests.rs
+  s_d8ad75dab67198::t_36d0165f4309be 6
+  s_d8ad75dab67198::t_507dcbd0d47c0d 586-706
+apps/bcs/crates/services/bcs-edge-permission-store/src/directed/mod.rs
+  s_d8ad75dab67198::t_b229b461dc0b47 208
+apps/bcs/crates/services/bcs-message-store/src/mysql.rs
+  s_d8ad75dab67198::t_18385dd88b05b1 346-488
+  s_d8ad75dab67198::t_eecc3ad5f01e5b 619
+apps/bcs/migrations/sqlite/052_event_scope_epoch_backfill.sql
+  s_d8ad75dab67198::t_541a46bb3bd53e 7-11
+apps/bcs/crates/plugin-api/bcs-db-api/src/transaction.rs
+  s_d8ad75dab67198::t_efe5d391a74ea7 558-609
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3826d118ff0e75acd3ee53a624be711eaa22d8a6",
+  "prompts": {},
+  "sessions": {
+    "s_d8ad75dab67198": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "21236c72-15b0-4e1b-b1cd-9b90a24e616c",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_14934c07366514": 1,
+    "t_18385dd88b05b1": 1,
+    "t_1fc2dd25bdc310": 1,
+    "t_36d0165f4309be": 1,
+    "t_399d3efca425f0": 1,
+    "t_507dcbd0d47c0d": 1,
+    "t_53af5840e77861": 1,
+    "t_541a46bb3bd53e": 1,
+    "t_560fcfed17bd64": 1,
+    "t_58c6522b1e8b68": 1,
+    "t_72aa500ac6754e": 1,
+    "t_85e61a9a97b490": 1,
+    "t_963b9f90e92c85": 1,
+    "t_98057ef9ebe507": 1,
+    "t_99089d953a2bcb": 1,
+    "t_a010f6940f1479": 1,
+    "t_a9f98817308347": 1,
+    "t_b195bda76f79da": 1,
+    "t_b229b461dc0b47": 1,
+    "t_b7aaa56f1e77ea": 1,
+    "t_e11470a6d5c1ba": 1,
+    "t_e8fa91d3e9e4f4": 1,
+    "t_eecc3ad5f01e5b": 1,
+    "t_efe5d391a74ea7": 1,
+    "t_f6244852927393": 1
+  }
+}

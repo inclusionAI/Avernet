@@ -1,0 +1,21 @@
+apps/backend/docs/arch/generated/dependents.md
+  s_0c2c33cfe0f596::t_29031c506b7bf3 455
+apps/backend/src/agentclaw/community/core/evolution_runs/README.md
+  s_0c2c33cfe0f596::t_badd7a89c8541c 99-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "36b5e4aa5470c284291827a0967af11a3eb5ec49",
+  "prompts": {},
+  "sessions": {
+    "s_0c2c33cfe0f596": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28886-39ee-7ab3-b3a3-338a6263cf8c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

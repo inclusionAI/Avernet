@@ -1,0 +1,53 @@
+apps/backend/src/agentclaw/community/core/mcp/services/sync_service.py
+  s_184e0fd69f2138::t_01c564e5aa35bb 755,758
+  s_184e0fd69f2138::t_591b2e3eb889ab 50
+  s_184e0fd69f2138::t_35253165382c58 756-757
+apps/backend/tests/community/core/mcp/services/test_detail_fanout.py
+  s_184e0fd69f2138::t_6f4b6cc23b680f 277
+apps/backend/src/agentclaw/community/core/devices/services/mcp_device_payload.py
+  s_184e0fd69f2138::t_2eae0015d0853b 87-92,102-128
+  s_184e0fd69f2138::t_d180ac2268093c 30-44
+  s_184e0fd69f2138::t_3fcfbb964ba340 129-130
+apps/backend/src/agentclaw/community/core/devices/services/mcp_device_transport.py
+  s_184e0fd69f2138::t_922d71a2e1c368 273-278,280-287
+  s_184e0fd69f2138::t_9b44f5e2f06add 29
+apps/backend/src/agentclaw/community/core/mcp/services/detail_fanout.py
+  s_184e0fd69f2138::t_a4a8d1188ee9d9 114-126
+  s_184e0fd69f2138::t_6c604aaed11706 20
+apps/backend/tests/community/core/mcp/services/test_sync_service.py
+  s_184e0fd69f2138::t_4a490b2b09cd00 1861
+apps/backend/tests/community/core/devices/test_mcp_device_transport.py
+  s_184e0fd69f2138::t_a76c87f6179679 512
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f6be25773ffb533630eaddd3696299218620a97d",
+  "prompts": {},
+  "sessions": {
+    "s_184e0fd69f2138": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "43dcff59-eb4b-4356-a1ab-a0143753777c",
+        "model": "GLM-5.2"
+      },
+      "human_author": "r19-bot <r19-bot@local>"
+    }
+  },
+  "trace_turns": {
+    "t_01c564e5aa35bb": 1,
+    "t_2eae0015d0853b": 1,
+    "t_35253165382c58": 1,
+    "t_4a490b2b09cd00": 1,
+    "t_591b2e3eb889ab": 1,
+    "t_6c604aaed11706": 1,
+    "t_6f4b6cc23b680f": 1,
+    "t_922d71a2e1c368": 1,
+    "t_9b44f5e2f06add": 1,
+    "t_a4a8d1188ee9d9": 1,
+    "t_a76c87f6179679": 1,
+    "t_b9a812f620dc9b": 1,
+    "t_d180ac2268093c": 1,
+    "t_e7e5db3d12e69f": 1
+  }
+}

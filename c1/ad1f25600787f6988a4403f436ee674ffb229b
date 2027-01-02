@@ -1,0 +1,24 @@
+apps/bcs/crates/plugin-api/bcs-db-api/src/lib.rs
+  s_66c36a915baa06::t_325227901f9850 279-327
+  s_66c36a915baa06::t_6703875c949c75 138-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c1ad1f25600787f6988a4403f436ee674ffb229b",
+  "prompts": {},
+  "sessions": {
+    "s_66c36a915baa06": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a3e4b2e1-09ee-4cf4-b82f-98c64daf306b",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_325227901f9850": 1,
+    "t_6703875c949c75": 1
+  }
+}

@@ -1,0 +1,27 @@
+apps/backend/tests/community/core/evolution_runs/test_strategy_relay_contract.py
+  s_c083788866ea93::t_eec424bf792369 428-473
+apps/backend/tests/community/core/evolution_runs/test_execution_recovery.py
+  s_c083788866ea93::t_4bb6a7ebc5be34 195-261
+apps/backend/tests/community/core/evolution_runs/test_bot_evaluation.py
+  s_c083788866ea93::t_eec424bf792369 205-206,289,367-416
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "88f0071b6e2986eb3086dcc83ca87dd1d96f0b81",
+  "prompts": {},
+  "sessions": {
+    "s_c083788866ea93": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b367-84a4-70b1-ae39-35aa3744e276",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4bb6a7ebc5be34": 104,
+    "t_eec424bf792369": 104
+  }
+}

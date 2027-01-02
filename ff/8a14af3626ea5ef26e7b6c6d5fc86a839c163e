@@ -1,0 +1,24 @@
+.gitmodules
+  s_c6b7401ab24252::t_acd682cd582047 4
+submodules/avernet
+  s_c6b7401ab24252::t_4c9dd5d641a9c4 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ff8a14af3626ea5ef26e7b6c6d5fc86a839c163e",
+  "prompts": {},
+  "sessions": {
+    "s_c6b7401ab24252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f5c-b9e1-7961-8b83-34418677a32b",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_acd682cd582047": 1
+  }
+}

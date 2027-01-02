@@ -1,0 +1,29 @@
+apps/frontend-nextgen/src/internal/knowledge/README.md
+  s_447c3cdbab046f::t_8ec1a1a988272b 209-213
+  s_447c3cdbab046f::t_573ea99fdd973a 203-204,214-215,220-223
+apps/frontend-nextgen/src/internal/knowledge/components/AutoAuthorizationSwitch.tsx
+  s_447c3cdbab046f::t_8ec1a1a988272b 32-34,77-78,84
+  s_447c3cdbab046f::t_bc2755b6b1dd7a 3,9,24-29,52,59-60,66-67
+apps/frontend-nextgen/test/internal/knowledge/autoAuthorization.test.tsx
+  s_447c3cdbab046f::t_404f9bf4481194 23-25,29,81-83,85,91-93,99-101,104,106,109-114,128-129,166-212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "9645e327072b512826c704bf1fbc327bb824a700",
+  "prompts": {},
+  "sessions": {
+    "s_447c3cdbab046f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27357-bb55-7492-929b-553ddcd3cace",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "乔一凡 <qyf437240@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_8ec1a1a988272b": 26,
+    "t_bc2755b6b1dd7a": 24
+  }
+}

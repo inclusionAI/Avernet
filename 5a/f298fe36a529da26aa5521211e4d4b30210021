@@ -1,0 +1,30 @@
+apps/backend/src/agentclaw/corp/core/default_env_bot/README.md
+  s_2302644aa17e53::t_20f6b309744282 52,59
+  s_2302644aa17e53::t_f18cba58466e62 69-92
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  s_2302644aa17e53::t_96222d716f9c7b 344-375
+apps/backend/docs/diagnostics/bot-runtime.md
+  s_2302644aa17e53::t_74d3554e56e7c8 17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5af298fe36a529da26aa5521211e4d4b30210021",
+  "prompts": {},
+  "sessions": {
+    "s_2302644aa17e53": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3e58a118-8c25-4a41-b3e1-f439179a566f",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_20f6b309744282": 1,
+    "t_74d3554e56e7c8": 1,
+    "t_96222d716f9c7b": 1,
+    "t_f18cba58466e62": 1
+  }
+}

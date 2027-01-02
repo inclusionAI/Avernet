@@ -1,0 +1,24 @@
+apps/baas/src/secbaas/community/api/a2a/__init__.py
+  h_a129abc57ede46 8,16
+apps/baas/src/secbaas/community/api/a2a/_models.py
+  h_a129abc57ede46 35-44
+apps/baas/src/secbaas/community/core/service/a2a/_task_engine.py
+  h_a129abc57ede46 3,6,55-78
+apps/baas/src/secbaas/community/spi/a2a/_protocols.py
+  h_a129abc57ede46 12,42-44
+apps/baas/tests/unit/core/service/a2a/test_a2a_domain.py
+  h_a129abc57ede46 236-264
+apps/baas/tests/unit/spi/a2a/test_protocols.py
+  h_a129abc57ede46 7,38-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "05262602fa3305577c5e7ee6161ef7fd053991ab",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

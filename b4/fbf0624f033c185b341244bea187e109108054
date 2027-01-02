@@ -1,0 +1,58 @@
+apps/frontend-nextgen/src/hooks/useTaskExecuteFromCard.ts
+  s_d60196d6c67c76::t_61f7f86738cdd0 162
+  s_d60196d6c67c76::t_15c71df6d45c33 145
+  s_d60196d6c67c76::t_d5d6c5fe95772d 64-66,75
+apps/frontend-nextgen/test/components/BotWorkshop/DebugChatPanel.taskExecution.test.tsx
+  s_d60196d6c67c76::t_a897b04506c190 1-10,12-69,81-174,190-210
+  s_d60196d6c67c76::t_3a3646cb92a00d 11
+  s_d60196d6c67c76::t_43567652f463ed 70-80
+  s_d60196d6c67c76::t_786561413ea733 175-189
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatTaskExecution.ts
+  s_d60196d6c67c76::t_6b673bb75a8a08 1-10,12-66,75
+  s_d60196d6c67c76::t_784fbde13e8ef9 11
+  s_d60196d6c67c76::t_a8d4cab0d37a9c 67-74
+apps/frontend-nextgen/src/services/tasks/taskPanelMessage.ts
+  s_d60196d6c67c76::t_d7985a24062a33 37
+  s_d60196d6c67c76::t_60794b77eae6bf 19-27
+apps/frontend-nextgen/test/components/BotWorkshop/DebugChatPanel.widthMemory.test.tsx
+  s_d60196d6c67c76::t_c5a43e62933a61 1-21,23-94
+  s_d60196d6c67c76::t_97f2678a69539b 22
+apps/frontend-nextgen/test/components/BotWorkshop/WorkflowWaitCards.test.tsx
+  s_d60196d6c67c76::t_deab5dc5cf6882 42-43,51
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatPanelSlot.tsx
+  s_d60196d6c67c76::t_a4e4fdab2ac503 13
+  s_d60196d6c67c76::t_20929fc80e6e60 38-48
+  s_d60196d6c67c76::t_3d6f517698c182 30-33
+  s_d60196d6c67c76::t_75dcc11d74ee6d 1-12,14-29,34-37,49-86
+apps/frontend-nextgen/src/typings.d.ts
+  s_d60196d6c67c76::t_1692f30cd58504 25
+apps/frontend-nextgen/test/components/BotWorkshop/DebugChatPanel.sidePanel.test.tsx
+  s_d60196d6c67c76::t_ab95b62783d6b7 143
+  s_d60196d6c67c76::t_3b269b9c9ae371 222-229,232
+  s_d60196d6c67c76::t_8fe813702899bd 230-231
+  s_d60196d6c67c76::t_1906bab6cc0f11 233-234
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatPanel.tsx
+  s_d60196d6c67c76::t_269339596b0b93 9
+  s_d60196d6c67c76::t_622533adc1f3cc 99-101
+  s_d60196d6c67c76::t_8eb3f697cf0c9d 214-217
+  s_d60196d6c67c76::t_d7485fddbdd6fb 8
+  s_d60196d6c67c76::t_bf91bb051bdfa2 190,192-193,198-205,211-213
+  s_d60196d6c67c76::t_3c8f4d86aea16f 538-539
+  s_d60196d6c67c76::t_2c86c5ac6d9727 545,548
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "b4fbf0624f033c185b341244bea187e109108054",
+  "prompts": {},
+  "sessions": {
+    "s_d60196d6c67c76": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2fe7614a-a479-46ab-8ab6-32608677e85c",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

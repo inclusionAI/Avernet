@@ -1,0 +1,21 @@
+apps/backend/tests/corp/plugins/prod/test_rsi_mount_bridge.py
+  h_d4c664c87f7cc5 1-157
+apps/evolution/conf/docker/rsi/sandbox-base/Dockerfile
+  h_d4c664c87f7cc5 19,27-28
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  h_d4c664c87f7cc5 21-26
+  h_d4c664c87f7cc5 49
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_mount_bridge.py
+  h_d4c664c87f7cc5 1-218
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "b18f139754ba92b32dfe985eafb2caaa9e64bfba",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

@@ -1,0 +1,64 @@
+apps/backend/tests/community/core/bot_inventory/services/test_local_bot_workflow.py
+  s_671001fb797fc4::t_72068afa5dc473 11-14,18-20
+  s_671001fb797fc4::t_afdedee5ceba0c 91-175,177
+  s_671001fb797fc4::t_a4ad01039425ea 176
+apps/backend/src/agentclaw/community/core/bot_inventory/services/local_bot_workflow.py
+  s_671001fb797fc4::t_607d6660c3efed 241-257
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "4112080be311b6205811a0a2bbd72111de165d1f",
+  "prompts": {},
+  "sessions": {
+    "s_671001fb797fc4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "36914d9e-ec41-4236-bfe3-1fa603a385a0",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_02cded1f63b2c1": 35,
+    "t_12c226364ca87d": 30,
+    "t_15c71df6d45c33": 35,
+    "t_1692f30cd58504": 32,
+    "t_20929fc80e6e60": 35,
+    "t_269339596b0b93": 30,
+    "t_270cfabf47e9d7": 30,
+    "t_2c86c5ac6d9727": 30,
+    "t_3a3646cb92a00d": 35,
+    "t_3b269b9c9ae371": 36,
+    "t_3c8f4d86aea16f": 30,
+    "t_3d6f517698c182": 30,
+    "t_43567652f463ed": 30,
+    "t_4baf28b7c0d991": 30,
+    "t_60794b77eae6bf": 35,
+    "t_607d6660c3efed": 3,
+    "t_61f7f86738cdd0": 35,
+    "t_622533adc1f3cc": 30,
+    "t_6b673bb75a8a08": 30,
+    "t_72068afa5dc473": 3,
+    "t_75dcc11d74ee6d": 30,
+    "t_784fbde13e8ef9": 35,
+    "t_786561413ea733": 35,
+    "t_8eb3f697cf0c9d": 30,
+    "t_8fe813702899bd": 36,
+    "t_92486bbbaf74b5": 30,
+    "t_97f2678a69539b": 30,
+    "t_a4ad01039425ea": 3,
+    "t_a4e4fdab2ac503": 35,
+    "t_a897b04506c190": 30,
+    "t_a8d4cab0d37a9c": 35,
+    "t_ab95b62783d6b7": 36,
+    "t_afdedee5ceba0c": 3,
+    "t_bf91bb051bdfa2": 30,
+    "t_c5a43e62933a61": 30,
+    "t_d5d6c5fe95772d": 35,
+    "t_d7485fddbdd6fb": 30,
+    "t_d7985a24062a33": 35,
+    "t_deab5dc5cf6882": 30
+  }
+}

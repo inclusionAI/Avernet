@@ -1,0 +1,128 @@
+apps/backend/tests/e2e/test_publication.py
+  s_1450e706ca4721::t_3f05161bc19de1 244-246,248-266
+  s_1450e706ca4721::t_9eb338b906f242 247
+apps/backend/src/agentclaw/community/core/service_bot/README.md
+  s_1450e706ca4721::t_ed95191d6a6fc3 58-92
+apps/backend/tests/community/core/service_bot/services/publish_flow/test_device_retry.py
+  s_1450e706ca4721::t_453676fc178974 1-14,16-106
+  s_1450e706ca4721::t_26f34705beffd6 107-152
+  s_1450e706ca4721::t_6f4f934db03969 15
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_1450e706ca4721::t_9eb338b906f242 79
+apps/backend/src/agentclaw/community/api/publish_flow_service.py
+  s_1450e706ca4721::t_9f3c98651798b8 24-29
+apps/backend/tests/community/core/service_bot/services/test_baas_service_retry_failed_devices.py
+  s_1450e706ca4721::t_91dc2c57c3ed0f 1-43,47-58
+  s_1450e706ca4721::t_5f8d6dae359317 44-46
+apps/backend/tests/community/adapters/http/openapi_v1/test_service_publication_device_retry.py
+  s_1450e706ca4721::t_dff61443b37e49 1-117,121-122,124-125,136,138,152
+  s_1450e706ca4721::t_e4d92f49221132 118-120,123,126-135,137,139-151,153-166
+apps/backend/src/agentclaw/community/core/service_bot/services/service_publication_facade.py
+  s_1450e706ca4721::t_c84df0de4a3d05 798-809
+apps/backend/tests/community/endpoints/test_service_bot_publish_flow.py
+  s_1450e706ca4721::t_5e31af1de35976 839-841
+  s_1450e706ca4721::t_5f8d6dae359317 821
+  s_1450e706ca4721::t_490b7fbb714bda 813
+  s_1450e706ca4721::t_d9816411d57838 833-834
+  s_1450e706ca4721::t_54c50c595fabf9 798
+  s_1450e706ca4721::t_1d54b9d26ac36a 836-838
+  s_1450e706ca4721::t_11df06606ea4da 786-797,799-812,814-820,822-826,829,832,835
+  s_1450e706ca4721::t_d5ac0dd7ef4112 827-828
+  s_1450e706ca4721::t_689ee1807a9147 830-831
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/device_retry_mixin.py
+  s_1450e706ca4721::t_83ddf458ae7741 1-125
+apps/backend/src/agentclaw/community/core/repository/implementations/publishing/publish_operation.py
+  s_1450e706ca4721::t_892ed8cf9620ab 270-286
+apps/backend/src/agentclaw/community/core/service_bot/services/baas_service.py
+  s_1450e706ca4721::t_57af0acf8fa228 37,2052-2068,2086-2120
+  s_1450e706ca4721::t_5f8d6dae359317 2069-2085
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow_service.py
+  s_1450e706ca4721::t_e9084be1da10c3 92,157-158,160
+apps/backend/src/agentclaw/community/core/service_bot/baas_service_errors.py
+  s_1450e706ca4721::t_e4bbe7ddd8cf53 47-54
+apps/backend/src/agentclaw/community/adapters/http/service_bot/router_publish.py
+  s_1450e706ca4721::t_3de5003a8d8c26 14-16,81-83,2248-2290,2292-2310
+  s_1450e706ca4721::t_b2667a612e9a68 2291
+apps/backend/src/agentclaw/community/api/service_publication_facade.py
+  s_1450e706ca4721::t_c84df0de4a3d05 34-40
+apps/backend/tests/community/core/service_bot/services/test_service_publication_facade.py
+  s_1450e706ca4721::t_1d2f4460aa6da3 1735-1751
+apps/backend/tests/community/adapters/http/openapi_v1/test_authorization_inventory.py
+  s_1450e706ca4721::t_4aba17902c9212 621
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_routes.py
+  s_1450e706ca4721::t_5533d60831df71 664
+apps/backend/tests/community/adapters/http/service_bot/test_router_device_retry.py
+  s_1450e706ca4721::t_892ed8cf9620ab 1-23,25-51
+  s_1450e706ca4721::t_e2c4b647cc55a4 24
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules.py
+  s_1450e706ca4721::t_c84df0de4a3d05 297-299
+apps/backend/docs/openapi-v1/service-bot-openapi-contract.zh-CN.md
+  s_1450e706ca4721::t_3f05161bc19de1 13,30,219-238
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/service_publications/router.py
+  s_1450e706ca4721::t_d42286f10b21c3 181-182
+  s_1450e706ca4721::t_c84df0de4a3d05 8,38-40,47,123-180
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/progress_sync_mixin.py
+  s_1450e706ca4721::t_2fec4fab381601 111,383,558-559,747-748,913-915
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/service_publications/schemas.py
+  s_1450e706ca4721::t_c84df0de4a3d05 170-180
+apps/backend/tests/community/endpoints/test_openapi_service_publication_device_retry.py
+  s_1450e706ca4721::t_3f05161bc19de1 1-37
+apps/backend/tests/community/adapters/http/openapi_v1/test_openapi_error_schema.py
+  s_1450e706ca4721::t_4d4fd6112b0960 32,167-180
+apps/backend/src/agentclaw/community/api/baas_service.py
+  s_1450e706ca4721::t_4a67566cd70783 129-134
+apps/backend/src/agentclaw/community/core/repository/protocols/publishing.py
+  s_1450e706ca4721::t_892ed8cf9620ab 647-653
+apps/backend/tests/community/core/service_bot/repository/test_publish_operation_repository.py
+  s_1450e706ca4721::t_aaed6478cbba7a 267-287
+apps/backend/src/agentclaw/community/adapters/http/service_bot/schemas_publish.py
+  s_1450e706ca4721::t_3de5003a8d8c26 6-12
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_stage_addressing.py
+  s_1450e706ca4721::t_84efb86ce9bf9d 256
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id.py
+  s_1450e706ca4721::t_5a903e931debf5 476-477
+apps/backend/tests/community/adapters/http/openapi_v1/test_user_scoped_operation_count.py
+  s_1450e706ca4721::t_4cc70550c24c9c 188-189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "35e2174bc8a8a9146113ccdc81c26600a2899150",
+  "prompts": {},
+  "sessions": {
+    "s_1450e706ca4721": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a253d9-552c-75e2-ace0-c679c39d359f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_11df06606ea4da": 4,
+    "t_26f34705beffd6": 4,
+    "t_3222692d61ddc0": 4,
+    "t_3de5003a8d8c26": 4,
+    "t_3f05161bc19de1": 4,
+    "t_453676fc178974": 4,
+    "t_4aba17902c9212": 4,
+    "t_5533d60831df71": 4,
+    "t_5f8d6dae359317": 4,
+    "t_60be67ecf317f8": 5,
+    "t_6e5f9cb4eeec0d": 4,
+    "t_84b0f1f0974224": 4,
+    "t_892ed8cf9620ab": 4,
+    "t_91dc2c57c3ed0f": 4,
+    "t_9cdfe21420a5b1": 4,
+    "t_9eb338b906f242": 4,
+    "t_aaed6478cbba7a": 4,
+    "t_c84df0de4a3d05": 4,
+    "t_dff61443b37e49": 4,
+    "t_e2c4b647cc55a4": 4,
+    "t_e94074b0fb7508": 4,
+    "t_ed95191d6a6fc3": 4,
+    "t_f18ed73019cf49": 5,
+    "t_f55db05ecf6308": 4
+  }
+}

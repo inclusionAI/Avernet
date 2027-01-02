@@ -1,0 +1,16 @@
+.github/auto-merge/clawweb-recovery.yml
+  h_b601d8706f5d44 98,103
+tests/e2e/test_clawweb_recovery_policy.py
+  h_b601d8706f5d44 45-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "8e4045bc866d98a581c84d3b7e821388d7d4db5a",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

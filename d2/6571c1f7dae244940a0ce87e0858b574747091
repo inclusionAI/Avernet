@@ -1,0 +1,21 @@
+apps/bcsfuse/configs/application-prod.yaml
+  s_6126b3ffbc4311::t_ccfe4774df2fc5 34-38
+apps/bcsfuse/configs/application-prepub.yaml
+  s_6126b3ffbc4311::t_ccfe4774df2fc5 29-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d26571c1f7dae244940a0ce87e0858b574747091",
+  "prompts": {},
+  "sessions": {
+    "s_6126b3ffbc4311": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20c7c-8b13-7e61-bd73-38885becc201",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}

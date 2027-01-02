@@ -1,0 +1,27 @@
+simulator/docs/bcs-e2e.md
+  s_3412f764dbe03b::t_b214d968fd4134 346-357
+simulator/scripts/bcs-e2e/bcs-e2e-run.sh
+  s_3412f764dbe03b::t_d167e7be65cf1a 751-752
+simulator/scripts/bcs-e2e/bcs_e2e_bootstrap.sh
+  s_3412f764dbe03b::t_147a098e3d4b63 49-50,111,136-160,177-178
+simulator/scripts/bcs-e2e/bcs_e2e_fixture.py
+  s_3412f764dbe03b::t_c87db1c23ad9c1 7,15,17-18,73-85,96-97
+simulator/tests/test_bcs_e2e_profile.py
+  s_3412f764dbe03b::t_b7926e52564ae4 1-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "fd9bf742473d2bfd5bcabdc9910d26818dcff0f8",
+  "prompts": {},
+  "sessions": {
+    "s_3412f764dbe03b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278fc-b081-7bb1-9b1c-a6d523b51c3e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

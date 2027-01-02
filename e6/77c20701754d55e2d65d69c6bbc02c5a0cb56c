@@ -1,0 +1,34 @@
+apps/evolverun/clawweb/public/modules/workflow/server/contracts/guardian-rsi.ts
+  h_bb3ca6fb13c5df 5-7
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/guardian-rsi.test.ts
+  h_bb3ca6fb13c5df 130-148
+apps/evolverun/clawweb/public/modules/workflow/server/routes/guardian-rsi.ts
+  h_bb3ca6fb13c5df 18,72-73
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/Sidebar.tsx
+  h_bb3ca6fb13c5df 3,31,72
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/WorkspaceSidebar.test.tsx
+  h_bb3ca6fb13c5df 39,61
+apps/evolverun/clawweb/public/modules/workflow/web/pages/GuardianRsiDashboard.tsx
+  h_bb3ca6fb13c5df 35-41,43-44
+apps/evolverun/clawweb/public/modules/workflow/web/pages/WorkflowWorkspace.tsx
+  h_bb3ca6fb13c5df 37,43-44,55,313-316,326,474-475,522
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/GuardianRsiDashboard.test.tsx
+  h_bb3ca6fb13c5df 40-52
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/WorkflowWorkspaceNavigation.test.tsx
+  h_bb3ca6fb13c5df 52-56,95-117
+apps/evolverun/clawweb/public/shared/server/__tests__/guardian-rsi-schema.test.ts
+  h_bb3ca6fb13c5df 57-117
+apps/evolverun/clawweb/public/shared/server/schema-guardian-rsi.ts
+  h_bb3ca6fb13c5df 16-17,56-75,141-145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "e677c20701754d55e2d65d69c6bbc02c5a0cb56c",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

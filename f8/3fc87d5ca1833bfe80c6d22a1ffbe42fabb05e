@@ -1,0 +1,135 @@
+apps/baas/src/secbaas/community/core/service/bcn/_bcn_service.py
+  s_b0f202e366e394::t_381e5f987c7245 193,201
+  s_b0f202e366e394::t_a6e0f0d44bd93c 250-251,254,262-263
+  s_b0f202e366e394::t_67494eb6cf2fa2 223
+  s_b0f202e366e394::t_19834acf66fff0 36
+apps/baas/src/secbaas/community/bootstrap/_core_services.py
+  s_b0f202e366e394::t_e80c23756e91e3 889-892,895,904
+  s_b0f202e366e394::t_4a8022865a7d1d 886
+apps/baas/tests/architecture/architecture-baseline.json
+  s_b0f202e366e394::t_4588a2b33e7afc 76
+  s_b0f202e366e394::t_38d2a87b9709e7 56
+apps/baas/tests/unit/core/service/bcn/test_bcn_service.py
+  s_b0f202e366e394::t_dadefb4caab1f0 32
+  s_b0f202e366e394::t_db8de3cae591ba 33-39,867,869,880,889,894,896,904-905,911,914,928,931,939,944,947,959,968,970-971,981-982,988,992
+  s_b0f202e366e394::t_5039a4d117a364 27,40
+apps/baas/tests/unit/adapters/web/open_api/test_message_result_and_abort.py
+  s_b0f202e366e394::t_5039a4d117a364 361-362
+  s_b0f202e366e394::t_f52c7a3037ea74 332-333,339-340,342,354,366-367,390-397,400-417,434,456
+apps/baas/src/secbaas/community/core/service/bot_run/_stream_disconnect.py
+  s_b0f202e366e394::t_45d4dcfa2e3b92 25-67
+  s_b0f202e366e394::t_19690e0786b57a 185-190
+  s_b0f202e366e394::t_5039a4d117a364 68
+apps/baas/docs/adr/0012-sse-bcn-downlink-interactions.md
+  s_b0f202e366e394::t_d3e9779f45a4c2 43-44
+  s_b0f202e366e394::t_ce9019cbdb1639 68
+apps/baas/tests/unit/core/service/bot_run/test_abort_service.py
+  s_b0f202e366e394::t_5039a4d117a364 225
+  s_b0f202e366e394::t_412c71c98dbfc1 141-142,155,171-172,184,216,272
+  s_b0f202e366e394::t_b50fc64d518b15 134
+  s_b0f202e366e394::t_511f0d641b57d9 145
+  s_b0f202e366e394::t_f9d51a61f8c130 94-101
+  s_b0f202e366e394::t_2e720fbc989b7a 115-116,153-154,183
+  s_b0f202e366e394::t_e78a7c4dedf10a 1,3-7,12,16-41,46-47,49-50,52-53,57-58,60-78,82-84,87-88,93,102,105-106,108-111,118-133,135-140,143-144,146-152,156-159,173,176-182,186-208,212-215,218,262,270-271,274-276,278
+  s_b0f202e366e394::t_0e28f2ca41735e 117,185,279-296,298,300
+  s_b0f202e366e394::t_bca15a954406a4 160-170
+  s_b0f202e366e394::t_7e729634f901c9 249,251
+  s_b0f202e366e394::t_5c121edc840a81 263-269,277
+  s_b0f202e366e394::t_853a493a231b8c 85-86,89-92,112-114
+  s_b0f202e366e394::t_05fea10493a22f 226-239,244-248,250,252,254-256
+  s_b0f202e366e394::t_97f901da59eae3 261
+  s_b0f202e366e394::t_a13109a27b6995 240-243,253,257-260,273
+  s_b0f202e366e394::t_9aa7cd2dcbf514 42-45,48,51,54-56,59
+apps/baas/tests/unit/core/service/bot_run/test_abort_session_fence.py
+  s_b0f202e366e394::t_a4f751e2c57e4c 288,298,301
+  s_b0f202e366e394::t_b83b7280b396e6 248,251,261,351,354
+  s_b0f202e366e394::t_73f047c5fd1d82 152,157,297,300
+  s_b0f202e366e394::t_66b2e8960e7001 79-80,82,84,93,95
+  s_b0f202e366e394::t_778c36cbd7572c 103-104
+  s_b0f202e366e394::t_c347688bd29f1f 252
+  s_b0f202e366e394::t_f8d2f3f1b5aadf 151
+  s_b0f202e366e394::t_56dd65c3972d90 23-28
+apps/baas/tests/architecture/check_protocols/api/bot_runtime/check_bot_run_abort_service.py
+  s_b0f202e366e394::t_941032469c726b 1,6-7,9,11,13-15,17
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/message_router.py
+  s_b0f202e366e394::t_89f73d5b191cd5 552-556
+  s_b0f202e366e394::t_067de939d7df8e 596-598
+apps/baas/src/secbaas/community/api/bot_runtime/_protocols.py
+  s_b0f202e366e394::t_7caaa84bc776cf 239,242
+  s_b0f202e366e394::t_64e05f474b22c8 227,229-232,235-238,240-241,245-246,249
+apps/baas/src/secbaas/community/core/service/bot_run/_worker.py
+  s_b0f202e366e394::t_94172b97aafee2 105
+apps/baas/tests/unit/core/service/bot_run/test_exact_run_abort.py
+  s_b0f202e366e394::t_c12ddab953f78c 80
+  s_b0f202e366e394::t_8302d3e4f04349 232,234
+  s_b0f202e366e394::t_b6f5230de3854f 267-310
+  s_b0f202e366e394::t_26fb327839e293 4
+  s_b0f202e366e394::t_c999f8dffe15da 40-45
+  s_b0f202e366e394::t_73f047c5fd1d82 130,233
+  s_b0f202e366e394::t_b83b7280b396e6 57-58,79,146
+  s_b0f202e366e394::t_c7c1cdb55228d3 129,131-132
+  s_b0f202e366e394::t_bddc574034db82 86
+apps/baas/src/secbaas/community/core/service/bot_run/_task_message_dispatcher.py
+  s_b0f202e366e394::t_1c80d35e44240f 31,33
+  s_b0f202e366e394::t_35ac2deb859d20 159-160,162,186,188,193
+  s_b0f202e366e394::t_a26a9ec2f0dd4d 161,187,191-192
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/run_router.py
+  s_b0f202e366e394::t_dc4ff4c84fe4ac 314
+apps/baas/src/secbaas/community/core/service/bot_run/_abort_service.py
+  s_b0f202e366e394::t_ed946e07ad8560 20,29-34
+  s_b0f202e366e394::t_c9b99f69e96c02 19,98
+  s_b0f202e366e394::t_5039a4d117a364 106
+  s_b0f202e366e394::t_ec2bfb5abae7aa 95-97,105
+  s_b0f202e366e394::t_3a386df024f4d4 1,5-7,9-12,14,17-18,26,28,35,37-53,55-56,58,60-62,65-66,68-73,75-80,85-94,99-104,107-115,118,120-170
+apps/baas/tests/unit/adapters/web/open_api/test_run_router.py
+  s_b0f202e366e394::t_5039a4d117a364 530,542,554,565,574,585,605,625
+apps/baas/tests/unit/core/service/bot_run/test_worker_abort.py
+  s_b0f202e366e394::t_9a03c817a69a79 100,106
+  s_b0f202e366e394::t_a77dd33a9e2c44 85-93
+  s_b0f202e366e394::t_b890fa69ae6d8c 135,155,187,204,230,340,362,397,415,476,497,519,524,554
+  s_b0f202e366e394::t_a359071b09fbe0 208-229,231-236,239-255,257-267,270-281,283-306,308-317,319-320
+  s_b0f202e366e394::t_09b1fa9a13404f 94-99,101-105
+  s_b0f202e366e394::t_22e660f2121c41 237-238,268-269
+  s_b0f202e366e394::t_b83b7280b396e6 256,282,307,318
+  s_b0f202e366e394::t_7c0aacf6b8ac23 399
+  s_b0f202e366e394::t_5039a4d117a364 84,169-171,198-203,954-956
+  s_b0f202e366e394::t_354155ccffd2a0 25-27
+  s_b0f202e366e394::t_88cff20eca1066 140
+  s_b0f202e366e394::t_f9cb3f6c264c90 107-108
+apps/baas/tests/architecture/check_protocols/api/bcn/check_bcn_downlink_service.py
+  s_b0f202e366e394::t_14379bb96eb75e 5,22
+apps/baas/src/secbaas/community/api/bot_runtime/_models.py
+  s_b0f202e366e394::t_4e67a2ad4d45d5 167,171-172
+apps/baas/tests/unit/core/service/bot_run/test_abort_race_regressions.py
+  s_b0f202e366e394::t_0eabad72b290ff 37
+  s_b0f202e366e394::t_b83b7280b396e6 36,65,76,135
+  s_b0f202e366e394::t_af0d481d0ea884 13
+  s_b0f202e366e394::t_3e539b1041a900 112
+  s_b0f202e366e394::t_c18e44d43d5927 97-98,102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "f83fc87d5ca1833bfe80c6d22a1ffbe42fabb05e",
+  "prompts": {},
+  "sessions": {
+    "s_b0f202e366e394": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "5874daa0-fd6f-41a1-8769-e47d14858ccd",
+        "model": "GLM-5.4-SPOT:glink_domestic"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_05fea10493a22f": 9,
+    "t_0e28f2ca41735e": 9,
+    "t_5c121edc840a81": 9,
+    "t_853a493a231b8c": 9,
+    "t_bca15a954406a4": 9,
+    "t_e78a7c4dedf10a": 9,
+    "t_ec2bfb5abae7aa": 9,
+    "t_f9d51a61f8c130": 9
+  }
+}

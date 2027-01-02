@@ -1,0 +1,57 @@
+apps/backend/src/agentclaw/corp/configs/application-dev.yaml
+  s_5e34621039f136::t_5d7837455ce2ae 18-22
+apps/baas/src/secbaas/enterprise/plugins/sandbox/arca/_arca_sdk.py
+  s_5e34621039f136::t_5d7837455ce2ae 20,271-278,283-284,298,301,303,305-308
+apps/backend/src/agentclaw/corp/configs/application-prod.yaml
+  s_5e34621039f136::t_5d7837455ce2ae 12-16
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/column.py
+  s_5e34621039f136::t_5d7837455ce2ae 102-104,189
+apps/backend/tests/corp/core/devices/test_passport_recovery_target.py
+  s_5e34621039f136::t_5d7837455ce2ae 1-204
+apps/backend/tests/corp/di/test_local_k8s_column.py
+  s_5e34621039f136::t_5d7837455ce2ae 83
+apps/backend/docs/diagnostics/bot-runtime.md
+  s_5e34621039f136::t_5d7837455ce2ae 32-67
+apps/backend/tests/corp/core/devices/services/test_passport_recovery.py
+  s_5e34621039f136::t_5d7837455ce2ae 1-432
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/admin_bot_service_module.py
+  s_5e34621039f136::t_5d7837455ce2ae 107,205
+apps/backend/src/agentclaw/corp/core/devices/services/passport_recovery_target.py
+  s_5e34621039f136::t_5d7837455ce2ae 1-259
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/passport_recovery.py
+  s_5e34621039f136::t_5d7837455ce2ae 1-98
+apps/baas/tests/unit/plugins/sandbox/arca/test_arca_sdk.py
+  s_5e34621039f136::t_5d7837455ce2ae 1727-1783
+apps/backend/src/agentclaw/corp/plugins/prod/passport_recovery_runtime.py
+  s_5e34621039f136::t_5d7837455ce2ae 1-115
+apps/backend/src/agentclaw/corp/core/devices/services/arca_device_service.py
+  s_5e34621039f136::t_5d7837455ce2ae 877-883,897,899-901
+apps/backend/tests/corp/core/devices/services/test_passport_recovery_admission.py
+  s_5e34621039f136::t_5d7837455ce2ae 1-54
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  s_5e34621039f136::t_5d7837455ce2ae 12-16
+apps/backend/tests/corp/core/config/test_corp_overlay_merge.py
+  s_5e34621039f136::t_5d7837455ce2ae 275-284
+apps/backend/src/agentclaw/corp/core/devices/services/passport_recovery_admission.py
+  s_5e34621039f136::t_5d7837455ce2ae 1-104
+apps/backend/tests/corp/di/test_profile_and_modules_for.py
+  s_5e34621039f136::t_5d7837455ce2ae 61
+apps/backend/src/agentclaw/corp/core/devices/services/passport_recovery.py
+  s_5e34621039f136::t_5d7837455ce2ae 1-587
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "8570b332d14de71782cb08bf89977f7fe9c5e0b5",
+  "prompts": {},
+  "sessions": {
+    "s_5e34621039f136": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c69-875d-77f1-8f91-201506dc02c1",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

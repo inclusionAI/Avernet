@@ -1,0 +1,48 @@
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/Cargo.toml
+  s_b033c54cc00da7::t_ba684c209e301c 12-17,32
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/lib.rs
+  s_b033c54cc00da7::t_ba684c209e301c 4-5,29-30,111-112,121-126
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/main.rs
+  s_b033c54cc00da7::t_e352f933a1e047 3,7,10,19,78-88,94-95,140-141,169
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/config.rs
+  s_b033c54cc00da7::t_338ad6d4c60198 42-49,64-67,136-139
+apps/bcs-internal/crates/plugins/bcs-tbase-store/Cargo.toml
+  s_b033c54cc00da7::t_ba684c209e301c 15
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/dev_execution.rs
+  s_b033c54cc00da7::t_e352f933a1e047 35,42-43,45-47,53,55-56,59-69,110,259-264
+  s_b033c54cc00da7::t_d01d40295f0b9f 265
+apps/bcs-internal/scripts/worker-process-acceptance.py
+  s_b033c54cc00da7::t_99affefe6681f3 1-28,30,34-335
+  s_b033c54cc00da7::t_7d512a1a8967fd 29,31-33
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/lib.rs
+  s_b033c54cc00da7::t_e352f933a1e047 1-14,16-81,83-85
+  s_b033c54cc00da7::t_d733b6a84182fe 15,82
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/key_journal.rs
+  s_b033c54cc00da7::t_7d512a1a8967fd 11,27,46-52
+  s_b033c54cc00da7::t_ba684c209e301c 1-10,12-18,20-26,28-45,53-57
+  s_b033c54cc00da7::t_ef88625817643d 19
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_b033c54cc00da7::t_be4901adc8b0df 84-124
+apps/bcs-internal/Cargo.lock
+  s_b033c54cc00da7::t_533ba555e4cde2 2923
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/bin/dev_driver.rs
+  s_b033c54cc00da7::t_a1ccf11a4aca15 1-313
+submodules/avernet
+  s_b033c54cc00da7::t_79a644b60f17e5 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "323b1b24c11e4cc9b6516a90e54b47c24b6e8845",
+  "prompts": {},
+  "sessions": {
+    "s_b033c54cc00da7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f49a-9c74-7520-a98f-cccfab724cf5",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

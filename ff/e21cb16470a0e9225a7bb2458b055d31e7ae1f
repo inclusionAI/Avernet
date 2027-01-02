@@ -1,0 +1,74 @@
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/workflow-binding-routes.test.ts
+  s_e4ed4d5228b23c::t_3e2305d98d3949 319
+  s_e4ed4d5228b23c::t_4f9008b8384e55 1-318,320-338
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/PermissionPanel.test.tsx
+  s_e4ed4d5228b23c::t_3e2305d98d3949 228
+  s_e4ed4d5228b23c::t_88d6905e9d117c 1-227,229-434
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/public-workflow-comparison.test.ts
+  s_e4ed4d5228b23c::t_1628d71cb8f456 86-96
+apps/evolverun/clawweb/public/app/clawweb/server/public-bootstrap.ts
+  s_e4ed4d5228b23c::t_df837d2b02ac66 23,414-415
+apps/evolverun/clawweb/public/modules/workflow/docs/workflow-access.md
+  s_e4ed4d5228b23c::t_84f017cbf803dd 144-221
+apps/evolverun/clawweb/public/modules/workflow/server/index.ts
+  s_e4ed4d5228b23c::t_8f83252dbee5cb 33-34
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/published-version-binding.test.ts
+  s_e4ed4d5228b23c::t_3dd5ef61229efc 1-71
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/workflow-deploy-history-repository.ts
+  s_e4ed4d5228b23c::t_81f607be25b5d5 1,100-148
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/workflow-binding-inflight-compat.test.ts
+  s_e4ed4d5228b23c::t_f479eb94c0782a 1-109
+apps/evolverun/clawweb/public/modules/workflow/server/routes/workflow-bot-permission-version-config.ts
+  s_e4ed4d5228b23c::t_7aca98aa42cf8d 1-219
+apps/evolverun/clawweb/public/modules/workflow/web/components/PermissionPanel.tsx
+  s_e4ed4d5228b23c::t_ba486c4ba809bc 4,11-22,76,82-83,113-119,122-127,134
+apps/evolverun/clawweb/public/modules/workflow/web/components/binding-management/BindingEditor.tsx
+  s_e4ed4d5228b23c::t_2c81b85d9857ab 1-226
+apps/evolverun/clawweb/public/modules/workflow/web/components/binding-management/BindingManagementPanel.tsx
+  s_e4ed4d5228b23c::t_ec59e5fdd59586 1-390
+apps/evolverun/clawweb/public/modules/workflow/web/components/binding-management/presentation.ts
+  s_e4ed4d5228b23c::t_d5d3f19636dedd 1-22
+apps/evolverun/clawweb/public/shared/server/__tests__/managed-migrations.test.ts
+  s_e4ed4d5228b23c::t_bde02a36a72a3f 516-522
+apps/evolverun/clawweb/public/shared/server/__tests__/workflow-binding-schema.test.ts
+  s_e4ed4d5228b23c::t_ebe15d836815c8 1-44
+apps/evolverun/clawweb/public/shared/server/db/exact-text.ts
+  s_e4ed4d5228b23c::t_665657fdfbab9a 1-6
+apps/evolverun/clawweb/public/shared/server/db/migrations-registry.ts
+  s_e4ed4d5228b23c::t_bda373ea7ec78c 13-14,22
+apps/evolverun/clawweb/public/shared/server/repositories/__tests__/bot-workflow-permission-repository.test.ts
+  s_e4ed4d5228b23c::t_bd1cfed172c876 5,7,16,31-35,39,83-191
+apps/evolverun/clawweb/public/shared/server/repositories/bot-workflow-permission-repository.ts
+  s_e4ed4d5228b23c::t_d161a85871f15d 8-9,34-53,62-73,75-79,83,146-270,693-727
+apps/evolverun/clawweb/public/shared/server/schema-workflow-binding.ts
+  s_e4ed4d5228b23c::t_8e096c63630c69 1-24
+apps/evolverun/clawweb/public/shared/server/services/bot-directory.ts
+  s_e4ed4d5228b23c::t_20772e06332e4e 21-26
+apps/evolverun/clawweb/public/shared/web/api/__tests__/binding-management.test.ts
+  s_e4ed4d5228b23c::t_a33ed5d51a4453 1-55
+apps/evolverun/clawweb/public/shared/web/api/binding-management.ts
+  s_e4ed4d5228b23c::t_833b06dacf9f20 1-36
+apps/evolverun/clawweb/public/shared/web/types/binding-management.ts
+  s_e4ed4d5228b23c::t_64c9b7431b72a5 1-33
+apps/evolverun/clawweb/scripts/sql/workflow-bindings-v171.mysql.sql
+  s_e4ed4d5228b23c::t_028a2fa5488580 1-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ffe21cb16470a0e9225a7bb2458b055d31e7ae1f",
+  "prompts": {},
+  "sessions": {
+    "s_e4ed4d5228b23c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a262fc-70d4-79d1-836e-42b1d845510f",
+        "model": "GPT-6.2-SOL"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3e2305d98d3949": 2
+  }
+}

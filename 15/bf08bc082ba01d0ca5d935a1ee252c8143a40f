@@ -1,0 +1,50 @@
+apps/backend/tests/community/adapters/http/openapi_v1/test_file_count.py
+  s_7562e9ab6f728d::t_2b93da32486ad4 1-13,15-53,55,62-64,66-73,75-81,83-85
+  s_7562e9ab6f728d::t_c968e8dbd0a3e6 14,54,56-61,65,74,82,153,216-229
+  s_7562e9ab6f728d::t_cdbb0156c4881c 86-152,154-215
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/router_runtime.py
+  s_7562e9ab6f728d::t_d751d3a750bce0 355-356,363-364
+  s_7562e9ab6f728d::t_332e5ed698c90b 18-20,22,47-54,342-354,357-362,365-407
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_stage_addressing.py
+  s_7562e9ab6f728d::t_dd374be6e6b589 74-75,118-119
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_routes.py
+  s_7562e9ab6f728d::t_332e5ed698c90b 141
+apps/backend/tests/community/adapters/http/openapi_v1/test_user_scoped_operation_count.py
+  s_7562e9ab6f728d::t_521c073b048fca 187-188
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_7562e9ab6f728d::t_2142c5e1e390fc 45
+apps/backend/tests/e2e/test_file_count.py
+  s_7562e9ab6f728d::t_c968e8dbd0a3e6 1-28
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules.py
+  s_7562e9ab6f728d::t_332e5ed698c90b 570
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id.py
+  s_7562e9ab6f728d::t_e0bef3960c506f 475-476
+apps/backend/tests/community/endpoints/test_openapi_file_count.py
+  s_7562e9ab6f728d::t_bde5da0909ccce 1-65,69,76
+  s_7562e9ab6f728d::t_49f70696b511f1 66-68
+  s_7562e9ab6f728d::t_e1cd7cc680a3d1 70-75
+  s_7562e9ab6f728d::t_2b42f499ce1ab3 77-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "15bf08bc082ba01d0ca5d935a1ee252c8143a40f",
+  "prompts": {},
+  "sessions": {
+    "s_7562e9ab6f728d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25099-9350-75f2-bf96-d0bafda3feff",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2b93da32486ad4": 10,
+    "t_332e5ed698c90b": 10,
+    "t_bde5da0909ccce": 10,
+    "t_c968e8dbd0a3e6": 10,
+    "t_cdbb0156c4881c": 10
+  }
+}

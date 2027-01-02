@@ -1,0 +1,32 @@
+apps/backend/specs/README.md
+  h_5b2ec9c12c4d18 71
+apps/backend/specs/task-experience-dual-recall/spec.md
+  h_5b2ec9c12c4d18 1-71
+apps/backend/src/agentclaw/corp/adapters/http/task_experience/router.py
+  h_5b2ec9c12c4d18 9-14,69-123
+apps/backend/src/agentclaw/corp/adapters/http/task_experience/schemas.py
+  h_5b2ec9c12c4d18 65-153
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  h_5b2ec9c12c4d18 16-17
+apps/backend/src/agentclaw/corp/core/task/task_experience/README.md
+  h_5b2ec9c12c4d18 50-142
+apps/backend/src/agentclaw/corp/core/task/task_experience/search.py
+  h_5b2ec9c12c4d18 1,8,10-11,78,95,108-110,138-139,149-173,188,195-202,204,208-212,214,223,238-303
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/task_experience.py
+  h_5b2ec9c12c4d18 9,19,32,37-45
+apps/backend/src/agentclaw/corp/plugins/prod/task_policy_recall.py
+  h_5b2ec9c12c4d18 1,17,52-54,56,59,77
+apps/backend/tests/corp/core/task_experience/test_dual_recall.py
+  h_5b2ec9c12c4d18 1-429
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "dfffa3b966bace7b73dffd153f0200863a0d1601",
+  "prompts": {},
+  "humans": {
+    "h_5b2ec9c12c4d18": {
+      "author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

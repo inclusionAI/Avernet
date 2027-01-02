@@ -1,0 +1,42 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/agent-tools/__tests__/mcp-schema.test.ts
+  s_924d36fa9a6fab::t_48d49cba8cc359 386-397,405,408,419,427
+  s_924d36fa9a6fab::t_c440f43e1caf9d 398-400,402-404
+  s_924d36fa9a6fab::t_89fba1de11cf74 406-407
+  s_924d36fa9a6fab::t_796dbcb28b3a7c 409-411,416-418
+  s_924d36fa9a6fab::t_60f95d09d8ba5e 420-422,424-426
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/agent-tools/runtime-tool.ts
+  s_924d36fa9a6fab::t_91422d6ad79b46 87,264
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/agent-tools/contracts.ts
+  s_924d36fa9a6fab::t_91422d6ad79b46 65
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/agent-tools/mcp-schema.ts
+  s_924d36fa9a6fab::t_91422d6ad79b46 7,97-112,126-131,134-135,139,145,148-150,153-154,172-179
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/session-mcp-source.test.ts
+  s_924d36fa9a6fab::t_a8dfdc2eddbbf3 83-97
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/runtime-agent.ts
+  s_924d36fa9a6fab::t_7bc1173366023d 460-462,488-492,728
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/session-mcp-source.ts
+  s_924d36fa9a6fab::t_179341d46629ce 16,21,30-34,36,51,82
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/repair-v2/bootstrap-context.ts
+  s_924d36fa9a6fab::t_ddcfd64a0a9731 73-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "521fabb5cbe145f0a39fa43212212baa0403defd",
+  "prompts": {},
+  "sessions": {
+    "s_924d36fa9a6fab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d0f-ace8-7770-8851-ee0d8945fa71",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_48d49cba8cc359": 63,
+    "t_91422d6ad79b46": 63,
+    "t_a8dfdc2eddbbf3": 63
+  }
+}

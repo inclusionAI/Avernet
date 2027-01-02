@@ -1,0 +1,24 @@
+apps/bcs-internal/configs/bcs-config.toml
+  s_20af8616485672::t_5561e5e636bce4 58
+  s_20af8616485672::t_79269515d83443 56-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d55451f6ca65dfbfb886e4938cf7111e573f6071",
+  "prompts": {},
+  "sessions": {
+    "s_20af8616485672": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a262fe-c281-72c0-b92f-7515dd1c6ccb",
+        "model": "lingyuan/gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5561e5e636bce4": 6,
+    "t_79269515d83443": 5
+  }
+}

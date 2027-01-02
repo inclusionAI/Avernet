@@ -1,0 +1,30 @@
+CONTEXT-MAP.md
+  h_a129abc57ede46 20
+docs/runbooks/simulator-feature-verification.md
+  h_a129abc57ede46 24-28,379,382,385-387
+simulator/AGENTS.md
+  h_a129abc57ede46 45-49,1104-1105,1110-1114
+simulator/docs/lifecycle.md
+  h_a129abc57ede46 1-156
+simulator/justfile
+  h_a129abc57ede46 254-255,257-263
+simulator/scripts/down.sh
+  h_a129abc57ede46 10-13,15-17,37-41,45,47-48,51,53,112-113,115,158-160
+simulator/scripts/help.sh
+  h_a129abc57ede46 20-36,316-319
+simulator/scripts/image/clear-cache.sh
+  h_a129abc57ede46 13
+simulator/scripts/image/registry-login.sh
+  h_a129abc57ede46 8,13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "96e9b3043242ba8ffee8dcd44fdf560a9e5abe54",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

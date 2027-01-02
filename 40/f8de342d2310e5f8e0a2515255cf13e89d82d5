@@ -1,0 +1,34 @@
+apps/evolverun/clawweb/README.md
+  h_5f06d4d8b4bdd5 10-11
+apps/evolverun/clawweb/docs/callback-compensation.md
+  h_5f06d4d8b4bdd5 1-165
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/callback-compensation-composition.test.ts
+  h_5f06d4d8b4bdd5 1-374
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/callback-compensation-middleware.test.ts
+  h_5f06d4d8b4bdd5 1-69
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/callback-compensation-runtime.test.ts
+  h_5f06d4d8b4bdd5 1-61
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/callback-compensation-runtime.ts
+  h_5f06d4d8b4bdd5 1-51
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_5f06d4d8b4bdd5 1,475,478,524,968,984
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/pack-security.ts
+  h_5f06d4d8b4bdd5 121-127,131,139
+apps/evolverun/clawweb/scripts/ci/README.md
+  h_5f06d4d8b4bdd5 200-233
+apps/evolverun/clawweb/scripts/ci/tests/callback-compensation-contract.test.mjs
+  h_5f06d4d8b4bdd5 1-172
+apps/evolverun/clawweb/scripts/ci/verify_clawweb_workspace.mjs
+  h_5f06d4d8b4bdd5 100-111,113-123,126-167,195-279
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "40f8de342d2310e5f8e0a2515255cf13e89d82d5",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_5f06d4d8b4bdd5 740-741,747,750
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/services/monitoring-space-settings.ts
+  h_5f06d4d8b4bdd5 12,19-20,45
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/services/teamclaw-bots.ts
+  h_5f06d4d8b4bdd5 17,22-47,52,61,63-64,68-69,99
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/session-recovery-runtime.ts
+  h_5f06d4d8b4bdd5 23-25,65-67,69-84,100-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c636c630386f35d64106c5cb1d3fddc5f03a18bd",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

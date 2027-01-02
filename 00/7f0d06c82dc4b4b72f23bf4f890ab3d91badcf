@@ -1,0 +1,27 @@
+apps/baas/tests/unit/core/service/bot_run/test_exact_run_abort.py
+  s_b0f202e366e394::t_bfb0c2e7d34aeb 358-395
+  s_b0f202e366e394::t_14fe03e19f15a5 356-357
+apps/baas/src/secbaas/community/core/service/bot_run/_stream_disconnect.py
+  s_b0f202e366e394::t_6a08564d71dcae 53
+  s_b0f202e366e394::t_54c1f41afe6827 269-276,286
+  s_b0f202e366e394::t_3a44d8c707ea1f 250-262
+  s_b0f202e366e394::t_4c22e12c2b5c74 54-60,62-63,69-85,87
+apps/baas/src/secbaas/community/core/service/bot_run/_task_message_dispatcher.py
+  s_b0f202e366e394::t_44d72ad93b190e 160-161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "007f0d06c82dc4b4b72f23bf4f890ab3d91badcf",
+  "prompts": {},
+  "sessions": {
+    "s_b0f202e366e394": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "5874daa0-fd6f-41a1-8769-e47d14858ccd",
+        "model": "GLM-5.4-SPOT:glink_domestic"
+      },
+      "human_author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

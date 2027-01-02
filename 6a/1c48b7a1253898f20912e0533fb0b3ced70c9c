@@ -1,0 +1,30 @@
+apps/backend/tests/e2e/test_c2_readback_golden.py
+  s_f5a3a62b8a5732::t_638934b909741f 174-175
+apps/backend/tests/e2e/test_collab_golden.py
+  s_f5a3a62b8a5732::t_70da0a77a8943a 86,88,90
+apps/backend/tests/e2e/test_skill_ownership_golden.py
+  s_f5a3a62b8a5732::t_2d99f269e216b3 56,58
+apps/baas/tests/e2e/contracts/golden_support.py
+  s_f5a3a62b8a5732::t_638934b909741f 55,84,158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "6a1c48b7a1253898f20912e0533fb0b3ced70c9c",
+  "prompts": {},
+  "sessions": {
+    "s_f5a3a62b8a5732": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27593-e1f8-77d3-876c-1268a27f8a21",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2d99f269e216b3": 1,
+    "t_638934b909741f": 1,
+    "t_70da0a77a8943a": 1
+  }
+}

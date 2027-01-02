@@ -1,0 +1,32 @@
+apps/bcs/crates/tools/bcs-admin/src/migrate/history.rs
+  s_bd12b50e294729::t_51a3fa95128630 41-60,62
+apps/bcs/crates/tools/bcs-admin/src/migrate/tests.rs
+  s_bd12b50e294729::t_81284a93eaa577 270-347
+  s_bd12b50e294729::t_f645c0b49df3e2 269,348-349
+  s_bd12b50e294729::t_41b45a7f33598e 350-388
+apps/bcs/migrations/mysql/056_event_scope_epoch_backfill.sql
+  s_bd12b50e294729::t_ea90efaa4dfda1 4-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cebb0cee312e75f8955615497279d6010a43d972",
+  "prompts": {},
+  "sessions": {
+    "s_bd12b50e294729": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fdbdb8fa-6b47-42ca-bf44-0fcb5d97d1bf",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_41b45a7f33598e": 1,
+    "t_51a3fa95128630": 1,
+    "t_81284a93eaa577": 1,
+    "t_ea90efaa4dfda1": 1,
+    "t_f645c0b49df3e2": 1
+  }
+}

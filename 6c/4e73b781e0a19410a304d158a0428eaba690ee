@@ -1,0 +1,24 @@
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/lib.rs
+  s_6798c8fef91134::t_7bf2b0331e154e 111-114
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/logging.rs
+  s_6798c8fef91134::t_7bf2b0331e154e 166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6c4e73b781e0a19410a304d158a0428eaba690ee",
+  "prompts": {},
+  "sessions": {
+    "s_6798c8fef91134": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2735b-8e52-7e11-a037-1e9cb51b5aea",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7bf2b0331e154e": 10
+  }
+}

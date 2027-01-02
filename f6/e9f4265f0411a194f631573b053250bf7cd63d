@@ -1,0 +1,16 @@
+engine/bootloader/tests/test_security_installer_start_modes.py
+  h_28d507ee1bd82a 155-156,209-230
+engine/bootloader/tests/test_start_service_model_policy_integration.py
+  h_28d507ee1bd82a 17,104-126,259-369
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f6e9f4265f0411a194f631573b053250bf7cd63d",
+  "prompts": {},
+  "humans": {
+    "h_28d507ee1bd82a": {
+      "author": "荔枝 <angzuo.za@digital-engine.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+apps/backend/src/agentclaw/community/core/evolution_runs/README.md
+  s_0102b8cf7e2db9::t_f88392b5a71df5 94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "cece0974339e8e54149c03966e11b756a10d1242",
+  "prompts": {},
+  "sessions": {
+    "s_0102b8cf7e2db9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a286d6-f7ae-7353-8809-275d2bc24578",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

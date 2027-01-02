@@ -1,0 +1,75 @@
+apps/baas/src/secbaas/enterprise/plugins/a2a/remote_client.py
+  s_2f2f732afd63b5::t_5db65f65083d2a 8,28,103-105,107,110,118-119,129-130,133,137,142-143,148,152-153,158
+  s_2f2f732afd63b5::t_68c37bda2724cd 41-50
+  s_2f2f732afd63b5::t_b42dca42a41cc3 69-71
+  s_2f2f732afd63b5::t_da380d8bc2291f 99-100,108,117,140,146,150,156
+  s_2f2f732afd63b5::t_6cc81bf7abd4a6 21
+  s_2f2f732afd63b5::t_f69f5711fd87af 120-128
+  s_2f2f732afd63b5::t_36fa11e986f83b 39-40
+  s_2f2f732afd63b5::t_c615ce6dc8c558 29,34-38
+apps/baas/src/secbaas/enterprise/plugins/a2a/sdk_server.py
+  s_2f2f732afd63b5::t_7e7e52bd95d80b 131,133-135,141,143,167-168,186-209,211,213-214,216-217,219-221,223-225
+  s_2f2f732afd63b5::t_17322b3db3d99d 310
+  s_2f2f732afd63b5::t_2eb088b4acc1de 32,33,42,53-55
+  s_2a2c452587cca8::t_154dbce4eb6623 34-36
+  s_2a2c452587cca8::t_ed06a92cc57d48 163-165
+  s_2a2c452587cca8::t_2412580e0bec0b 136-140,142,144-162,166,169-184
+  s_2a2c452587cca8::t_79994f4e14a903 4
+  s_2a2c452587cca8::t_dfe1e096172e1c 185
+apps/baas/tests/unit/plugins/a2a/test_sdk_plugin.py
+  s_2f2f732afd63b5::t_520d32cc0ed5be 382,384-385,393-394
+  s_2f2f732afd63b5::t_2862e02ec7cc49 424,428,438,441
+  s_2f2f732afd63b5::t_cbec2b003491c3 56-57,60,65-70,72-85,88-92
+  s_2f2f732afd63b5::t_4e94c77d42db35 232-253
+  s_2f2f732afd63b5::t_344ced086b53bf 3
+  s_2a2c452587cca8::t_436e98518b7d6d 6,30
+  s_2a2c452587cca8::t_2d9569a669485d 44,46,53-55
+  s_2a2c452587cca8::t_8ebc31ce405e9a 442-517
+apps/baas/docs/adr/0009-bcn-a2a-python-sdk.md
+  s_2f2f732afd63b5::t_6befd327d0ad50 36-42
+submodules/avernet
+  h_a129abc57ede46 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "fce82933834d4983ad75a36da8adcf05007c9456",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_2a2c452587cca8": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "e4ec1a68-f599-4475-8f3b-e3356464c92e",
+        "model": "GLM-5.4-SPOT:glink_domestic"
+      },
+      "human_author": "毅舒 <aiyi.ay@antgroup.com>"
+    },
+    "s_2f2f732afd63b5": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "442734cb-4ed3-4307-b496-d07a14073e0a",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_270380d9a1b199": 3,
+    "t_2862e02ec7cc49": 3,
+    "t_344ced086b53bf": 3,
+    "t_4e94c77d42db35": 3,
+    "t_517c5352a3f202": 3,
+    "t_520d32cc0ed5be": 3,
+    "t_68c37bda2724cd": 3,
+    "t_6befd327d0ad50": 3,
+    "t_6cc81bf7abd4a6": 3,
+    "t_b42dca42a41cc3": 3,
+    "t_cbec2b003491c3": 3,
+    "t_da380d8bc2291f": 3
+  }
+}

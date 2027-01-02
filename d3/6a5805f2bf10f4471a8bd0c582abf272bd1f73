@@ -1,0 +1,25 @@
+apps/backend/tests/e2e/test_spaces.py
+  s_c8cf6c78b7c17b::t_c23d6fa598d5e6 168-176
+apps/backend/tests/e2e/test_skill_catalog.py
+  s_c8cf6c78b7c17b::t_794ddf966b855a 18-20,25-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d36a5805f2bf10f4471a8bd0c582abf272bd1f73",
+  "prompts": {},
+  "sessions": {
+    "s_c8cf6c78b7c17b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fa1-7c64-7760-9341-b8e85e6186a4",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_794ddf966b855a": 13,
+    "t_c23d6fa598d5e6": 13
+  }
+}

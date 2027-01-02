@@ -1,0 +1,27 @@
+docs/specs/bcn-auto-start-restart-rel20261015/001-spec-output.md
+  s_90b504224427f4::t_d02e9b279347e7 100
+docs/specs/pipeline/collab-member-smart-recommend/002-code-report.md
+  s_90b504224427f4::t_dddd41520cd6b5 98
+docs/specs/pipeline/openapi-bot-catalog-bcs-metadata-passthrough/001-spec-output.md
+  s_90b504224427f4::t_5b68c5b066981b 87
+docs/specs/pipeline/openapi-bot-catalog-is-friend-passthrough/001-spec-output.md
+  s_90b504224427f4::t_9285a707e79826 71
+docs/superpowers/plans/2026-08-21-bcs-catalog-search.md
+  s_90b504224427f4::t_acc248e9a416b0 11,125-126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "ecac6b087b98bd4fe305d8e24a062057030fc41a",
+  "prompts": {},
+  "sessions": {
+    "s_90b504224427f4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c632-f2d1-7400-a60b-b708600fcdc8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "phoenix.lyl <phoenix.lyl@antgroup.com>"
+    }
+  }
+}

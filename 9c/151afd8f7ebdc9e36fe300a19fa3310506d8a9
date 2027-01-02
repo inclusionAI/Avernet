@@ -1,0 +1,22 @@
+apps/backend/tests/corp/core/devices/test_passport_recovery_target.py
+  s_8fd3280c69565e::t_c4075fd7d93b97 204-225
+apps/backend/src/agentclaw/corp/plugins/prod/passport_recovery_runtime.py
+  s_8fd3280c69565e::t_99381e2e20f778 27
+  s_8fd3280c69565e::t_c4075fd7d93b97 68-69,71-73,86-90,102-105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9c151afd8f7ebdc9e36fe300a19fa3310506d8a9",
+  "prompts": {},
+  "sessions": {
+    "s_8fd3280c69565e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23665-d3f4-7c31-9dc9-ad0c1c04adbf",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

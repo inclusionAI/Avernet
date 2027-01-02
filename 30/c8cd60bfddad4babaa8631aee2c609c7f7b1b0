@@ -1,0 +1,129 @@
+apps/backend/tests/community/adapters/http/openapi_v1/test_managed_cli_delivery.py
+  s_0694fbbcf92461::t_2e232da4de0b48 7-8,10,17-26,80-81,83,142-156,168,201-202,207,231-239,345,459,539-686
+  s_665e6ddcf8bdba::t_db3816b38f5fe5 538
+apps/backend/src/agentclaw/community/core/acli_clis/service.py
+  s_0694fbbcf92461::t_3f094da8607c4a 44
+  s_0694fbbcf92461::t_9dae5d9cf4ac41 45,333
+apps/backend/tests/community/core/mcp/services/test_cli_passport_scope.py
+  s_0694fbbcf92461::t_e12f24a8e0f988 5,16-19,28,37-38,52,72-74,108,129,133-134,166-167,202,360,362,364-368,371-388,391-395,397-402,405-411,413-416
+apps/backend/src/agentclaw/community/di/modules/acli_clis_module.py
+  s_0694fbbcf92461::t_3f094da8607c4a 26,113,115-118
+apps/backend/src/agentclaw/community/core/repository/protocols/identity.py
+  s_0694fbbcf92461::t_3f094da8607c4a 12-13,77,99,102-109,127,147
+  s_0694fbbcf92461::t_38d9706f869e8a 128,148
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_set_clis.py
+  s_0694fbbcf92461::t_3f094da8607c4a 1-5,10-36
+  s_0694fbbcf92461::t_8388e0de587cc4 6-9
+apps/backend/src/agentclaw/community/core/caller_identity/service.py
+  s_0694fbbcf92461::t_3f094da8607c4a 5,25,67,83,99,182-183,208-209,248,286,305-306,313-320,347,371,376-378,418-424,426-449
+  s_0694fbbcf92461::t_f6a5d82983f2ee 372,374-375,425,450-452,687,699-700,751
+apps/backend/src/agentclaw/community/core/repository/implementations/identity/caller_identity.py
+  s_0694fbbcf92461::t_3f094da8607c4a 5-7,12,29,91-92,101,141-142,178,183-185,187-188,199,238,245,261-264,308-310,312-313,324,366,370,400-405,424-425,449,455-478,480-484
+  s_0694fbbcf92461::t_1b4548ecc0266a 479,485,515-516,524,595-596,602
+apps/backend/src/agentclaw/community/di/modules/caller_identity_module.py
+  s_0694fbbcf92461::t_3f094da8607c4a 54-56,182-183,196-197
+apps/backend/src/agentclaw/community/plugins/local/README.md
+  s_0694fbbcf92461::t_2e232da4de0b48 123
+apps/backend/src/agentclaw/community/core/acli_clis/managed_delivery.py
+  s_0694fbbcf92461::t_3f094da8607c4a 46
+  s_0694fbbcf92461::t_d599ca5281a554 29,52,68-71
+apps/backend/src/agentclaw/community/core/mcp/README.md
+  s_0694fbbcf92461::t_2e232da4de0b48 62
+apps/backend/docs/arch/generated/dependents.md
+  s_a0c12bb4c0a252::t_0b38f0a404de77 406
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/caller_identity/router.py
+  s_0694fbbcf92461::t_11d387de58e05b 201
+apps/backend/src/agentclaw/community/core/acli_clis/README.md
+  s_0694fbbcf92461::t_de3bd38023a45f 26-29
+apps/backend/src/agentclaw/community/core/acli_clis/tasks.py
+  s_0694fbbcf92461::t_8194702c6cf745 35,38,57-58,236-238,240-246,248-249
+apps/backend/src/agentclaw/community/core/caller_identity/README.md
+  s_0694fbbcf92461::t_bdaf07c1a0809f 28-36
+apps/backend/src/agentclaw/community/core/mcp/services/cli_defaults.py
+  s_0694fbbcf92461::t_8997b78f077708 6,10-22
+apps/backend/src/agentclaw/community/core/mcp/services/cli_passport_scope.py
+  s_0694fbbcf92461::t_761890ca330ef0 1,5-6,27,36-37,56,71-75,79,81-84,87,91-93,95-96,98,100-106,109-110,114,118,121-124,126-131,133-160,163,166,168-173,175,179-183,185,188-189,191,193-194,197-198,200-207,210-211,215-216,218
+  s_665e6ddcf8bdba::t_db3816b38f5fe5 279
+apps/backend/src/agentclaw/community/core/skill_center/README.md
+  s_0694fbbcf92461::t_30016933849f41 13-15,32
+apps/backend/src/agentclaw/community/core/skill_center/services/_skill_set_cli_commands.py
+  s_0694fbbcf92461::t_988b2e16b3db38 7
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_set_management_service.py
+  s_0694fbbcf92461::t_8f2ed7f6bbb360 540-545,559
+apps/backend/src/agentclaw/community/di/modules/infrastructure/community/devices.py
+  s_0694fbbcf92461::t_2f5a44f8dc1473 93,125
+apps/backend/src/agentclaw/community/di/modules/infrastructure/singlebox/devices.py
+  s_0694fbbcf92461::t_1c0ea6ebf41847 239,255
+apps/backend/src/agentclaw/community/di/modules/infrastructure/test/devices.py
+  s_0694fbbcf92461::t_794ef53a35d76a 128,170
+apps/backend/src/agentclaw/community/di/modules/testing_devices_module.py
+  s_0694fbbcf92461::t_b494faa13aed58 140,185
+apps/backend/src/agentclaw/community/plugin_api/passport.py
+  s_0694fbbcf92461::t_412101f256c67c 263-272
+apps/backend/src/agentclaw/community/plugins/community/passport.py
+  s_0694fbbcf92461::t_13e046a5479fb9 21,53,98-107,204,244-246
+apps/backend/src/agentclaw/community/plugins/local/passport.py
+  s_0694fbbcf92461::t_0687c0c6e6ee05 7,34,37-39,88-97,235,305-307
+apps/backend/tests/community/core/acli_clis/fakes.py
+  s_0694fbbcf92461::t_6899df77ac6978 86,96-97,99,101,325,327
+apps/backend/tests/community/core/acli_clis/test_service.py
+  s_0694fbbcf92461::t_b2e9d95ac6de7c 40,80-83,87-88,99,338-339
+apps/backend/tests/community/core/acli_clis/test_tasks.py
+  s_0694fbbcf92461::t_8d12988ec8e664 9,25,49-54,56,58,280,293,297,299
+apps/backend/tests/community/core/caller_identity/test_admin_owner_transition.py
+  s_0694fbbcf92461::t_d682826eedd040 9,60-66,74,84,136,139,154,184
+apps/backend/tests/community/core/caller_identity/test_cli_owner_sync.py
+  s_0694fbbcf92461::t_ff1003cd0c3ffc 65-69,82,101,109-110,115,117-118,133,139,142,144-151,157,166
+apps/backend/tests/community/core/caller_identity/test_cross_owner_call_type.py
+  s_0694fbbcf92461::t_ed57e51a307539 71-77,166,242,251,254
+apps/backend/tests/community/core/caller_identity/test_force_runtime_refresh_regression.py
+  s_0694fbbcf92461::t_fe1695cfb46fb2 58
+apps/backend/tests/community/core/caller_identity/test_service.py
+  s_0694fbbcf92461::t_dadd4e2e906a18 68-69,85,98,125,152-154,180,210,225-226,228,902
+apps/backend/tests/community/core/caller_identity/test_shared_teclaw_iam.py
+  s_0694fbbcf92461::t_a53869b3e29cb3 128-129
+apps/backend/tests/community/endpoints/test_acli_clis_internal_router.py
+  s_0694fbbcf92461::t_47908b28a77b18 18,56-57,60
+apps/backend/tests/community/endpoints/test_acli_clis_router.py
+  s_0694fbbcf92461::t_9b9ba11dc9c4e0 25,125-126,128
+apps/backend/tests/community/repository/identity/test_caller_identity_repository.py
+  s_0694fbbcf92461::t_8e57a854257529 731
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "30c8cd60bfddad4babaa8631aee2c609c7f7b1b0",
+  "prompts": {},
+  "sessions": {
+    "s_0694fbbcf92461": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24bb7-3b15-7491-ac1e-bf6f74f16662",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_665e6ddcf8bdba": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24c07-79e8-7910-902b-ae5b5a83e819",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_a0c12bb4c0a252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24bb7-3a14-77d2-ac39-0c3754399042",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2e232da4de0b48": 1,
+    "t_3f094da8607c4a": 1,
+    "t_db3816b38f5fe5": 1,
+    "t_e12f24a8e0f988": 1
+  }
+}

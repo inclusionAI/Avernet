@@ -1,0 +1,25 @@
+apps/bcs-internal/README.md
+  s_9fec4d71b1738c::t_4634bb4e317060 21,24-25
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/README.md
+  s_9fec4d71b1738c::t_b665f91552f680 124-146
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/lib.rs
+  s_9fec4d71b1738c::t_76eef94a6253fd 76-104,1394
+apps/bcs-internal/crates/runtime/bcs-connector-runtime/src/agent.rs
+  s_9fec4d71b1738c::t_9da9abc6844892 25,85,93,97,188,194-197,260,285,298,495,643,660-819
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d2a1b6cf690df7318c1f4169cf3f66eda7c3cc75",
+  "prompts": {},
+  "sessions": {
+    "s_9fec4d71b1738c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278a5-6949-72d0-8ddf-a650841ba58c",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,49 @@
+apps/bcs/crates/plugins/bcs-db-mysql/src/manager.rs
+  s_4c284eb6bc5b05::t_d5fb4bbf99271e 676-683
+  s_4c284eb6bc5b05::t_fe8316da9e4cb2 446-452,454-465,467-472
+  s_4c284eb6bc5b05::t_dbf2e0abe146c7 634-641
+  s_4c284eb6bc5b05::t_02369fb2ea6a8e 709-718
+  s_4c284eb6bc5b05::t_306ba2e01e2571 754-763
+apps/bcs/crates/plugin-api/bcs-db-api/src/lib.rs
+  s_4c284eb6bc5b05::t_9dd6a24b20ea37 57-63
+  s_4c284eb6bc5b05::t_e0b9fa39a8b3c7 114-115,117-125,127-132,139-148
+  s_4c284eb6bc5b05::t_a65e297ff96b4c 207-231,233-241
+  s_4c284eb6bc5b05::t_76dae972a85c08 232
+apps/bcs/crates/plugins/bcs-db-mysql/src/manager_regression_tests.rs
+  s_4c284eb6bc5b05::t_ba16dbae8cf711 55-86,89,91-94
+  s_4c284eb6bc5b05::t_3d6baf6a5cc3ad 87-88,90
+apps/bcs/crates/plugin-api/bcs-db-api/src/transaction.rs
+  s_4c284eb6bc5b05::t_f2dc81b8e5746f 622-691
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "89a8bce192d2fc3c2b475654ea547266b39270d9",
+  "prompts": {},
+  "sessions": {
+    "s_4c284eb6bc5b05": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "302c5afe-cd3a-4b42-956d-73b856e4f021",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_02369fb2ea6a8e": 1,
+    "t_306ba2e01e2571": 1,
+    "t_3d6baf6a5cc3ad": 1,
+    "t_76dae972a85c08": 1,
+    "t_8798cfdc928110": 1,
+    "t_9dd6a24b20ea37": 1,
+    "t_a65e297ff96b4c": 1,
+    "t_ba16dbae8cf711": 1,
+    "t_bd3f66403677c9": 1,
+    "t_d5fb4bbf99271e": 1,
+    "t_dbf2e0abe146c7": 1,
+    "t_e0b9fa39a8b3c7": 1,
+    "t_f2dc81b8e5746f": 1,
+    "t_fe8316da9e4cb2": 1
+  }
+}

@@ -1,0 +1,19 @@
+submodules/avernet
+  s_5e34621039f136::t_dc9f4c7edeb0e0 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "32ce65bfa49ac958147c51277a5f638abca1acae",
+  "prompts": {},
+  "sessions": {
+    "s_5e34621039f136": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c69-875d-77f1-8f91-201506dc02c1",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

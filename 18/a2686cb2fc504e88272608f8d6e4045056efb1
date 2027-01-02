@@ -1,0 +1,14 @@
+apps/backend/tests/community/acceptance/bot_dormant/test_dormant_lifecycle.py
+  h_9d7cfd405752f5 61-77,82-90,93-101,103-118,120-147,149-203,205-250
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "18a2686cb2fc504e88272608f8d6e4045056efb1",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

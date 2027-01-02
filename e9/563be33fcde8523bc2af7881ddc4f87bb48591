@@ -1,0 +1,24 @@
+apps/bcs/crates/tools/bcs-admin/src/migrate/tests.rs
+  s_b6f35ff5b19259::t_2a083c5e0f6028 495-511,513-569
+  s_b6f35ff5b19259::t_6d34bc0364fd5f 512
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e9563be33fcde8523bc2af7881ddc4f87bb48591",
+  "prompts": {},
+  "sessions": {
+    "s_b6f35ff5b19259": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6f2ca92b-25f8-438a-a925-8acf1a345f8d",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2a083c5e0f6028": 1,
+    "t_6d34bc0364fd5f": 1
+  }
+}

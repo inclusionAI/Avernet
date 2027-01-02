@@ -1,0 +1,36 @@
+apps/backend/src/agentclaw/community/di/modules/skill_center_module.py
+  s_0a58b20f5dad1d::t_4f15347893614d 160-162,290
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_publish_service.py
+  s_0a58b20f5dad1d::t_c82f3c5c38dce6 485,502-514,516-519,521-524,532-577
+  s_0a58b20f5dad1d::t_4950d2e5e85c57 19,36-39
+  s_0a58b20f5dad1d::t_9af35a54e89d19 23-27,29
+  s_0a58b20f5dad1d::t_dd78a8020de3dd 82-84,92-94,100-102,106,125
+  s_0a58b20f5dad1d::t_cf1c511dcc3e78 40
+apps/backend/src/agentclaw/community/di/modules/skill_publish_bindings.py
+  s_0a58b20f5dad1d::t_028a4555bc1d2e 2,9-11,32
+  s_0a58b20f5dad1d::t_c2a527a85e76d8 1,3-8,12-31,33-58
+apps/backend/tests/community/core/skill_center/services/test_skill_publish_service.py
+  s_0a58b20f5dad1d::t_38cdf881434954 10,12,14,75-77,123-133,181-182,187,193-194,199,204-205,211,213-214,220,222-223,228,232-233,238,240-241,249,254-255,260,265-266,271,597-598,610,618-619,627,631-632,643,707-945
+apps/backend/src/agentclaw/community/adapters/http/skill_center/skills_publication_routes.py
+  s_0a58b20f5dad1d::t_8169c5515090d2 55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9e9b80a4e4506cff14c43bac32bbf02eeefdb507",
+  "prompts": {},
+  "sessions": {
+    "s_0a58b20f5dad1d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4da7613c-d417-4965-a263-c9992d7139ff",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_028a4555bc1d2e": 1,
+    "t_c2a527a85e76d8": 1
+  }
+}

@@ -1,0 +1,19 @@
+.gitmodules
+  s_a56a2fa1db9421::t_8401ca7cc58f91 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "5ba9f3bb24669721c004df0bea591a3bb19fed12",
+  "prompts": {},
+  "sessions": {
+    "s_a56a2fa1db9421": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a235a7-10c7-7361-965e-fc49bf617b0d",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

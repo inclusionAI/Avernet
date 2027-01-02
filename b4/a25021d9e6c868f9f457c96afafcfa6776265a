@@ -1,0 +1,32 @@
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/legacy-retry-write-fence.ts
+  s_0c065fa3b4daa3::t_5e31d64461e106 2
+  s_0c065fa3b4daa3::t_c1b25393284694 37-48
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/flow-run-retry-checkpoint.ts
+  s_0c065fa3b4daa3::t_fd8ffe17493d9b 187-193
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/result-save-failure-marker.ts
+  s_0c065fa3b4daa3::t_18e3c801bdb976 31-40,43-44
+  s_0c065fa3b4daa3::t_9c40b427e21028 80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b4a25021d9e6c868f9f457c96afafcfa6776265a",
+  "prompts": {},
+  "sessions": {
+    "s_0c065fa3b4daa3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a5a14eae-3226-44e5-af8c-b809726f0539",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_18e3c801bdb976": 1,
+    "t_5e31d64461e106": 1,
+    "t_9c40b427e21028": 1,
+    "t_c1b25393284694": 1,
+    "t_fd8ffe17493d9b": 1
+  }
+}

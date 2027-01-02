@@ -1,0 +1,14 @@
+apps/bcs-internal/worker-configs/worker-config.toml
+  h_45bbed694cc8b0 2-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a897c60617446b222ec7cb9d0b356d696320096d",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

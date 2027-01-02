@@ -1,0 +1,24 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/agent-tool-call-record.ts
+  h_b601d8706f5d44 466-471
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-admission-repository.ts
+  h_b601d8706f5d44 138,143
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/closed-loop.test.ts
+  h_b601d8706f5d44 2-3,637-644
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/agent-service.ts
+  h_b601d8706f5d44 14,27,569-571,816,832
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-service.ts
+  h_b601d8706f5d44 144,167,956
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/tool-request.ts
+  h_b601d8706f5d44 1-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7b990b1539b22c24473f52ca73e34f50369d6dee",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

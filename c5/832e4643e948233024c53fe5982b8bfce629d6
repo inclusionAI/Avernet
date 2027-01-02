@@ -1,0 +1,18 @@
+apps/bcs-internal/.aci/bcngateway-dev-deploy.aci.yml
+  h_17d626b26a0ddc 40,44-45,55,59,86
+apps/bcs-internal/.aci/bcngateway-pre-deploy.aci.yml
+  h_17d626b26a0ddc 40,44-45,55,59,86
+apps/bcs-internal/.aci/bcngateway-prod-deploy.aci.yml
+  h_17d626b26a0ddc 43,47-48,58,62,89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c5832e4643e948233024c53fe5982b8bfce629d6",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

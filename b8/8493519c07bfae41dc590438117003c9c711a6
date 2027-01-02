@@ -1,0 +1,33 @@
+apps/bcs/crates/application/bcs-app-a2a-delivery/src/dist_agent/events.rs
+  s_dda8ad094e213d::t_6e1d85b56e196a 130-133,138,140-145,148,157-168
+apps/bcs/crates/application/bcs-app-a2a-delivery/src/dist_agent/mod.rs
+  s_dda8ad094e213d::t_36e651b5110f31 633,635-638
+apps/bcs/crates/application/bcs-app-a2a-delivery/tests/dist_agent.rs
+  s_dda8ad094e213d::t_a6da844e15421e 959-973
+apps/bcs/crates/services/bcs-direct-a2a-runner/src/lib.rs
+  s_dda8ad094e213d::t_95fcefca600d7b 21-22,175,179-180,182
+apps/bcs/crates/services/bcs-direct-a2a-runner/src/output.rs
+  s_dda8ad094e213d::t_be27dd59425489 49,65,120
+apps/bcs/crates/services/bcs-direct-a2a-runner/tests/conformance_direct_a2a.rs
+  s_dda8ad094e213d::t_fe657e232acd65 609-623
+apps/bcs/crates/services/bcs-dist-connector/tests/control.rs
+  s_dda8ad094e213d::t_31382899724ef8 557-586
+apps/bcs/crates/services/bcs-dist-store/tests/task_feed.rs
+  s_dda8ad094e213d::t_ddead8bac44e98 854-875
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "b88493519c07bfae41dc590438117003c9c711a6",
+  "prompts": {},
+  "sessions": {
+    "s_dda8ad094e213d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a188-931c-7d90-a64a-ec5ff2750766",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

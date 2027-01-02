@@ -1,0 +1,32 @@
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/collect_merge_facts.py
+  h_9d7cfd405752f5 72,74,103-105,108,115-117,144,163,177-182,231-232,234-235
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/dima_labels.py
+  h_9d7cfd405752f5 130-134,187-188
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/test_post_review_writeback.py
+  h_9d7cfd405752f5 40-52,54-66
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verification_reuse.py
+  h_9d7cfd405752f5 17
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/post_review_comments.py
+  h_9d7cfd405752f5 19,23-34,36-37,44-48,50-58,61-91,95-102,105-108,111,116-124,126-167
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_post_review_comments.py
+  h_9d7cfd405752f5 53-86
+autocoding/skills/teamclaw-verifier/scripts/collect_merge_facts.py
+  h_9d7cfd405752f5 72,74,103-105,108,115-117,144,163,177-182,231-232,234-235
+autocoding/skills/teamclaw-verifier/scripts/verification_reuse.py
+  h_9d7cfd405752f5 17
+autocoding/skills/teamclaw-verifier/scripts/verifier/post_review_comments.py
+  h_9d7cfd405752f5 19,23-34,36-37,44-48,50-58,61-91,95-102,105-108,111,116-124,126-167
+autocoding/skills/teamclaw-verifier/tests/test_post_review_comments.py
+  h_9d7cfd405752f5 53-86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "0ee4b35f23f5e3352c56599070e83c897c46a48c",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

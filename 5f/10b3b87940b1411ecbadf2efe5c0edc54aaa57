@@ -1,0 +1,48 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/product_interaction_schemas.py
+  h_7d0b9a8bece088 158-161,182
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/progress_schemas.py
+  h_7d0b9a8bece088 73-76,135
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_7d0b9a8bece088 61-65
+apps/backend/src/agentclaw/community/core/task/todos/product_interaction_models.py
+  h_7d0b9a8bece088 92
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_interaction_service.py
+  h_7d0b9a8bece088 573,594,626
+apps/backend/tests/community/adapters/http/openapi_v1/task/todos/test_todo_endpoints.py
+  h_7d0b9a8bece088 1304,1450
+apps/backend/tests/community/adapters/http/openapi_v1/task/todos/test_todo_product_interaction_endpoints.py
+  h_7d0b9a8bece088 88,90-94,140-142
+apps/backend/tests/community/core/task/todos/test_todo_product_interaction_service.py
+  h_7d0b9a8bece088 521-525,581-585
+apps/frontend-nextgen/README.md
+  h_7d0b9a8bece088 599-602
+apps/frontend-nextgen/src/domain/todos/models.ts
+  h_7d0b9a8bece088 359,455
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoProductInteractionPanel.tsx
+  h_7d0b9a8bece088 1,83-85
+apps/frontend-nextgen/src/pages/Lab/Todos/components/product-interaction/TodoProductInteractionTimeline.tsx
+  h_7d0b9a8bece088 1,5,7,11,20,31-33,37-43,51-53,74-126,137,146,166,169-248,252-287
+apps/frontend-nextgen/src/pages/Lab/Todos/components/product-interaction/TodoStageReviewCard.tsx
+  h_7d0b9a8bece088 1-48
+apps/frontend-nextgen/src/services/backendApi/todos/todoController.ts
+  h_7d0b9a8bece088 181
+apps/frontend-nextgen/src/services/backendApi/todos/todoMapper.ts
+  h_7d0b9a8bece088 358-361,383,536
+apps/frontend-nextgen/test/pages/Lab/TodoProductInteraction.test.tsx
+  h_7d0b9a8bece088 95,184,194,204,214,305,324-332
+apps/frontend-nextgen/test/pages/Lab/Todos/components/TodoProductInteractionTimeline.test.tsx
+  h_7d0b9a8bece088 5,231-239,265-356
+apps/frontend-nextgen/test/services/backendApi/todos/todoMapper.test.ts
+  h_7d0b9a8bece088 35,84,181,216
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5f10b3b87940b1411ecbadf2efe5c0edc54aaa57",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

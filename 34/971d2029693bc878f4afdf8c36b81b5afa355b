@@ -1,0 +1,68 @@
+apps/frontend-nextgen/src/hooks/useBotWorkshopClis.ts
+  s_87893078c58829::t_b690a58490b2c2 1-28,30-33,36-88,90-100,103-105
+  s_87893078c58829::t_882caf49066e52 101
+  s_87893078c58829::t_68862b561225f4 29,34-35,89,102
+apps/frontend-nextgen/src/domain/botEditor.ts
+  s_87893078c58829::t_f0c04ff01bd1fb 30,34-44
+  s_87893078c58829::t_9c147763348da9 45-46
+apps/frontend-nextgen/src/services/botWorkshop/botEditorService.ts
+  s_87893078c58829::t_f0c04ff01bd1fb 124-126
+  s_87893078c58829::t_78ac366ea8f0f1 122-123,127-128
+apps/frontend-nextgen/src/services/backendApi/bots/botWorkshopCliController.ts
+  s_87893078c58829::t_da1c017f05503a 55-61,68-74,81
+  s_87893078c58829::t_f0c04ff01bd1fb 1-34,37-54,62-67,75-79,82-83
+  s_87893078c58829::t_4c6e479a1d121c 35-36,80
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CliMarketPicker.tsx
+  s_87893078c58829::t_b690a58490b2c2 1-25,27-82,84-101,103-105,107-120,122,125-135,141-144,146,148-149,151-153,155-160,162-166,168-175
+  s_87893078c58829::t_94ef7b15f96174 26,83,102,106,121,123-124,136-140,145,147,150,154,161,167
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilitySetManager.tsx
+  s_87893078c58829::t_882caf49066e52 14,17,23,25-28,30-34,36-37,39-41,45-48,54,92-98,100-101,108,132,169,208-215,217-222,228-230,232,241-251,253-267,281,285
+  s_87893078c58829::t_04cde983b44a3b 9-10,12,29,35,38,42-44,55,76-78,91,99,216,223-227,231,252,282-284,286-289,291-293,296
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilityMembers.tsx
+  s_87893078c58829::t_99e51e8554c74c 16-20,37-41,44-48,50-54,61-65,77,81-82,89,101-130,132-135,138,140,146,157-228,237-244,270
+  s_87893078c58829::t_5dc99c2d65550c 6,10,131,136-137,139,141-145,147-156,229-236,245-255,259-260,262,265,269,271-272
+apps/frontend-nextgen/src/services/backendApi/bots/botEditorController.ts
+  s_87893078c58829::t_f0c04ff01bd1fb 111
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilityPickerModal.tsx
+  s_87893078c58829::t_99e51e8554c74c 13-14,25,43,45,150
+  s_87893078c58829::t_0a42524861630f 10,211-213,291-296
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/capabilitySetManagerTypes.ts
+  s_87893078c58829::t_99e51e8554c74c 9,42
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/DetailPanelContent.tsx
+  s_87893078c58829::t_882caf49066e52 116-117,125
+apps/frontend-nextgen/src/services/botWorkshop/botWorkshopCliService.ts
+  s_87893078c58829::t_882caf49066e52 57-60
+  s_87893078c58829::t_f0c04ff01bd1fb 1-3,5-35,37-54,56,61-82
+  s_87893078c58829::t_9effeb56b659f3 4,36,55
+apps/frontend-nextgen/README.md
+  s_87893078c58829::t_c4dfd8c1897564 30-44
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilitySetPicker.tsx
+  s_87893078c58829::t_37c94997443fe5 1-114
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CliDeliveryBadge.tsx
+  s_87893078c58829::t_b60c4221a66982 1-41
+apps/frontend-nextgen/test/components/BotWorkshop/CapabilitySetManager.cli.test.tsx
+  s_87893078c58829::t_b1ca17bcb41485 1-254
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "34971d2029693bc878f4afdf8c36b81b5afa355b",
+  "prompts": {},
+  "sessions": {
+    "s_87893078c58829": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24bb3-a447-77f0-8296-6ffcbba409f5",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_882caf49066e52": 1,
+    "t_99e51e8554c74c": 1,
+    "t_b690a58490b2c2": 1,
+    "t_da1c017f05503a": 1,
+    "t_f0c04ff01bd1fb": 1
+  }
+}

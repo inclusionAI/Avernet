@@ -1,0 +1,18 @@
+apps/evolverun/clawweb/public/modules/workflow/web/pages/WorkflowWorkspace.tsx
+  h_bb3ca6fb13c5df 522
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/GuardianRsiDashboard.test.tsx
+  h_bb3ca6fb13c5df 60-73
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/WorkflowWorkspaceGuardianRsiFallback.test.tsx
+  h_bb3ca6fb13c5df 1-75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "b6c488bbc97d170345573be8895dde400cbe5ae4",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

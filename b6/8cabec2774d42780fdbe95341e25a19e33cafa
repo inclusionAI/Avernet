@@ -1,0 +1,18 @@
+autocoding/skills/teamclaw-implement/SKILL.md
+  h_56e8fcc64455cc 33,45
+autocoding/skills/teamclaw-implement/references/delivery.md
+  h_56e8fcc64455cc 15,17-43,73
+autocoding/skills/teamclaw-pr-debate/references/platforms.md
+  h_56e8fcc64455cc 7,15,18-22,26-27,36,38,40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "b68cabec2774d42780fdbe95341e25a19e33cafa",
+  "prompts": {},
+  "humans": {
+    "h_56e8fcc64455cc": {
+      "author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}

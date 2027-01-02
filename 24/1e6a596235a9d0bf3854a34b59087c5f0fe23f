@@ -1,0 +1,21 @@
+apps/baas/src/secbaas/community/core/service/device_manage/_device_service.py
+  s_1450e706ca4721::t_66a1caa463d57d 2122-2123,2126
+apps/baas/tests/unit/core/service/device_manage/test_device_service_coverage.py
+  s_1450e706ca4721::t_812e2f1410fbda 1400-1401,1404-1407,1418-1420,1423-1434
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "241e6a596235a9d0bf3854a34b59087c5f0fe23f",
+  "prompts": {},
+  "sessions": {
+    "s_1450e706ca4721": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a253d9-552c-75e2-ace0-c679c39d359f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

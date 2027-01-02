@@ -1,0 +1,26 @@
+apps/evolverun/clawweb/public/app/clawweb/server/README.md
+  h_bb3ca6fb13c5df 56-71
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/public-workflow-comparison.test.ts
+  h_bb3ca6fb13c5df 31,38,51-52,63-67,103-284
+apps/evolverun/clawweb/public/app/clawweb/server/public-bootstrap.ts
+  h_bb3ca6fb13c5df 44-45,130-131,444-449
+apps/evolverun/clawweb/public/modules/workflow/docs/workflow-access.md
+  h_bb3ca6fb13c5df 59-74
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/node-stats-run-scope.test.ts
+  h_bb3ca6fb13c5df 13,16,24-26,106-135,156-191,270-307,378-379,385-398
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/node-stats-repository.ts
+  h_bb3ca6fb13c5df 12,89-96,102-104,116-120,122,129-131,136,142,144,149-153,159-160,162,179,190-191,348,373-376,400,411,458,470,488-489,495-496
+apps/evolverun/clawweb/public/modules/workflow/server/routes/workflow-node-stats.ts
+  h_bb3ca6fb13c5df 16-40,42-43,62-64,66-72,77-78,81-109,115,117-118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "1f107ebbf94d47f2473a1c7ec2125e8de6e8d35e",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+apps/bcs/crates/adapters/http/bcs-http/tests/support/bot_chat_empty_input.rs
+  h_61281d7158529e 10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7380ef377f735c89b8b1bc6fa8d72e4f0d2b2832",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

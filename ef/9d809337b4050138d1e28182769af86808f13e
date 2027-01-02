@@ -1,0 +1,23 @@
+apps/frontend-nextgen/src/components/Workspace/ToolSteps/ToolStepsView.tsx
+  s_3bdecea1894f33::t_ed5b2e387cd72f 5
+  s_3bdecea1894f33::t_e6f5e09acc4cb9 191-192
+  s_3bdecea1894f33::t_f111ea086bc150 179-180
+  s_3bdecea1894f33::t_18e7840253e565 35
+  s_3bdecea1894f33::t_fb608f09c2724c 169
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "ef9d809337b4050138d1e28182769af86808f13e",
+  "prompts": {},
+  "sessions": {
+    "s_3bdecea1894f33": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "99a942a4-e161-4157-b111-3e0fa0a813f4",
+        "model": "codefuse_official_channel/GLM-5.4-SPOT:glink_domestic"
+      },
+      "human_author": "fengtai <fengtai.xmy@antgroup.com>"
+    }
+  }
+}

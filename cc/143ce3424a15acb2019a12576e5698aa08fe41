@@ -1,0 +1,27 @@
+apps/bcs-internal/crates/bootstrap/bcs-internal/tests/chat_gateway_runtime.rs
+  s_d9983e51f0a1b5::t_4527a5c74c5d72 56-57,69-73,91-94,101,109,122-123,316-318
+  s_d9983e51f0a1b5::t_cc8ef46c735815 324-328,335-339
+  s_d9983e51f0a1b5::t_4ba63823c6e1d9 329-334,340-351,357-363,366
+apps/bcs-internal/README.md
+  s_d9983e51f0a1b5::t_7ee9181bcbea48 25-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "cc143ce3424a15acb2019a12576e5698aa08fe41",
+  "prompts": {},
+  "sessions": {
+    "s_d9983e51f0a1b5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e1f-d066-7ae3-b4fd-2982bf86c99e",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4527a5c74c5d72": 35,
+    "t_cc8ef46c735815": 35
+  }
+}

@@ -1,0 +1,28 @@
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/config_sync.py
+  s_d7f296cd450321::t_35f1c0e192d040 407-409
+  s_d7f296cd450321::t_ac67f4171f56cb 387
+  s_d7f296cd450321::t_47df6931ceae42 367,370-371
+  s_d7f296cd450321::t_506be43564b4b4 278
+  s_d7f296cd450321::t_b90f4d03b38802 348,351-352
+docs/aicoding/2026-12-03-related-bot-config-sync-spec.md
+  s_d7f296cd450321::t_4011496a44ac70 68-69
+apps/backend/tests/corp/core/test_related_config_sync.py
+  s_d7f296cd450321::t_3cb21bf539b798 729-750
+  s_d7f296cd450321::t_3592a5b957e4f7 881-968
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "90c49ccff17c729be2f720b3d90f14c2c14f5ccc",
+  "prompts": {},
+  "sessions": {
+    "s_d7f296cd450321": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "ff7c5685-d40f-4c5b-bf66-3cf3b4cabb86",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "CapQing <honghu.hq@antgroup.com>"
+    }
+  }
+}

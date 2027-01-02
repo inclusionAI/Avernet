@@ -1,0 +1,18 @@
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/src/source.rs
+  h_17d626b26a0ddc 254-265,267,271-273,279-310
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/lib.rs
+  h_17d626b26a0ddc 1458-1607
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/cell.rs
+  h_17d626b26a0ddc 146,158-204
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "aa3576becd3420545846e543a4c5444d7a4d79de",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

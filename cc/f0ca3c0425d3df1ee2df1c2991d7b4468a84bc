@@ -1,0 +1,26 @@
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/DetailHeader.tsx
+  s_4bfe940a7f7e7f::t_3cd4b5700c50ca 9,101,110-112
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/index.tsx
+  s_4bfe940a7f7e7f::t_3cd4b5700c50ca 161
+apps/backend/tests/community/api/bot_public/test_public_noauth_router.py
+  s_4bfe940a7f7e7f::t_09d7d599e951af 232,234,253,257-261,263
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "ccf0ca3c0425d3df1ee2df1c2991d7b4468a84bc",
+  "prompts": {},
+  "sessions": {
+    "s_4bfe940a7f7e7f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282b9-2ac3-7af3-97cb-1c88d07465c0",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3cd4b5700c50ca": 24
+  }
+}

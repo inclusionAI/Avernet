@@ -1,0 +1,19 @@
+apps/evolverun/clawweb/internal/modules/archive/server/repositories/__tests__/flow-run-repository.test.ts
+  s_5ef1731c09cbff::t_cbf2a3bdd7247d 21-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f78a4b204ec4aa1516d7320e05722a4d31e586b2",
+  "prompts": {},
+  "sessions": {
+    "s_5ef1731c09cbff": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2115b-7a5e-7ae1-9948-0eb0373f7158",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/SKILL.md
+  s_924d36fa9a6fab::t_cfe2507f0c6654 20-21
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/scripts/runtime_repair/protocol.py
+  s_924d36fa9a6fab::t_3a11644e8cbbb5 51-56
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/tests/test_runtime_repair.py
+  s_924d36fa9a6fab::t_dbaa433c7d0471 14,340-371
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/tool_bridge.py
+  s_924d36fa9a6fab::t_5518e16d8eb9a3 13,94-95,98-107,150-152
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/tool_schemas.py
+  s_924d36fa9a6fab::t_3501841d23e991 6
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/tool_validation.py
+  s_924d36fa9a6fab::t_5df6d85b55980b 103,152,155-156,159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7663108f9d61802b3f64156b4714c34762b27b2a",
+  "prompts": {},
+  "sessions": {
+    "s_924d36fa9a6fab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d0f-ace8-7770-8851-ee0d8945fa71",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

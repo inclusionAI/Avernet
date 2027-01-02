@@ -1,0 +1,27 @@
+apps/backend/tests/community/core/service_bot/services/test_baas_service_get_bot.py
+  s_fc6bdf7c296bc4::t_dbaa862dc3ef0b 242-243,246-247,252,255,257-261,268-291
+  s_fc6bdf7c296bc4::t_4c384f7f343cad 244-245,248-251,253-254,256,262-267
+apps/backend/src/agentclaw/community/api/baas_service.py
+  s_fc6bdf7c296bc4::t_d0075ee122e2fa 158-168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e727bb410754b1c27aad30e75a4c8f5fee0b8d19",
+  "prompts": {},
+  "sessions": {
+    "s_fc6bdf7c296bc4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4f1780d1-c7e9-40a2-9f9f-6ee693aaff20",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_4c384f7f343cad": 1,
+    "t_d0075ee122e2fa": 1,
+    "t_dbaa862dc3ef0b": 1
+  }
+}

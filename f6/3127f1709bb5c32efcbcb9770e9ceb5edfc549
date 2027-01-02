@@ -1,0 +1,20 @@
+apps/backend/src/agentclaw/community/core/evolution_bindings/clawevolve.py
+  h_7a798d84ef6599 6-10,16-31
+apps/backend/src/agentclaw/community/core/evolution_bindings/service.py
+  h_7a798d84ef6599 69,77
+apps/backend/src/agentclaw/community/core/evolution_runs/service.py
+  h_7a798d84ef6599 94,107-108,114-115
+apps/backend/tests/community/contracts/test_evolution_clawevolve.py
+  h_7a798d84ef6599 19-21,104-118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f63127f1709bb5c32efcbcb9770e9ceb5edfc549",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

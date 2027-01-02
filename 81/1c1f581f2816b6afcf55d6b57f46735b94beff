@@ -1,0 +1,22 @@
+apps/bcs/crates/services/bcs-message-store/tests/append_deadlock_retry_contract.rs
+  s_a5ed98d723ba08::t_f71ac3171d2930 1-182
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "811c1f581f2816b6afcf55d6b57f46735b94beff",
+  "prompts": {},
+  "sessions": {
+    "s_a5ed98d723ba08": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aef1b627-574f-4bb6-9da7-cd2488beef09",
+        "model": "GLM-5.2"
+      },
+      "human_author": "r19-bot <r19-bot@local>"
+    }
+  },
+  "trace_turns": {
+    "t_f71ac3171d2930": 1
+  }
+}

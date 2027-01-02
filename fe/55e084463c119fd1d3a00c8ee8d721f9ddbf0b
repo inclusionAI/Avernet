@@ -1,0 +1,20 @@
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/collaboration_history.rs
+  h_61281d7158529e 28-30
+apps/bcs/crates/services/bcs-collaboration-store/src/history.rs
+  h_61281d7158529e 72,201,367-373,417,435-438,446,480-482,484-486
+apps/bcs/crates/services/bcs-collaboration-store/tests/support/history_contract.rs
+  h_61281d7158529e 77,177,179-181,408,463-484
+apps/bcs/migrations/README.md
+  h_61281d7158529e 308-315
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fe55e084463c119fd1d3a00c8ee8d721f9ddbf0b",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

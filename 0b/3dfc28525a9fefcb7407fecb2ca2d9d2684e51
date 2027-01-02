@@ -1,0 +1,107 @@
+apps/backend/tests/community/adapters/http/openapi_v1/test_managed_cli_delivery.py
+  s_c5f23490699c1f::t_46480f6f182b19 61-64
+  s_c5f23490699c1f::t_bd66d8dd880c8c 112-114
+  s_c5f23490699c1f::t_05d7f30926c3fa 403-404,413-418
+apps/backend/tests/community/core/mcp/services/test_cli_capabilities.py
+  s_c5f23490699c1f::t_896acd46534d69 15-19,23-35
+  s_c5f23490699c1f::t_c4c207fb8fd53a 91-93,96
+  s_c5f23490699c1f::t_0f7291de5a6fdf 36-37
+apps/backend/src/agentclaw/community/core/mcp/services/_defaults.py
+  s_c5f23490699c1f::t_9eb80423c2d80f 9
+  s_c5f23490699c1f::t_864fd267043682 242
+  s_c5f23490699c1f::t_80002b1a2e1bc4 324
+  s_c5f23490699c1f::t_3b4526fd6e74c1 107-155
+  s_c5f23490699c1f::t_1db72a926e3c99 293-295
+  s_c5f23490699c1f::t_981b2602deb8f9 23-25
+  s_c5f23490699c1f::t_d615a389418c8a 156
+apps/backend/tests/community/api/bot_management/test_router_part2.py
+  s_c5f23490699c1f::t_1b48c6d9c3717d 55-75
+  s_c5f23490699c1f::t_abfd8341c9d6c2 448,450,454,502,505,557,576
+apps/backend/tests/community/core/mcp/test_mcp_defaults_end_to_end.py
+  s_c5f23490699c1f::t_c0ac1957632d09 100,102,111,114-124
+  s_c5f23490699c1f::t_d04b8ccf970d45 21-24,29-47
+  s_c5f23490699c1f::t_7579e68755a77f 112
+  s_c5f23490699c1f::t_c768cfaae45cf1 162,175
+  s_c5f23490699c1f::t_96cee0383c00e1 194
+  s_c5f23490699c1f::t_ab0b02194c79b8 182,193
+  s_c5f23490699c1f::t_f7df2297b063d4 219,235
+  s_c5f23490699c1f::t_0fe578113339b9 48
+  s_c5f23490699c1f::t_8e11a0b0ce496a 113
+apps/backend/tests/community/core/mcp/services/test_sync_service.py
+  s_c5f23490699c1f::t_1dd723082beeb9 584
+  s_c5f23490699c1f::t_c9652f6b8c4dda 556
+  s_c5f23490699c1f::t_8e06a16bbcbd45 512-514
+  s_c5f23490699c1f::t_eb8d20df884f32 26-29,33-46
+  s_c5f23490699c1f::t_e3baf99f62b199 478-480,509
+  s_c5f23490699c1f::t_87be2d28185cba 47-48
+apps/backend/tests/community/core/mcp/services/test_cli_passport_scope.py
+  s_c5f23490699c1f::t_14ef24d746afda 15-19
+  s_c5f23490699c1f::t_0c8397f611e68b 117-119
+  s_c5f23490699c1f::t_9c4a41078266f0 26-44
+apps/backend/tests/community/core/mcp/test_defaults_per_engine.py
+  s_c5f23490699c1f::t_147e00399e8cdb 1-2,5,7,10-11,18-45
+  s_c5f23490699c1f::t_cf12d2964dcd84 271-273,275,279,281,284,288,292-295
+  s_c5f23490699c1f::t_67fcd4d13263b7 423,444,446,449-451,472,474
+  s_c5f23490699c1f::t_2ae12465057e7b 101-108,112,116-120,123,131,138,146,152,174,193
+  s_c5f23490699c1f::t_db861c8955bfb0 487,493-494,513,515-516
+  s_c5f23490699c1f::t_e5c041b2f6b0dc 627,629
+  s_c5f23490699c1f::t_6e45ce8c76b41c 298,304-305,322,324-325
+  s_c5f23490699c1f::t_e110167ed1e3fa 209-210,219,224,229,234,240,248-255
+  s_c5f23490699c1f::t_f53e7d3eea4278 46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "0b3dfc28525a9fefcb7407fecb2ca2d9d2684e51",
+  "prompts": {},
+  "sessions": {
+    "s_c5f23490699c1f": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "692caa84-e4db-42cd-b983-5bc725df466b",
+        "model": "antchat/DeepSeek-V4.1-Flash-1214"
+      },
+      "human_author": "CapQing <honghu.hq@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_05d7f30926c3fa": 1,
+    "t_0c8397f611e68b": 1,
+    "t_147e00399e8cdb": 1,
+    "t_14ef24d746afda": 1,
+    "t_1b48c6d9c3717d": 1,
+    "t_1db72a926e3c99": 1,
+    "t_1dd723082beeb9": 1,
+    "t_2ae12465057e7b": 1,
+    "t_2f8f516330b94e": 1,
+    "t_3b4526fd6e74c1": 1,
+    "t_46480f6f182b19": 1,
+    "t_67fcd4d13263b7": 1,
+    "t_6e45ce8c76b41c": 1,
+    "t_7579e68755a77f": 1,
+    "t_7c61a163157dff": 1,
+    "t_80002b1a2e1bc4": 1,
+    "t_864fd267043682": 1,
+    "t_896acd46534d69": 1,
+    "t_8e06a16bbcbd45": 1,
+    "t_96cee0383c00e1": 1,
+    "t_981b2602deb8f9": 1,
+    "t_9c4a41078266f0": 1,
+    "t_9eb80423c2d80f": 1,
+    "t_ab0b02194c79b8": 1,
+    "t_abfd8341c9d6c2": 1,
+    "t_bd66d8dd880c8c": 1,
+    "t_c0ac1957632d09": 1,
+    "t_c4c207fb8fd53a": 1,
+    "t_c768cfaae45cf1": 1,
+    "t_c9652f6b8c4dda": 1,
+    "t_cf12d2964dcd84": 1,
+    "t_d04b8ccf970d45": 1,
+    "t_db861c8955bfb0": 1,
+    "t_e110167ed1e3fa": 1,
+    "t_e3baf99f62b199": 1,
+    "t_e5c041b2f6b0dc": 1,
+    "t_eb8d20df884f32": 1,
+    "t_f7df2297b063d4": 1
+  }
+}

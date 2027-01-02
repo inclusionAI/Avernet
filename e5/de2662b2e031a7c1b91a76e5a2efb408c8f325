@@ -1,0 +1,23 @@
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  s_46d144b2269265::t_fcb5f6978ec7e5 22,24,107
+docs/arch/arch.rules-zh.md
+  s_46d144b2269265::t_59380e94f5a05d 46
+docs/arch/ci.enforce.md
+  s_46d144b2269265::t_beecbf74170482 301,303
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e5de2662b2e031a7c1b91a76e5a2efb408c8f325",
+  "prompts": {},
+  "sessions": {
+    "s_46d144b2269265": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2545c-3d6c-7703-aa9d-1be334e98566",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

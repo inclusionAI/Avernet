@@ -1,0 +1,26 @@
+simulator/tests/test_backend_workspace_packages.py
+  s_7562e9ab6f728d::t_64e6b01e77c995 1-80
+simulator/build-inputs.json
+  s_7562e9ab6f728d::t_f57f1eab036d74 43,57-59
+simulator/modules/backend/docker/Dockerfile
+  s_7562e9ab6f728d::t_4d28941b4ddca8 80-89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b77beee3eb7a3d03481549894c0556da011d145b",
+  "prompts": {},
+  "sessions": {
+    "s_7562e9ab6f728d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25099-9350-75f2-bf96-d0bafda3feff",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_64e6b01e77c995": 4
+  }
+}

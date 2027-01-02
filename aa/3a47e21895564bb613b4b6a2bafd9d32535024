@@ -1,0 +1,30 @@
+apps/backend/src/agentclaw/community/core/engine_runtime/relay.py
+  s_f4edc300a894cc::t_cae4bf53c04cad 43
+  s_f4edc300a894cc::t_e2f7d324d32d51 469-483
+apps/backend/tests/community/core/engine_runtime/test_relay.py
+  s_f4edc300a894cc::t_a6af1dc4890771 25
+  s_f4edc300a894cc::t_33bf08379f8448 703-719
+  s_f4edc300a894cc::t_cc3ab3eac55706 702
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "aa3a47e21895564bb613b4b6a2bafd9d32535024",
+  "prompts": {},
+  "sessions": {
+    "s_f4edc300a894cc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7497471f-3c82-4512-8a7d-3a00bbb71614",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_33bf08379f8448": 1,
+    "t_a6af1dc4890771": 1,
+    "t_cae4bf53c04cad": 1,
+    "t_e2f7d324d32d51": 1
+  }
+}

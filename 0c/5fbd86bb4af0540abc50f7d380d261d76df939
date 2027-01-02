@@ -1,0 +1,22 @@
+apps/bcs/scripts/e2e-test/cli.sh
+  s_3412f764dbe03b::t_f522545790fe09 94-95,97,100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "0c5fbd86bb4af0540abc50f7d380d261d76df939",
+  "prompts": {},
+  "sessions": {
+    "s_3412f764dbe03b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278fc-b081-7bb1-9b1c-a6d523b51c3e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_f522545790fe09": 44
+  }
+}

@@ -1,0 +1,25 @@
+engine/adapter/src/engine/community/plugins/openclaw/_skills.py
+  s_5b807bd1fe65a7::t_da8e945b656a7d 124,132,135
+engine/adapter/src/engine/community/plugins/openclaw/tests/test_service_layout_probe.py
+  s_5b807bd1fe65a7::t_6b58cee60a3233 1,12-68
+engine/adapter/src/engine/community/plugins/skills_pool/layout_probe.py
+  s_5b807bd1fe65a7::t_da8e945b656a7d 6,47-48,318-321,350-358,374-375,381-385,411,916-920
+engine/adapter/README.md
+  s_5b807bd1fe65a7::t_d984003d15fd5f 68-75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8e90670ca038c3216c3b1ddeeaeea438f0564ed1",
+  "prompts": {},
+  "sessions": {
+    "s_5b807bd1fe65a7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a231a0-00fa-7233-bb03-78cbee977afb",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

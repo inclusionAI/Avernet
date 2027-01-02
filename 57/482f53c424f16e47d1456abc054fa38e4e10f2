@@ -1,0 +1,48 @@
+apps/backend/tests/community/plugins/community/test_device_adapter_transport.py
+  s_3bca1c05b05a39::t_622c4358384756 15-17
+  s_3bca1c05b05a39::t_39da4c26f067cc 180-282
+apps/backend/tests/community/core/cron/services/test_cron_targeted_operations.py
+  s_3bca1c05b05a39::t_83eea77c7f7f7f 878-887
+apps/backend/src/agentclaw/community/plugins/community/device_adapter_transport.py
+  s_3bca1c05b05a39::t_0f28e385ddab5f 56-90
+  s_3bca1c05b05a39::t_ef425cd853241b 29-31
+  s_3bca1c05b05a39::t_7f9dd0f1123eb6 148-157,159
+  s_3bca1c05b05a39::t_8447808e17fb7e 7-13
+  s_3bca1c05b05a39::t_a2c8f015540f28 158
+apps/backend/src/agentclaw/community/core/cron/services/cron_runtime_targets.py
+  s_3bca1c05b05a39::t_fc8b2ff6f14980 32-38
+  s_3bca1c05b05a39::t_ce24e08931f38e 27-28
+apps/backend/src/agentclaw/community/adapters/http/skill_center/skills_common.py
+  s_3bca1c05b05a39::t_7e25da176e1266 47
+  s_3bca1c05b05a39::t_81ee45513d1a11 109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "57482f53c424f16e47d1456abc054fa38e4e10f2",
+  "prompts": {},
+  "sessions": {
+    "s_3bca1c05b05a39": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8e068b90-155c-4409-8575-de348e158922",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0f28e385ddab5f": 1,
+    "t_120266f30f77d6": 1,
+    "t_39da4c26f067cc": 1,
+    "t_622c4358384756": 1,
+    "t_7e25da176e1266": 1,
+    "t_7f9dd0f1123eb6": 1,
+    "t_81ee45513d1a11": 1,
+    "t_83eea77c7f7f7f": 1,
+    "t_8447808e17fb7e": 1,
+    "t_a2c8f015540f28": 1,
+    "t_ef425cd853241b": 1,
+    "t_fc8b2ff6f14980": 1
+  }
+}

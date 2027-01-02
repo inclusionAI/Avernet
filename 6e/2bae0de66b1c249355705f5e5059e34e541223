@@ -1,0 +1,58 @@
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/a2a_http.rs
+  s_8f21897ac9bb4d::t_268593a6865668 397-413
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/digest/mod.rs
+  s_8f21897ac9bb4d::t_0776d4232d9baf 236
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/README.md
+  s_8f21897ac9bb4d::t_5bc3d729d8fe7e 18-22
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/sofa_triple/mod.rs
+  s_8f21897ac9bb4d::t_268593a6865668 16,24,67
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/sofa_triple/tests.rs
+  s_8f21897ac9bb4d::t_268593a6865668 40,567-573,644,649-650,992,996,999-1001
+apps/bcs-internal/Cargo.lock
+  s_8f21897ac9bb4d::t_9cdcab145ed764 3032
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "6e2bae0de66b1c249355705f5e5059e34e541223",
+  "prompts": {},
+  "sessions": {
+    "s_41314b6a236331": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a287d1-36e6-7dc2-aace-f5b8f1713a31",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
+    "s_8f21897ac9bb4d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28826-14f9-7ca0-b4d1-3680ea8e4f9e",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
+    "s_cdcc309dbdc567": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26481-7c66-7043-a8a3-85112c96b213",
+        "model": "lingyuan/gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
+    "s_d9983e51f0a1b5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e1f-d066-7ae3-b4fd-2982bf86c99e",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_95c8d124789fe1": 30,
+    "t_b490d3bc00eabb": 30,
+    "t_ff937ca97725f7": 30
+  }
+}

@@ -1,0 +1,22 @@
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  s_beda41716b791c::t_7e5399e99380fe 53-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fa2f807a57e497f23d9bdddc51c69f11d226d9b4",
+  "prompts": {},
+  "sessions": {
+    "s_beda41716b791c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a96-3e0a-79c2-87ae-59af5a50eb65",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "乔一凡 <qyf437240@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7e5399e99380fe": 33
+  }
+}

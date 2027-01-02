@@ -1,0 +1,28 @@
+src/mobile/lib/models/others_session_model.dart
+  h_f0e9a87bc3eaea 270-273,284
+src/mobile/lib/pages/chat/chat_shared_widgets.dart
+  h_f0e9a87bc3eaea 952-955,992,1311-1312
+src/mobile/lib/pages/chat/others_chat_page.dart
+  h_f0e9a87bc3eaea 12,19-24,26,34-35,49,63,66,70,79,83,88-89,91,93-95,97-99,101,103-125,140-146,155,163-173,176,178,237,239,267-371,373-381,384-386,394-399,410,412,422,432,443-464,480,504-506,545-594,638-642,655
+src/mobile/lib/pages/desktop/desktop_shell_page.dart
+  h_f0e9a87bc3eaea 197
+src/mobile/lib/pages/message_tab.dart
+  h_f0e9a87bc3eaea 922
+src/mobile/lib/services/others_session_service.dart
+  h_f0e9a87bc3eaea 297-300,302-304,332,338-372
+src/mobile/lib/services/unified_session_service.dart
+  h_f0e9a87bc3eaea 625,630,657-658,664-666,673,676,678,680,685-689,694-711,729-731
+src/mobile/test/services/unified_session_service_test.dart
+  h_f0e9a87bc3eaea 185,189-201,203-231,233-235,237-260,262-264
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "65b4f52bbb5c323caf7e6b4ccb31e3001b8311e5",
+  "prompts": {},
+  "humans": {
+    "h_f0e9a87bc3eaea": {
+      "author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}

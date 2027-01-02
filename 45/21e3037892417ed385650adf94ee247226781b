@@ -1,0 +1,39 @@
+autocoding/skills/teamclaw-verifier/tests/test_merge_consumer.py
+  s_5008604dcc22d0::t_dcab9351fd04aa 232-323
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_cli_and_report.py
+  s_5008604dcc22d0::t_4a75e1ef466972 60-62
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_merge_consumer.py
+  s_5008604dcc22d0::t_dcab9351fd04aa 232-323
+autocoding/skills/teamclaw-pr-handoff-patrol/references/unified-comment.md
+  s_5008604dcc22d0::t_009c5e7477ce13 33,43-45,51-53,71-74
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/hold_backfill.py
+  s_5008604dcc22d0::t_86b1d1f39ab741 21-40,52-55,63,67-68,84,129-136,179
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/merge_consumer.py
+  s_5008604dcc22d0::t_824a76723dbceb 12,27-30,34,36,41
+autocoding/skills/teamclaw-verifier/references/unified-comment.md
+  s_5008604dcc22d0::t_47c82cd3e2aeef 33,43-45,51-53,71-74
+autocoding/skills/teamclaw-verifier/scripts/hold_backfill.py
+  s_5008604dcc22d0::t_14d46a284d7da8 21-40,52-55,63,67-68,84,129-136,179
+autocoding/skills/teamclaw-verifier/scripts/merge_consumer.py
+  s_5008604dcc22d0::t_3d49b249b91e93 12,27-30,34,36,41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "4521e3037892417ed385650adf94ee247226781b",
+  "prompts": {},
+  "sessions": {
+    "s_5008604dcc22d0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2746d-8511-7193-acd7-e4b94b6a81aa",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4a75e1ef466972": 1,
+    "t_dcab9351fd04aa": 1
+  }
+}

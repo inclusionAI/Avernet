@@ -1,0 +1,18 @@
+apps/bcsfuse/docs/deployment/zbcsfuse-platform-setup.md
+  h_d4a0e6dd5fd9c5 273-274
+apps/bcsfuse/internal/bcsfuse_internal/bootstrap/zbcsfuse.py
+  h_d4a0e6dd5fd9c5 222-227
+apps/bcsfuse/tests/deployment/test_zbcsfuse_runtime.py
+  h_d4a0e6dd5fd9c5 296,350-353,390-400,406-409
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ebf992b0528af12f1e6f797847ea21966254bfd5",
+  "prompts": {},
+  "humans": {
+    "h_d4a0e6dd5fd9c5": {
+      "author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}

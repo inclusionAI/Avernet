@@ -1,0 +1,25 @@
+apps/backend/tests/community/adapters/http/openapi_v1/test_user_scoped_operation_count.py
+  s_abdb1570177d4b::t_0975ff905e038c 199-201
+apps/backend/tests/community/core/bot_management/aicoding/test_recycle_task.py
+  s_abdb1570177d4b::t_a8c6691d21690d 13,753-756,759
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "125e35cdca4c89e14339d3cdceb044bde92a3e05",
+  "prompts": {},
+  "sessions": {
+    "s_abdb1570177d4b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0b282-ff28-7120-9bb4-93105473a49e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0975ff905e038c": 23,
+    "t_a8c6691d21690d": 23
+  }
+}

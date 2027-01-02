@@ -1,0 +1,42 @@
+apps/agentclawscs/README.md
+  h_10f6235a5d078a 21-23,27-29,43
+apps/agentclawscs/docs/arch/README.md
+  h_10f6235a5d078a 28,33
+apps/agentclawscs/docs/contract.json
+  h_10f6235a5d078a 34-35,38,41
+apps/agentclawscs/docs/coordination-contract.md
+  h_10f6235a5d078a 7-9,11-14
+apps/agentclawscs/docs/coordination-reference-v2.md
+  h_10f6235a5d078a 3-5
+apps/agentclawscs/docs/flows/README.md
+  h_10f6235a5d078a 10-11
+apps/agentclawscs/sofapyapp/configs/application.yaml
+  h_10f6235a5d078a 60
+apps/agentclawscs/sofapyapp/servers/mcp/bcs_coordination.py
+  h_10f6235a5d078a 5-7,82-100,110,112,122-123,125-144,150-157,161,163-164,168-172
+apps/agentclawscs/sofapyapp/servers/mcp/task_handles.py
+  h_10f6235a5d078a 3,10,26-32,35-39,44-45,49,51-57,59-61,70-87,89-108
+apps/agentclawscs/tests/test_task_handles.py
+  h_10f6235a5d078a 7-14,17-19,23,60-205
+apps/bcs-internal/sdks/alipay-harness/examples/sofaboot-order-demo/demo-service/src/main/java/com/alipay/bcs/demo/ManagerConfiguration.java
+  h_10f6235a5d078a 40-41
+apps/bcs-internal/sdks/alipay-harness/examples/sofaboot-order-demo/demo-service/src/test/java/com/alipay/bcs/demo/McpIntegrationTest.java
+  h_10f6235a5d078a 57-65,69-70,112,116,162,168,185
+apps/bcs-internal/specs/2026-11-12-sofa-interface-inventory/http.md
+  h_10f6235a5d078a 24
+docs/design/bcs-mcp-direct-assign/plan.md
+  h_10f6235a5d078a 1-617
+docs/design/bcs-mcp-direct-assign/spec.md
+  h_10f6235a5d078a 1-202
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a6efa3d4d9f80ca74d6b924f40b3a486edbcaab1",
+  "prompts": {},
+  "humans": {
+    "h_10f6235a5d078a": {
+      "author": "卓人 <hx410025@antgroup.com>"
+    }
+  }
+}

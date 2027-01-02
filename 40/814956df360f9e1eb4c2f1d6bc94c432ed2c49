@@ -1,0 +1,27 @@
+.github/CODEOWNERS
+  s_faff2bf24ee06a::t_42e2843c56ce62 182-187
+.github/workflows/task-design-guard.yml
+  s_faff2bf24ee06a::t_daff8e974cf8e7 4,22,27-28,31,35-60,62-64,71,75,77-83,86
+docs/superpowers/specs/2026-09-03-task-runner-pre-push-design-guard.md
+  s_faff2bf24ee06a::t_154abacf388d89 5-8,12-18,20,22-25,27-31,35,38-39,45,60,67,84,86-88,90-91,93,95-99,101
+singlebox/ci/task_design_guard.py
+  s_faff2bf24ee06a::t_0aed64cc0f9721 16-18,23-25,420,424,429-433,437-438,441,449,454,456-461,463-467,470-472,490-495,502
+singlebox/ci/tests/test_task_design_guard.py
+  s_faff2bf24ee06a::t_1adce7a83e9b79 92,125,131,162-165,226,228,236,238,241,249,278,288-396
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "40814956df360f9e1eb4c2f1d6bc94c432ed2c49",
+  "prompts": {},
+  "sessions": {
+    "s_faff2bf24ee06a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a286b5-94d2-7bb2-be84-1d4da631363d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

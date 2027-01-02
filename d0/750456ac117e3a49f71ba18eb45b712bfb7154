@@ -1,0 +1,51 @@
+apps/bcs-internal/Cargo.lock
+  s_eb6bd30f028bec::t_9cdc212cad2c9b 1858
+apps/bcs-internal/README.md
+  s_eb6bd30f028bec::t_17dfd56fcdf334 24
+apps/bcs-internal/crates/bootstrap/bcs-internal/tests/v1_cookie_config.rs
+  s_eb6bd30f028bec::t_5cc07849d6f0b9 311-314,332-335
+apps/bcs-internal/crates/bootstrap/bcs-internal/tests/v1_cookie_rollback.rs
+  s_eb6bd30f028bec::t_cfe5b16b15f0da 28-29
+apps/bcs-internal/crates/plugins/bcs-sofa-services/tests/a2a.rs
+  s_eb6bd30f028bec::t_b812820e4bc799 80-87,154,295-296,408-409,414,1008-1010
+apps/bcs-internal/crates/plugins/bcs-sofa-services/tests/a2a/catalog_labels.rs
+  s_eb6bd30f028bec::t_b9d506906c7d6e 1-201
+apps/bcs-internal/crates/plugins/bcs-sofa-services/tests/a2a/catalog_sync.rs
+  s_eb6bd30f028bec::t_e248bdfe73d8c5 3,27,30,42,46,58,68,73-100
+apps/bcs-internal/docs/sofa-rpc/agent-card-management-service-spec.md
+  s_eb6bd30f028bec::t_65c917b558a7f8 30,44-46,48,75
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/README.md
+  s_eb6bd30f028bec::t_1c5c313847dc84 1-8,17,19,28
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/bcngw-handoff.md
+  s_eb6bd30f028bec::t_1971546916d175 1-8
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/design.md
+  s_eb6bd30f028bec::t_57833aaf97a463 1-8
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/proposal.md
+  s_eb6bd30f028bec::t_3e915f50cb2aff 1-8
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/tasks.md
+  s_eb6bd30f028bec::t_9705a39ecac092 3-5,16-19,25,31,35,72-84
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/validation.md
+  s_eb6bd30f028bec::t_36f2d147b80785 1-8,364-480
+apps/bcs-internal/specs/README.md
+  s_eb6bd30f028bec::t_a557999a5f840e 24
+apps/bcs-internal/tests/test_sofa_rpc_catalog_label_preparation.py
+  s_eb6bd30f028bec::t_73f21b53a3869e 44
+submodules/avernet
+  s_eb6bd30f028bec::t_30b5c4c9a7914e 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d0750456ac117e3a49f71ba18eb45b712bfb7154",
+  "prompts": {},
+  "sessions": {
+    "s_eb6bd30f028bec": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f293-4675-7482-9279-64ba3e6e1384",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "仰望 <lifang.shen@antgroup.com>"
+    }
+  }
+}

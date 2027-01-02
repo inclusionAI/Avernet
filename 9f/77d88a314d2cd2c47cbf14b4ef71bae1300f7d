@@ -1,0 +1,30 @@
+src/ecb/docs/task_benchmark/TASK_MONITOR.md
+  s_a5b1c64091353d::t_90f6e5cc95e632 11
+src/ecb/ecb/domain/task_benchmark/task_monitor/models.py
+  s_a5b1c64091353d::t_981fdcc49e394f 46
+src/ecb/ecb/infrastructure/task_benchmark/task_monitor/fact_store.py
+  s_a5b1c64091353d::t_981fdcc49e394f 189
+src/ecb/tests/infrastructure/task_benchmark/task_monitor/test_task_monitor_fact_store.py
+  s_a5b1c64091353d::t_718c6df49332c3 271-295
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9f77d88a314d2cd2c47cbf14b4ef71bae1300f7d",
+  "prompts": {},
+  "sessions": {
+    "s_a5b1c64091353d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e88-ab6d-72d2-b012-1475d61b6e6b",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_718c6df49332c3": 39,
+    "t_90f6e5cc95e632": 39,
+    "t_981fdcc49e394f": 39
+  }
+}

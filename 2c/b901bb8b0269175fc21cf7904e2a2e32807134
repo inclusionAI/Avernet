@@ -1,0 +1,23 @@
+apps/backend/tests/community/endpoints/test_openapi_mounted_rsi.py
+  s_8b3ca3c9fb8d43::t_d6fac5a53c56d9 33-39,102-106,138-139
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_8b3ca3c9fb8d43::t_10df3bb67c0c3c 224
+apps/backend/tests/e2e/test_mounted_rsi.py
+  s_8b3ca3c9fb8d43::t_90398a486e12d3 12-18,84-90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "2cb901bb8b0269175fc21cf7904e2a2e32807134",
+  "prompts": {},
+  "sessions": {
+    "s_8b3ca3c9fb8d43": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a632-9c45-7cf3-a64a-7cb175bae95e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+apps/frontend-nextgen/test/pages/BotWorkshop/HealthCheckRepair.test.tsx
+  s_41ea21e8b6f781::t_72a272cf1c8905 128,130-135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a95b51c047299c151daff0ba2348314c99eba2f1",
+  "prompts": {},
+  "sessions": {
+    "s_41ea21e8b6f781": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f286-bcfb-7520-8165-940d34756015",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_72a272cf1c8905": 8
+  }
+}

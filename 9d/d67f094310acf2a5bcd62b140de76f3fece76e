@@ -1,0 +1,19 @@
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/main.rs
+  s_05e170128f2170::t_623bb1613820a9 19,112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9dd67f094310acf2a5bcd62b140de76f3fece76e",
+  "prompts": {},
+  "sessions": {
+    "s_05e170128f2170": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22778-4727-7621-97af-0569bab82951",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

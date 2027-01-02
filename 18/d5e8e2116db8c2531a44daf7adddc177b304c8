@@ -1,0 +1,30 @@
+apps/bcs/specs/2026-12-07-retire-legacy-friendship/plan.md
+  s_8cbde9ba5b8cc7::t_fe675d858eeef6 21,45,84,129,157-158,182,192-193,196,236,283-290,313-315
+  s_8cbde9ba5b8cc7::t_fdcedd056b227e 25,139,195,281
+  s_8cbde9ba5b8cc7::t_0ca99051092796 85,194,237-240,316
+apps/bcs/specs/2026-12-07-retire-legacy-friendship/spec.md
+  s_8cbde9ba5b8cc7::t_fdcedd056b227e 39-40,87,135
+  s_8cbde9ba5b8cc7::t_a2a19610a4169e 34-38,53,65-70,124,130,132,141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "18d5e8e2116db8c2531a44daf7adddc177b304c8",
+  "prompts": {},
+  "sessions": {
+    "s_8cbde9ba5b8cc7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2502c-e34e-77b0-9397-3e39915b27e5",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0ca99051092796": 2,
+    "t_a2a19610a4169e": 2,
+    "t_fdcedd056b227e": 2,
+    "t_fe675d858eeef6": 2
+  }
+}

@@ -1,0 +1,30 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/service.py
+  s_457dc285b2053e::t_31b5d6f7eea158 98-111,161,188,194-196,208,210-215,309,312
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/README.md
+  s_457dc285b2053e::t_52a143182f66bf 181-191
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_harness_logging.py
+  s_457dc285b2053e::t_18d775bc240f2d 1-42,50-109,111-122,124-125,127-208
+  s_457dc285b2053e::t_06d37c4704e310 43-49,110,123,126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2917587c3ce712a0b6bf0f1944828eadb91d7290",
+  "prompts": {},
+  "sessions": {
+    "s_457dc285b2053e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2acea-c9f7-7470-9e21-05b334442099",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "pub_teamclaw_credential <pub_teamclaw_credential@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_06d37c4704e310": 1,
+    "t_18d775bc240f2d": 1,
+    "t_31b5d6f7eea158": 1,
+    "t_52a143182f66bf": 1
+  }
+}

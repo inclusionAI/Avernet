@@ -1,0 +1,29 @@
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_a4c86f84371d8d::t_81da03e1fd211d 188,213
+apps/backend/tests/e2e/test_skill_center_golden.py
+  s_a4c86f84371d8d::t_2f1ff2f1d66de6 61-63,84-85,92,94-98,101-102,109-110,123-124,130-131,137-139
+  s_a4c86f84371d8d::t_81da03e1fd211d 1-60,64-83,86-91,93,99-100,103-108,111-122,125-129,132-136,140
+apps/backend/tests/e2e/test_market_cli_golden.py
+  s_a4c86f84371d8d::t_2f1ff2f1d66de6 60-62,86-87,105-107,117-118,134-135,139-140
+  s_a4c86f84371d8d::t_81da03e1fd211d 1-59,63-85,88-104,108-116,119-133,136-138,141-148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "b81f52dd3d67c68e0932b14e3606fa561efedf1a",
+  "prompts": {},
+  "sessions": {
+    "s_a4c86f84371d8d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27547-4db3-7bf0-b9f4-92eb778dbd85",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2f1ff2f1d66de6": 1,
+    "t_81da03e1fd211d": 1
+  }
+}

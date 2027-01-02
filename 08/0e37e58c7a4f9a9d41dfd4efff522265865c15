@@ -1,0 +1,79 @@
+apps/frontend-nextgen/src/hooks/useBotTableColumns.tsx
+  s_dff91eb9328eec::t_cd09dd990a2e86 176
+apps/frontend-nextgen/test/components/BotWorkshop/BotDormantLifecycle.test.tsx
+  s_dff91eb9328eec::t_ce08aa9301d6e9 11,200-214
+  s_dff91eb9328eec::t_a839b4e2e8378c 215-222
+apps/frontend-nextgen/README.md
+  s_dff91eb9328eec::t_15cd6cc27362cc 1090-1097
+apps/frontend-nextgen/src/services/backendApi/bots/collaboratingBotController.ts
+  s_dff91eb9328eec::t_cd09dd990a2e86 13
+apps/frontend-nextgen/test/services/botWorkshop/botManagementService.test.ts
+  s_dff91eb9328eec::t_bc43510a98a1bf 17,129-137
+  s_dff91eb9328eec::t_fcaaa16fb00eb7 138
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/collaborating_bots/schemas.py
+  s_dff91eb9328eec::t_cd09dd990a2e86 40
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotManagementMenu.tsx
+  s_dff91eb9328eec::t_cd09dd990a2e86 4,17,44,70-73,91-92,108,234-250
+  s_dff91eb9328eec::t_aca4c4cecdae58 251,259
+apps/backend/tests/community/adapters/http/openapi_v1/test_collaborating_bots.py
+  s_dff91eb9328eec::t_ce08aa9301d6e9 111,159
+apps/frontend-nextgen/src/services/botWorkshop/botManagementService.ts
+  s_dff91eb9328eec::t_cd09dd990a2e86 135-141
+apps/frontend-nextgen/src/domain/botWorkshop.ts
+  s_dff91eb9328eec::t_cd09dd990a2e86 390-391
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotManagementConfirmDialog.tsx
+  s_dff91eb9328eec::t_cd09dd990a2e86 27-29,39-40
+  s_dff91eb9328eec::t_a839b4e2e8378c 3,20-25
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotTableActionsCell.tsx
+  s_dff91eb9328eec::t_cd09dd990a2e86 16,79
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/config.tsx
+  s_dff91eb9328eec::t_cd09dd990a2e86 3,12-13,39,49
+apps/frontend-nextgen/src/services/backendApi/bots/botCollaborationController.ts
+  s_dff91eb9328eec::t_cd09dd990a2e86 43-47
+apps/frontend-nextgen/src/services/workspace/botSessionService.ts
+  s_dff91eb9328eec::t_cd09dd990a2e86 39
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/collaborating_bots/router.py
+  s_dff91eb9328eec::t_cd09dd990a2e86 63
+apps/frontend-nextgen/src/components/BotWorkshop/BotAccessModal/index.tsx
+  s_dff91eb9328eec::t_ce08aa9301d6e9 132-157
+  s_dff91eb9328eec::t_224f28e79eb8b6 5,85-86,89-121,123,125-131,158-160,163-165,173-174,176,344
+apps/frontend-nextgen/test/services/workspace/botManagementPreflight.test.ts
+  s_dff91eb9328eec::t_ce08aa9301d6e9 33-41
+apps/frontend-nextgen/src/services/workspace/botManagementPreflight.ts
+  s_dff91eb9328eec::t_cd09dd990a2e86 8-12,15,22,35
+apps/frontend-nextgen/src/services/botWorkshop/botManagementActionService.ts
+  s_dff91eb9328eec::t_cd09dd990a2e86 2,27,38
+apps/frontend-nextgen/src/services/workspace/teamBotConversationService.ts
+  s_dff91eb9328eec::t_cd09dd990a2e86 81
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/editors/router.py
+  s_dff91eb9328eec::t_bc43510a98a1bf 236,241
+  s_dff91eb9328eec::t_a61f05281622f0 33,242
+apps/backend/tests/community/adapters/http/openapi_v1/editors/test_editors_handlers.py
+  s_dff91eb9328eec::t_bc43510a98a1bf 322-329,339
+  s_dff91eb9328eec::t_15cd6cc27362cc 330-338,340-353
+apps/frontend-nextgen/test/components/BotWorkshop/BotAccessModal.test.tsx
+  s_dff91eb9328eec::t_0b385fee0ac93a 62-64,81,89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "080e37e58c7a4f9a9d41dfd4efff522265865c15",
+  "prompts": {},
+  "sessions": {
+    "s_dff91eb9328eec": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a08131-6f5d-7ec0-98ef-57f54596a8fd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_15cd6cc27362cc": 22,
+    "t_a839b4e2e8378c": 22,
+    "t_bc43510a98a1bf": 22,
+    "t_cd09dd990a2e86": 22,
+    "t_ce08aa9301d6e9": 22
+  }
+}

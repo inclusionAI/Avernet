@@ -1,0 +1,32 @@
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationSidebarItems.tsx
+  h_9d7cfd405752f5 151-152,206
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationDirectory.ts
+  h_9d7cfd405752f5 113-115
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSelection.ts
+  h_9d7cfd405752f5 8,94
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessionCreation.ts
+  h_9d7cfd405752f5 2,11,19,44-45,233
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessionPlaceholder.ts
+  h_9d7cfd405752f5 129
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessionResolution.ts
+  h_9d7cfd405752f5 8,21,26-27
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessions.ts
+  h_9d7cfd405752f5 47,49,53,104,113,124,142-143,148-149,151,153,156-157,172,179,213,217-218,229,233-234,238,246-247
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessions.types.ts
+  h_9d7cfd405752f5 12,15
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/ConversationSidebar.test.tsx
+  h_9d7cfd405752f5 245,247,309,451,462,466
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/ConversationSidebarItems.collabCodingArchives.test.tsx
+  h_9d7cfd405752f5 245
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "cf7ed87d05b69d3d4467a338625c63e60843630d",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

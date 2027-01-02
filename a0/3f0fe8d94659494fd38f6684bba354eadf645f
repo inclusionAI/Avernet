@@ -1,0 +1,78 @@
+apps/baas/src/secbaas/community/plugins/sandbox/arca/local_k8s/_sandbox_plugin.py
+  s_216ad047c600b6::t_b578a0fecb8aa0 51-55,76,98,221,622-624,626-631,633-639,653,655
+apps/baas/tests/e2e/contracts/test_bot_guards.py
+  s_216ad047c600b6::t_b578a0fecb8aa0 245-246,272,274,293-304,313-315,317-327
+apps/baas/tests/e2e/contracts/test_cache.py
+  s_216ad047c600b6::t_b578a0fecb8aa0 1-59
+apps/baas/tests/unit/plugins/sandbox/arca/local_k8s/test_missing_sandbox.py
+  s_216ad047c600b6::t_b578a0fecb8aa0 1-78
+apps/baas/tests/e2e/contracts/test_simulator.py
+  s_216ad047c600b6::t_b578a0fecb8aa0 5,23,36-40,46,70,72-75,154,160,162-175,217,281-329
+apps/baas/tests/unit/core/service/paas/test_arca_paas_service.py
+  s_216ad047c600b6::t_b578a0fecb8aa0 16-21,24,480-505
+apps/baas/docs/diagnostics/README.md
+  s_a80ea513f9cfff::t_accc99e633e628 8-9
+apps/baas/docs/diagnostics/publish-failures.md
+  s_a80ea513f9cfff::t_5ceeb08f05f3be 25-41
+apps/baas/src/secbaas/community/core/service/paas/_arca_device_operations.py
+  s_a80ea513f9cfff::t_505d46730e90fa 1-321
+apps/baas/src/secbaas/community/core/service/paas/_arca_paas_service.py
+  s_a80ea513f9cfff::t_2a738455ca0d34 32,53
+apps/baas/src/secbaas/community/plugins/sandbox/arca/local_k8s/README.md
+  s_a80ea513f9cfff::t_8c3234b2970ef2 55-64
+apps/baas/src/secbaas/community/plugins/sandbox/arca/local_k8s/_config.py
+  s_a80ea513f9cfff::t_1c1da76eb72484 121-124
+apps/baas/src/secbaas/community/plugins/sandbox/arca/local_k8s/_resource_lookup.py
+  s_a80ea513f9cfff::t_5ead91af340649 1-49
+apps/baas/src/secbaas/community/plugins/sandbox/arca/local_k8s/_sandbox.py
+  s_a80ea513f9cfff::t_72902a0b490521 19-20,155,207
+apps/baas/tests/e2e/FEATURE-MAP.md
+  s_a80ea513f9cfff::t_e2a8919b61f3a0 8-9,14-15
+apps/baas/tests/e2e/contracts/test_auth.py
+  s_a80ea513f9cfff::t_7d7d8cd0d6ebb1 1-2,25,29,77-92,114-122
+apps/baas/tests/unit/adapters/web/routers/paas_service/test_paas_facade_router_coverage.py
+  s_a80ea513f9cfff::t_ad7fd5dfa14272 337-346,349,354-355
+tests/e2e/avernet_e2e/traffic_gap.py
+  s_a80ea513f9cfff::t_c36425528e05f6 6,37-44,49,78-80,94,179,182,201,239,242-243,246,249,266-269,285-286,305
+tests/e2e/test_framework_self.py
+  s_a80ea513f9cfff::t_15dd07a3ba1a18 828-829,1001-1043
+  s_5cea94bb3539fe::t_86d634e3360795 998-1000
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a03f0fe8d94659494fd38f6684bba354eadf645f",
+  "prompts": {},
+  "sessions": {
+    "s_216ad047c600b6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254ec-250b-7ee3-a852-0a948b4f65e1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_5cea94bb3539fe": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2558c-f76c-7042-b73f-767914df827a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_a80ea513f9cfff": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254e9-082e-7d52-9050-3851cb90d655",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_303d4c0508a8e4": 1,
+    "t_86d634e3360795": 1,
+    "t_b578a0fecb8aa0": 1,
+    "t_ef9b6cfec062cf": 1
+  }
+}

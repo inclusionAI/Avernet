@@ -1,0 +1,75 @@
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  s_b44951e31e69c4::t_bd6b3180f27ea3 15,46-47,105
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/tbase_config.rs
+  s_b44951e31e69c4::t_bd6b3180f27ea3 93-97,99-101,103,111
+apps/bcs-internal/worker-configs/worker-config.toml
+  s_b44951e31e69c4::t_bd6b3180f27ea3 6
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/tests/lease_proxy.rs
+  s_b44951e31e69c4::t_bd6b3180f27ea3 35
+apps/bcs-internal/crates/plugins/bcs-tbase-store/tests/config.rs
+  s_b44951e31e69c4::t_bd6b3180f27ea3 20,49,65
+apps/bcs-internal/scripts/worker-process-acceptance.py
+  s_b44951e31e69c4::t_bd6b3180f27ea3 150
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/tests/cli.rs
+  s_b44951e31e69c4::t_bd6b3180f27ea3 24,107-120
+  s_b44951e31e69c4::t_fac65c739a99e5 121-123
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/config.rs
+  s_b44951e31e69c4::t_bd6b3180f27ea3 3-33,39,116-120,122
+  s_b44951e31e69c4::t_2dc19b18086327 121
+apps/bcs-internal/crates/plugins/bcs-tbase-store/tests/dev.rs
+  s_b44951e31e69c4::t_bd6b3180f27ea3 20
+apps/agentclawscs/docker/ocbcn/README.md
+  s_b44951e31e69c4::t_bd6b3180f27ea3 49-51
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/config.rs
+  s_b44951e31e69c4::t_bd6b3180f27ea3 10,36-37,139-141
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/transport/proxy/tests.rs
+  s_b44951e31e69c4::t_bd6b3180f27ea3 70,199,201,232-238
+  s_b44951e31e69c4::t_2830d0d909f6a1 239-240
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/config/profile.rs
+  s_b44951e31e69c4::t_bd6b3180f27ea3 17
+apps/bcs-internal/crates/plugins/bcs-tbase-store/tests/document_dev.rs
+  s_b44951e31e69c4::t_bd6b3180f27ea3 245
+apps/bcs-internal/crates/plugins/bcs-tbase-store/tests/lease_dev.rs
+  s_b44951e31e69c4::t_bd6b3180f27ea3 221
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/README.md
+  s_b44951e31e69c4::t_bd6b3180f27ea3 43,63-67
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/support/mod.rs
+  s_b44951e31e69c4::t_bd6b3180f27ea3 147
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/transport/proxy.rs
+  s_b44951e31e69c4::t_bd6b3180f27ea3 2,32-37,41
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_b44951e31e69c4::t_bd6b3180f27ea3 37-41,73
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/README.md
+  s_b44951e31e69c4::t_bd6b3180f27ea3 43-46,127,136-140
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/dev_execution.rs
+  s_b44951e31e69c4::t_bd6b3180f27ea3 37,311,324-329
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/bin/dev_driver.rs
+  s_b44951e31e69c4::t_bd6b3180f27ea3 24,48-49,265
+apps/bcs-internal/crates/plugins/bcs-tbase-store/README.md
+  s_b44951e31e69c4::t_bd6b3180f27ea3 8,18-36
+  s_b44951e31e69c4::t_a9426004918e63 37
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/config.rs
+  s_b44951e31e69c4::t_bd6b3180f27ea3 5,42-43,45,110-111
+apps/bcs-internal/crates/bootstrap/runtime_namespace.rs
+  s_b44951e31e69c4::t_bd6b3180f27ea3 1-3,9-19,21,27,40
+apps/bcs-internal/docs/diagnostics/README.md
+  s_b44951e31e69c4::t_bd6b3180f27ea3 14
+apps/bcs-internal/worker-configs/worker-config-dev.toml
+  s_b44951e31e69c4::t_bd6b3180f27ea3 2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "aa5dc3d704a0f18c9bdde4f67d78858adb3b7731",
+  "prompts": {},
+  "sessions": {
+    "s_b44951e31e69c4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22168-2351-7c91-96f8-77c78f46025b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/public-repair-notifications.test.ts
+  h_bb3ca6fb13c5df 30,53,69-70
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/clawflows-manifest-git.test.ts
+  h_bb3ca6fb13c5df 2,4,26,45-51,53-57,60,64-69,87,145,148-150,154,221,229-230,344,354-355,439,450-451,460
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/pack-git-prepared.test.ts
+  h_bb3ca6fb13c5df 2,7,27,59-61,65-73,76,451-452,466,509-524,612,624-625,631
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "78764e5e8c2396b966fcb39e394b0085981ed936",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

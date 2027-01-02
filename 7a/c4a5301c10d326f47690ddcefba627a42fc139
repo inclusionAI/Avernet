@@ -1,0 +1,25 @@
+apps/backend/src/agentclaw/community/core/devices/services/mcp_device_transport.py
+  s_0165669295f028::t_fc6cda208b1068 465,467-471
+apps/backend/tests/community/core/devices/test_mcp_device_transport.py
+  s_0165669295f028::t_1bbd4cf25af161 849-870
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7ac4a5301c10d326f47690ddcefba627a42fc139",
+  "prompts": {},
+  "sessions": {
+    "s_0165669295f028": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "85ccc9b4-35c6-4a84-bbc2-3a6a47f522f8",
+        "model": "GLM-5.2"
+      },
+      "human_author": "r19-bot <r19-bot@local>"
+    }
+  },
+  "trace_turns": {
+    "t_1bbd4cf25af161": 1,
+    "t_fc6cda208b1068": 1
+  }
+}

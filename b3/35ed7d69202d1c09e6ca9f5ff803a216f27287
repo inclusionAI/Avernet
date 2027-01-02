@@ -1,0 +1,33 @@
+apps/frontend-nextgen/src/hooks/useBotEditor.ts
+  s_882ce23f4fc602::t_56c5f274580cb7 44,81-92,120,130,139,160-162
+  s_882ce23f4fc602::t_861bffc9339f4b 71
+apps/frontend-nextgen/test/hooks/useBotEditor.test.tsx
+  s_882ce23f4fc602::t_861bffc9339f4b 236-257
+apps/frontend-nextgen/README.md
+  s_882ce23f4fc602::t_861bffc9339f4b 1042-1047
+apps/frontend-nextgen/test/pages/BotWorkshop/DebugChatStage.test.tsx
+  s_882ce23f4fc602::t_861bffc9339f4b 81
+  s_882ce23f4fc602::t_1118dd71f742fb 12-13,29,52-53,153-165
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/index.tsx
+  s_882ce23f4fc602::t_56c5f274580cb7 53-63,76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "b335ed7d69202d1c09e6ca9f5ff803a216f27287",
+  "prompts": {},
+  "sessions": {
+    "s_882ce23f4fc602": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27341-abc3-7b40-8932-e922039c848b",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_56c5f274580cb7": 17,
+    "t_861bffc9339f4b": 17
+  }
+}

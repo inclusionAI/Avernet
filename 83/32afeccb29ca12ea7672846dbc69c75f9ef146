@@ -1,0 +1,95 @@
+apps/backend/src/agentclaw/community/core/bot_config_manifest/services/config_manifest_service.py
+  s_15020b786745ef::t_e7e2a967facc35 18,122,127,145-152
+  s_15020b786745ef::t_42531c2d0d2eda 23,140-144
+  s_15020b786745ef::t_cc3e0e7fcbb480 139,153-157
+apps/backend/src/agentclaw/community/core/apply_engine/managed_files/reader.py
+  s_15020b786745ef::t_e7e2a967facc35 20,48,118-120,129-131,140-142
+  s_15020b786745ef::t_42531c2d0d2eda 74-75,77-81,83,85-86,92-93,174
+  s_15020b786745ef::t_65652e33821498 87-91
+  s_15020b786745ef::t_0970ae4ea6db56 3-5
+apps/backend/tests/community/core/config_compose/test_collector.py
+  s_15020b786745ef::t_128e393beef55b 71
+  s_15020b786745ef::t_e7e2a967facc35 7,87-97,141-144,255-258,273-275,287-288,318-320,322,331-332,343,359-363,499-502,520,526-528,552-556,633-641,673-675,686-690,749-760,814-818,838-843,851-856,935-937,1175,1179,1295-1306,1334,1337,1349-1355,1359-1360,1365-1375
+  s_15020b786745ef::t_203386c5d2bb20 1417
+apps/backend/src/agentclaw/community/core/apply_engine/declared_state.py
+  s_15020b786745ef::t_42531c2d0d2eda 22,25
+  s_15020b786745ef::t_876a44af59ddd7 1,3-4,12-13,23-24,26-42
+apps/backend/src/agentclaw/community/core/config_compose/services/collector.py
+  s_15020b786745ef::t_42531c2d0d2eda 199,212,215,217,219,290,746,782
+  s_15020b786745ef::t_e7e2a967facc35 22,57-59,78,145,213-214,252-259,279,285,397-398,695-697,729-735
+apps/backend/tests/community/core/apply_engine/test_teclaw_delivery.py
+  s_15020b786745ef::t_e7e2a967facc35 13,39-40,54-56,58-65,75-79,113-119,207-209,232-234,236-240,282-285,291-301,303-307,314-332,336-343,347,351,353-357,359-367,372-379,388-394,398,401-405,408-411,418-425,429,432-436,438-452,455-459,467,472,476,480-483,489-499,502-534,537,541-544,547-555,563-571,575-592,595-598,601-604,613-616,619,623,627-630,637-640,644-646,649-651,653-655
+  s_15020b786745ef::t_128e393beef55b 22,30,74,92
+apps/backend/src/agentclaw/community/core/config_compose/protocols.py
+  s_15020b786745ef::t_e7e2a967facc35 21,46-51,55-57,82-84
+apps/backend/tests/community/core/apply_engine/managed_files/test_store.py
+  s_15020b786745ef::t_e7e2a967facc35 2,22-25,42-46,53-62,70-76,83-89,98-101,110-114,117-123,129-149,155-163,165-167,173-179,184-186,193-195,198-200,204-210,220-233,240-242,251-271,277-280,288-301,307-309,312-324,326-328,340,344-351,359-365,376-380,399,402,404-405,409-414,439-466,474-476,479-484,499-505
+  s_15020b786745ef::t_128e393beef55b 338-339,341-343,352,398
+  s_15020b786745ef::t_6bb28ced4db314 393-394,396-397,403
+apps/backend/src/agentclaw/community/core/apply_engine/context.py
+  s_15020b786745ef::t_42531c2d0d2eda 83-85
+  s_15020b786745ef::t_e7e2a967facc35 14
+  s_15020b786745ef::t_f601971a72a521 36
+apps/backend/src/agentclaw/community/core/apply_engine/redeliver.py
+  s_15020b786745ef::t_e7e2a967facc35 16,24-27,96-101,108-113,127-134,136-139,141-148,152-155
+  s_15020b786745ef::t_42531c2d0d2eda 95,102
+  s_15020b786745ef::t_7b19f51fa03f93 7-8
+apps/backend/src/agentclaw/community/core/config_compose/models.py
+  s_15020b786745ef::t_42531c2d0d2eda 93-96
+  s_15020b786745ef::t_e7e2a967facc35 7,124
+  s_15020b786745ef::t_cb47b7313d57bf 32,49-50
+apps/backend/src/agentclaw/community/core/config_compose/services/config_composer.py
+  s_15020b786745ef::t_e7e2a967facc35 21,29-31,51,222-226,240-243,266-268,277-278,282-284
+apps/backend/src/agentclaw/community/core/devices/services/teclaw_device_sync.py
+  s_15020b786745ef::t_42531c2d0d2eda 193
+  s_15020b786745ef::t_128e393beef55b 280,308
+  s_15020b786745ef::t_e7e2a967facc35 39,46-49,51-54,68-70,72-74,178-180,185-187,191-192,196-198,207-210,215-216,218,221-224,227-229,348-350,361-364,368-369,391-392,405-406,463-465
+apps/backend/tests/community/core/config_compose/test_ownership.py
+  s_15020b786745ef::t_e7e2a967facc35 10,22-27,31-34,44-47,57-64,96-101,103-107,109-111,115-116,119-123,134-136,156-160,162-164,172-174,176-178,183-185,189,202-206,221-223,233-236,242-244,250-255,261-264,274-279,282-284,287-289,293-298,305-307,309-311
+  s_15020b786745ef::t_128e393beef55b 74
+apps/backend/src/agentclaw/community/core/apply_engine/run/service.py
+  s_15020b786745ef::t_e7e2a967facc35 31,55-58,60,91-93,102-103,108-110,143-147,300-301,441-444,498-502,588-592,597-599,611-613,630-634,645-647,652-662,666-668,671-675,689-691,708-709,722-724,762-763,775-781,783-785,790-792,897-901,905-910,913-921,925-930,940-942,957-959,969-971
+apps/backend/tests/community/adapters/http/openapi_v1/test_managed_cli_delivery.py
+  s_15020b786745ef::t_e7e2a967facc35 17-25,32-38,40-42,44-46,51-53,55-60,63-68,72-77,79-84,86-88,101-103,119-122,160-168,174-176,182-191,194-201,213-216,225-227,229-233,235-238,250-253,260-264,267-271,277-282,285-297,300-312,320-329,362-364,367-369,376-380,418-422,424-426,473-475,478-480,508-510,535-538,544-549,593-595,630-633,638-640,651-653,656-661,672-681,735-742,753-755,757-763,792-795,798-800,805-808,811-813,816-824,826-831,836-854,858-860,863-871,874-879,883-898,902-905,915,924-926,935-937,953-960,968-976,978-983,986-994,1025-1027,1046-1048,1069-1071,1076-1078,1087-1089,1124-1126,1136-1140,1145-1151,1158-1159,1164-1166,1169-1174,1181-1186,1192-1194,1248-1253
+apps/backend/tests/community/core/apply_engine/managed_files/test_artifact_participation.py
+  s_15020b786745ef::t_e7e2a967facc35 14-60,62-134,138-211
+  s_15020b786745ef::t_65652e33821498 213-239
+  s_15020b786745ef::t_f8ba029d847c36 1-13,61,135-137,212
+apps/backend/tests/community/core/bot_config_manifest/creation/test_first_artifact.py
+  s_15020b786745ef::t_65652e33821498 185-191
+  s_15020b786745ef::t_721d134801196b 129-136,184,192,469,473-474
+apps/backend/tests/community/core/apply_engine/test_delivery_strategy.py
+  s_15020b786745ef::t_65652e33821498 18,94,316-319
+  s_15020b786745ef::t_05b43d5db129d8 320
+apps/backend/src/agentclaw/community/core/apply_engine/delivery.py
+  s_15020b786745ef::t_42531c2d0d2eda 580-582
+  s_15020b786745ef::t_e7e2a967facc35 59,87-89,109-111,115-117,143,397-416,423-425,436-442,560-561,583-596,601-604,607-612,620-621,729-734
+apps/backend/docs/bot-config-manifest/engine-convergence-contract.zh-CN.md
+  s_15020b786745ef::t_19bf88c7cb4bf4 100-103,286-292
+apps/backend/src/agentclaw/community/core/apply_engine/README.md
+  s_15020b786745ef::t_bb2c31be881389 80-84
+apps/backend/src/agentclaw/community/core/bot_config_manifest/README.md
+  s_15020b786745ef::t_846e49ee8a76a2 251-256
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "8332afeccb29ca12ea7672846dbc69c75f9ef146",
+  "prompts": {},
+  "sessions": {
+    "s_15020b786745ef": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27883-f0d2-72c1-842c-e57de7117614",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_128e393beef55b": 1,
+    "t_42531c2d0d2eda": 1,
+    "t_65652e33821498": 1,
+    "t_e7e2a967facc35": 1
+  }
+}

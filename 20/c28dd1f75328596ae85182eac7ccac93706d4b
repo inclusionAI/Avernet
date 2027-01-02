@@ -1,0 +1,46 @@
+apps/evolverun/clawweb/public/modules/clawevolve/server/create-module.ts
+  h_bb3ca6fb13c5df 16,31,100,128,212,234
+apps/evolverun/clawweb/public/modules/clawevolve/server/repositories/__tests__/context-compression-bench-repository.test.ts
+  h_bb3ca6fb13c5df 1-52
+apps/evolverun/clawweb/public/modules/clawevolve/server/repositories/__tests__/context-compression-observation-projector.test.ts
+  h_bb3ca6fb13c5df 1-49
+apps/evolverun/clawweb/public/modules/clawevolve/server/repositories/context-compression-bench-repository.ts
+  h_bb3ca6fb13c5df 1-255
+apps/evolverun/clawweb/public/modules/clawevolve/server/repositories/context-compression-observation-projector.ts
+  h_bb3ca6fb13c5df 1-201
+apps/evolverun/clawweb/public/modules/clawevolve/server/repositories/workflow-evolution-repository.ts
+  h_bb3ca6fb13c5df 10-13,137-142,158-163
+apps/evolverun/clawweb/public/modules/clawevolve/server/routes/__tests__/context-compression-bench.test.ts
+  h_bb3ca6fb13c5df 1-54
+apps/evolverun/clawweb/public/modules/clawevolve/server/routes/context-compression-bench.ts
+  h_bb3ca6fb13c5df 1-101
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/compression-repository.test.ts
+  h_bb3ca6fb13c5df 352-407
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/compression-repository.ts
+  h_bb3ca6fb13c5df 103-133,426-500,557-578,904-942,956-986,992,994-999,1001,1004-1006
+apps/evolverun/clawweb/public/modules/workflow/web/api/hooks.ts
+  h_bb3ca6fb13c5df 434-694
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/ContextCompressionExperimentView.tsx
+  h_bb3ca6fb13c5df 1-421
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/Sidebar.tsx
+  h_bb3ca6fb13c5df 3,12,25,44,48
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/ContextCompressionExperimentView.test.tsx
+  h_bb3ca6fb13c5df 1-186
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/WorkspaceSidebar.test.tsx
+  h_bb3ca6fb13c5df 53,60
+apps/evolverun/clawweb/public/modules/workflow/web/pages/WorkflowWorkspace.tsx
+  h_bb3ca6fb13c5df 12,31,41,51,54,123,439,494
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/WorkflowWorkspaceNavigation.test.tsx
+  h_bb3ca6fb13c5df 45,97-103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "20c28dd1f75328596ae85182eac7ccac93706d4b",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

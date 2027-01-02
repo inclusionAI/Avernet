@@ -1,0 +1,51 @@
+src/ecb/tests/online_dashboard/test_refresh_router.py
+  s_1640b7149dd56c::t_8baa52e6a139a1 19,192
+  s_1640b7149dd56c::t_883f62e0427327 22
+  s_1640b7149dd56c::t_9c93c011890532 76,104,197
+src/ecb/tests/online_dashboard/test_release_grants.py
+  s_1640b7149dd56c::t_883f62e0427327 27
+  s_1640b7149dd56c::t_f0a7c2a1271133 26
+  s_1640b7149dd56c::t_9c93c011890532 100
+src/ecb/tests/online_dashboard/test_refresh.py
+  s_1640b7149dd56c::t_8baa52e6a139a1 201,216,227-228,250-251,263,419,421,473,476
+  s_1640b7149dd56c::t_67c268fe81d9c3 457-459,463
+  s_1640b7149dd56c::t_9c93c011890532 152-157,450-452,460-462
+  s_1640b7149dd56c::t_b5577d3f838a94 363,365-366
+  s_1640b7149dd56c::t_883f62e0427327 355,357-362,364,367-374
+src/ecb/ecb/domain/task_benchmark/online_dashboard/refresh.py
+  s_1640b7149dd56c::t_6165e78eaa6ed4 44
+src/ecb/ecb/infrastructure/task_benchmark/online_dashboard/refresh_store.py
+  s_1640b7149dd56c::t_6165e78eaa6ed4 84,86-96,103
+src/ecb/ecb/interfaces/task_benchmark/online_dashboard/refresh_router.py
+  s_1640b7149dd56c::t_6165e78eaa6ed4 111
+src/ecb/ecb/application/task_benchmark/online_dashboard/refresh.py
+  s_1640b7149dd56c::t_6165e78eaa6ed4 66,69,76,80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9102cce68b6fc4d6dd971d232624af2602b5ab92",
+  "prompts": {},
+  "sessions": {
+    "s_1640b7149dd56c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25e24-55fe-7c51-8496-0819acc55886",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_38bf6f7966e926": 11,
+    "t_6165e78eaa6ed4": 11,
+    "t_67c268fe81d9c3": 11,
+    "t_883f62e0427327": 11,
+    "t_8baa52e6a139a1": 11,
+    "t_9c93c011890532": 11,
+    "t_b5577d3f838a94": 11,
+    "t_d8c3ac4040d4be": 11,
+    "t_e4b873bf70411d": 11,
+    "t_f0a7c2a1271133": 11
+  }
+}

@@ -1,0 +1,44 @@
+autocoding/skills/teamclaw-verifier/scripts/verifier/policy.py
+  s_bcc942cb3678ee::t_c122721b128f53 6,57-64
+autocoding/skills/teamclaw-verifier/assets/verifier-files.json
+  s_bcc942cb3678ee::t_a9d30094e274b9 13
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_tests.py
+  s_bcc942cb3678ee::t_a9d30094e274b9 17,418-422,459-465
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_runtime.py
+  s_bcc942cb3678ee::t_c122721b128f53 13-20
+autocoding/skills/teamclaw-verifier/scripts/verifier/simulator_e2e.py
+  s_bcc942cb3678ee::t_c122721b128f53 102-108,111-117
+  s_bcc942cb3678ee::t_1166260f031935 109-110
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_environment.py
+  s_bcc942cb3678ee::t_a9d30094e274b9 1-71
+autocoding/skills/teamclaw-verifier/tests/test_convergence.py
+  s_bcc942cb3678ee::t_3735943f60384a 1-83
+  s_bcc942cb3678ee::t_5a863acad74040 84-109
+autocoding/skills/teamclaw-verifier/references/vm-funnel.md
+  s_bcc942cb3678ee::t_8c22753cee953b 84-98
+autocoding/skills/teamclaw-verifier/tests/test_review_fixes.py
+  s_bcc942cb3678ee::t_20eb94b2374056 62-63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0f928c44d0d56ca3a35258262f0bd80d9f63c9ef",
+  "prompts": {},
+  "sessions": {
+    "s_bcc942cb3678ee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26ab6-c453-78b1-af65-40b25a197333",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1166260f031935": 1,
+    "t_3735943f60384a": 1,
+    "t_5a863acad74040": 1,
+    "t_a9d30094e274b9": 1,
+    "t_c122721b128f53": 1
+  }
+}

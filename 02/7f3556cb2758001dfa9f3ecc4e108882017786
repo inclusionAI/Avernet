@@ -1,0 +1,60 @@
+docs/runbooks/simulator-feature-verification.md
+  h_a129abc57ede46 39-40
+engine/installer/README.md
+  h_a129abc57ede46 97-109
+engine/installer/install/09_install_agent_sec_manager.sh
+  h_a129abc57ede46 3-8,13,19-20,24
+engine/installer/prepare/09_prepare_agent_sec_manager.sh
+  h_a129abc57ede46 1-31
+engine/installer/tests/test_agentsec_build_wiring.py
+  h_a129abc57ede46 1-37
+simulator/AGENTS.md
+  h_a129abc57ede46 76,78,167,176,178,206-208,210-211,408-410,418-420,423,428-430,446,452-453,456-457,504-506,1172,1558-1560
+simulator/docs/colima-k3s.md
+  h_a129abc57ede46 7-8,43-44,60-67
+simulator/docs/native-k3s.md
+  h_a129abc57ede46 21,23-28,30-50
+simulator/justfile
+  h_a129abc57ede46 103-106
+simulator/scripts/image/build.sh
+  h_a129abc57ede46 118-119,123,131-132,139,232-233,235,239,244,249,262-263,316,334,341-343,345,378-379,383,436,473-476,479-481,633,715-719,729,761-762
+simulator/scripts/image/buildkit-worker.sh
+  h_a129abc57ede46 1-17,19-64,67-129
+simulator/scripts/cluster-common.sh
+  h_a129abc57ede46 1918,1920,1923-1928,1930,1960-1961,1999-2000,2002,2027,2084
+simulator/scripts/image/colima-buildkit-guest.sh
+  h_a129abc57ede46 1-43
+simulator/scripts/help.sh
+  h_a129abc57ede46 86-87,90,277
+simulator/scripts/cluster/native-k3s.sh
+  h_a129abc57ede46 96,104-139,283-297,302-305,360
+simulator/scripts/deploy/plan.sh
+  h_a129abc57ede46 451
+simulator/scripts/image/push-image.sh
+  h_a129abc57ede46 16,20,97,100
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 285,290-292,297,1014-1021,1668,1673,1690,1796,1799,1801-1803,1805,1807-1808,1811,3407
+simulator/scripts/tests/test_bcs_tbase_secret.py
+  h_a129abc57ede46 17-19,36-39,52-54
+simulator/scripts/tests/test_build_receipt.py
+  h_a129abc57ede46 367,375
+simulator/scripts/tests/test_native_k3s.py
+  h_a129abc57ede46 51-54,100-102,224-235
+simulator/scripts/tests/test_os_backend.py
+  h_a129abc57ede46 233
+simulator/tests/test_conf_user_id.py
+  h_a129abc57ede46 401-403,405,408
+simulator/tests/test_runtime_image_contract.py
+  h_a129abc57ede46 133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "027f3556cb2758001dfa9f3ecc4e108882017786",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

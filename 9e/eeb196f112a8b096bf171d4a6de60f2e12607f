@@ -1,0 +1,27 @@
+apps/bcs/crates/services/bcs-fusion/src/core/card_sync.rs
+  s_ff2795d673f3e6::t_92826c8148c083 191-197
+apps/bcs/crates/services/bcs-fusion/tests/support/card_sync_worker.rs
+  s_ff2795d673f3e6::t_a25f213c9a4362 152-167
+  s_ff2795d673f3e6::t_5b021d2424905f 419-477
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9eeeb196f112a8b096bf171d4a6de60f2e12607f",
+  "prompts": {},
+  "sessions": {
+    "s_ff2795d673f3e6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4f49a756-70c3-49e9-bd86-90e1eab1e6e4",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5b021d2424905f": 1,
+    "t_92826c8148c083": 1,
+    "t_a25f213c9a4362": 1
+  }
+}

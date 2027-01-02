@@ -1,0 +1,14 @@
+engine/adapter/src/engine/community/api/cli/acli.py
+  h_9d7cfd405752f5 64-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5a3f6c9d2d2ddbb4482af7068268548074d6fce8",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

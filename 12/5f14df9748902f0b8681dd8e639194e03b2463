@@ -1,0 +1,38 @@
+apps/backend/src/agentclaw/community/core/evolution_runs/protocols.py
+  s_e92f471df5b29d::t_2196f1ecad8277 45-47
+apps/backend/src/agentclaw/community/core/repository/implementations/evolution_runs.py
+  s_e92f471df5b29d::t_a2ea50856e3412 87-101
+apps/backend/src/agentclaw/community/core/evolution_runs/control/driver.py
+  s_e92f471df5b29d::t_6c511d20343069 39-49
+  s_e92f471df5b29d::t_65a06762d949dc 384-386
+  s_e92f471df5b29d::t_867384cab45583 349-351
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_loop.py
+  s_e92f471df5b29d::t_5cdbc4ec973f7d 398-405
+apps/backend/tests/community/core/evolution_runs/test_mounted_http.py
+  s_e92f471df5b29d::t_fb6f5e1b4dd4ed 669-704,706-745
+  s_e92f471df5b29d::t_3aa982a023dda9 106-116
+  s_e92f471df5b29d::t_338c29a636e6c7 705
+apps/backend/tests/community/core/evolution_runs/test_repository_rounds.py
+  s_e92f471df5b29d::t_bb6948e9770297 116-186
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "125f14df9748902f0b8681dd8e639194e03b2463",
+  "prompts": {},
+  "sessions": {
+    "s_e92f471df5b29d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "185a3d02-9789-41ee-b42f-5dfe3f3f68b9",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_338c29a636e6c7": 1,
+    "t_3aa982a023dda9": 1,
+    "t_fb6f5e1b4dd4ed": 1
+  }
+}

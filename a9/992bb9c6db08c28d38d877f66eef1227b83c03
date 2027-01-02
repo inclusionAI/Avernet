@@ -1,0 +1,30 @@
+apps/frontend-nextgen/src/components/Workspace/WorkflowRunCard/markdownPlugin.ts
+  s_7949a6d999a21d::t_50740ec35102a3 2,4-6,23-25,32-42
+apps/frontend-nextgen/test/components/BotWorkshop/DebugChatPanel.workflowRun.test.tsx
+  s_7949a6d999a21d::t_cbdb64c6a1e546 27-37
+  s_7949a6d999a21d::t_333d6d4df5c8ca 9,12,38-45,64,74-77,87-93,97,100-109,111,120-129
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatPanel.tsx
+  s_7949a6d999a21d::t_50740ec35102a3 6-10,98-100,102-108,113-124,186,279,335-340,348,350
+apps/frontend-nextgen/src/components/Workspace/WorkflowRunCard/README.md
+  s_7949a6d999a21d::t_7a414bde8c5cfb 23-26,45-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a9992bb9c6db08c28d38d877f66eef1227b83c03",
+  "prompts": {},
+  "sessions": {
+    "s_7949a6d999a21d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2490c-c87a-7f11-a20e-7b73f3181936",
+        "model": "GPT-6.2-SOL"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_50740ec35102a3": 60,
+    "t_cbdb64c6a1e546": 4
+  }
+}

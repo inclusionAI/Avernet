@@ -1,0 +1,32 @@
+apps/baas/docs/adr/0020-a2a-gateway-http-server.md
+  h_a129abc57ede46 1,40-44
+apps/baas/tests/unit/adapters/web/routers/a2a/test_route_registrar.py
+  h_a129abc57ede46 3-76
+apps/baas/tests/unit/bootstrap/test_a2a_assembly.py
+  h_a129abc57ede46 6
+apps/baas/src/secbaas/community/bootstrap/_container.py
+  h_a129abc57ede46 232
+apps/baas/docs/flows/a2a-gateway.md
+  h_a129abc57ede46 9-11,22-25,55-57
+apps/baas/src/secbaas/community/adapters/web/bootstrap.py
+  h_a129abc57ede46 8,11
+apps/baas/src/secbaas/community/api/web/__init__.py
+  h_a129abc57ede46 1-5
+apps/baas/src/secbaas/community/adapters/web/routers/a2a/route_registrar.py
+  h_a129abc57ede46 3,6,17,26,32,35,43,45-69
+apps/baas/tests/unit/adapters/web/routers/a2a/test_auth.py
+  h_a129abc57ede46 6-7,20-27,29,33-35,37-38,41,45-47,49-50,53,57-59,61-62,68-72
+apps/baas/tests/unit/adapters/web/test_web_bootstrap.py
+  h_a129abc57ede46 11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ef68d14123d83cbed3e62630d3da54186a463624",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

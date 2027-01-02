@@ -1,0 +1,78 @@
+apps/bcs/crates/services/bcs-edge-permission-store/tests/directed_support/mod.rs
+  s_439d672c7fa2a1::t_50403a96ad1176 19-21
+  s_439d672c7fa2a1::t_2b4e58a2f305eb 8-9,17-18,22-33
+apps/bcs/scripts/ci/companion_coverage.py
+  s_439d672c7fa2a1::t_f4ee80d1c0bca1 74-77
+  s_439d672c7fa2a1::t_35a769fdecf921 89
+singlebox/ci/tests/test_singlebox_e2e_phases.py
+  s_439d672c7fa2a1::t_618c63c3051d4b 28
+  s_439d672c7fa2a1::t_6b44ef303df466 107,111
+  s_439d672c7fa2a1::t_e6a9f62c42a18e 85
+apps/bcs/scripts/e2e-test/session_lock_retry_story.sh
+  s_439d672c7fa2a1::t_31c38665a31171 1-16
+apps/bcs/scripts/e2e-test/e2e.sh
+  s_439d672c7fa2a1::t_038514fc326bb5 119
+apps/bcs/scripts/db_contract_e2e_coverage.sh
+  s_439d672c7fa2a1::t_0c936a52427bbf 1-42
+singlebox/ci/tests/test_singlebox_companion_coverage.py
+  s_439d672c7fa2a1::t_d10fa1023c54fe 101-104,106,110-111,114-115,123,128
+  s_439d672c7fa2a1::t_9dd02aad324124 141
+  s_439d672c7fa2a1::t_6668b9a5865aea 64,67
+apps/bcs/crates/services/bcs-edge-permission-store/tests/directed_busy_lock.rs
+  s_439d672c7fa2a1::t_d15544a254e0fd 1-7,11,14,16-19,30-33,54,89
+  s_439d672c7fa2a1::t_0b03f7a1e7441a 8-10,12-13,15,20-29,34-53,55-88
+apps/bcs/crates/services/bcs-edge-permission-store/Cargo.toml
+  s_439d672c7fa2a1::t_b65e8ea02451fd 31-33
+apps/bcs/scripts/e2e-test/session_lock_retry_story.py
+  s_439d672c7fa2a1::t_96744f77e40d87 4-5,18,24,29,38,43-46,48,55,57-61,68,71,81-82,85-86,100,119,123-124,131,153,160,168-169,173-175,197-198,202-203,215,222-227
+  s_439d672c7fa2a1::t_76a84ac065e594 1-3,6-17,19-23,25-28,30-37,39-42,47,49-54,56,62-67,69-70,72-80,83-84,87-99,101-118,120-122,125-130,132-152,154-159,161-167,170-172,176-196,199-201,204-214,216-221,228-238
+apps/bcs/scripts/e2e_coverage.sh
+  s_439d672c7fa2a1::t_e7eb277ec07a94 361-365
+  s_439d672c7fa2a1::t_87ac885d8bffa3 280
+apps/bcs/Cargo.lock
+  s_439d672c7fa2a1::t_2088782ebd1465 1919,1922
+apps/bcs/crates/plugin-api/bcs-db-api/src/error_tests.rs
+  s_439d672c7fa2a1::t_395a7be6e05962 391-421
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "199e55ddf6f0d47c376717f44fd01f13f6cf44d7",
+  "prompts": {},
+  "sessions": {
+    "s_439d672c7fa2a1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "32b2921f-1f35-4c49-815b-f1733b443b27",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_038514fc326bb5": 1,
+    "t_0b03f7a1e7441a": 1,
+    "t_0c936a52427bbf": 1,
+    "t_203811e11ed294": 1,
+    "t_2b4e58a2f305eb": 1,
+    "t_31c38665a31171": 1,
+    "t_35a769fdecf921": 1,
+    "t_4ad9bc1124e3fb": 1,
+    "t_50403a96ad1176": 1,
+    "t_618c63c3051d4b": 1,
+    "t_6668b9a5865aea": 1,
+    "t_698ab5ced0926c": 1,
+    "t_6b44ef303df466": 1,
+    "t_76a84ac065e594": 1,
+    "t_87ac885d8bffa3": 1,
+    "t_96744f77e40d87": 1,
+    "t_9dd02aad324124": 1,
+    "t_afc9e53916c4d7": 1,
+    "t_b65e8ea02451fd": 1,
+    "t_d10fa1023c54fe": 1,
+    "t_d15544a254e0fd": 1,
+    "t_e6a9f62c42a18e": 1,
+    "t_e7eb277ec07a94": 1,
+    "t_f4ee80d1c0bca1": 1
+  }
+}

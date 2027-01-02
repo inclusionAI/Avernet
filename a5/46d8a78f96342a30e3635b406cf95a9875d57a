@@ -1,0 +1,27 @@
+apps/evolverun/bench-case/bcn-bench-case/local/task_11_click_parallel_development/runtime/coding_lib/runtime.py
+  s_630edcd8abc96a::t_67e9d542b8f1b9 21-23
+apps/evolverun/bench-case/bcn-bench-case/local/task_12_react_hook_form_parallel_development/runtime/coding_lib/runtime.py
+  s_630edcd8abc96a::t_d15bdd619cbc8a 21-23
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/README.md
+  s_630edcd8abc96a::t_24da81f0235c28 55-56
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/adapters/local/peer.py
+  s_630edcd8abc96a::t_86c7203290b15e 102
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_peer_cutoff.py
+  s_630edcd8abc96a::t_779981b31b8a18 5,89,104-129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "a546d8a78f96342a30e3635b406cf95a9875d57a",
+  "prompts": {},
+  "sessions": {
+    "s_630edcd8abc96a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25962-7858-78f0-8482-824f3b18c253",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

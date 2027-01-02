@@ -1,0 +1,31 @@
+apps/backend/src/agentclaw/community/core/devices/services/device_filesystem.py
+  s_9e48d7b0fbe94b::t_7c5910b20877b1 73-103
+apps/backend/src/agentclaw/community/core/devices/services/baas_device_filesystem.py
+  s_9e48d7b0fbe94b::t_83267e027728b2 151-184
+  s_9e48d7b0fbe94b::t_46df7352fe074a 263
+  s_9e48d7b0fbe94b::t_98d8d9334a5691 49-60
+  s_9e48d7b0fbe94b::t_8855d24d5ee2aa 397
+  s_9e48d7b0fbe94b::t_cc655ee85dfe64 121-150
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/resources/router.py
+  s_9e48d7b0fbe94b::t_3e9742d28c6db4 226-228
+apps/backend/src/agentclaw/community/core/services/resource_file_service.py
+  s_9e48d7b0fbe94b::t_52d77137f0a14b 47,387-388,402,409-410
+apps/backend/tests/community/plugins/prod/test_baas_device_filesystem.py
+  s_9e48d7b0fbe94b::t_7839214a8aa776 576-827
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "894c6a2853d20ea7f49bb37070c8b097852cc956",
+  "prompts": {},
+  "sessions": {
+    "s_9e48d7b0fbe94b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "17ac9914-1b2d-4451-9c69-05f562ba9efd",
+        "model": "GLM-5.3"
+      },
+      "human_author": null
+    }
+  }
+}

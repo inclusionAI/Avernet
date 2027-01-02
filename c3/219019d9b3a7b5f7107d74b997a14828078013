@@ -1,0 +1,22 @@
+apps/bcs/crates/services/bcs-fusion/src/core/card_sync.rs
+  s_aa15bc1ef84003::t_f7c82770a17357 278-283
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c3219019d9b3a7b5f7107d74b997a14828078013",
+  "prompts": {},
+  "sessions": {
+    "s_aa15bc1ef84003": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b2701f38-91ba-45e4-9b9f-1a9fffd3cbb2",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_f7c82770a17357": 1
+  }
+}

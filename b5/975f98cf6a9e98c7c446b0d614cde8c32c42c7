@@ -1,0 +1,111 @@
+apps/bcs/specs/2026-12-07-retire-legacy-friendship/plan.md
+  s_d0f149fcb5c36e::t_b9e8dc2c6416ec 91
+  s_d0f149fcb5c36e::t_9e8781d9cdee6c 240
+apps/bcs/crates/services/bcs-message-flow/tests/cases/contract_a2a_chat.rs
+  s_d0f149fcb5c36e::t_f437c9ee839de1 81-82,88-94,798-800
+apps/bcs/crates/application/v1/bcs-app-group/tests/v1_group_service.rs
+  s_d0f149fcb5c36e::t_12837358c1aec2 71
+apps/bcs/crates/application/v1/bcs-app-session/tests/v1_session_service/friend_admission.rs
+  s_d0f149fcb5c36e::t_768dee7b0a49ac 6-11,23-27,35-36,45-54,56-58,75-80,97-102,114-122,125-134,146-154,156-157,162-175
+  s_d0f149fcb5c36e::t_f437c9ee839de1 5
+  s_d0f149fcb5c36e::t_ccc9bfe21f370a 1-4,12-22,28-34,37-44,55,59-74,81-96,103-113,123-124,135-145,155,158-161,176-178
+apps/bcs/crates/application/v1/bcs-app-group/tests/v1_group_service/edge_only.rs
+  s_d0f149fcb5c36e::t_3ba59278bd2d55 69,71,81-82,106-109,114-116,118,130-138
+  s_d0f149fcb5c36e::t_12837358c1aec2 1,5-6,67-68,72-80,83-86,89-98,102-105,110-113,119,123-129,139-140
+apps/bcs/crates/bootstrap/bcs/tests/integration_friend_cutover.rs
+  s_d0f149fcb5c36e::t_a51b4f3e0205e0 154-155,157,163,185-194,221-223,230-231,254,273-275
+apps/bcs/crates/application/v1/bcs-app-session/tests/v1_session_service/activity_sort.rs
+  s_d0f149fcb5c36e::t_e828c34c5292d7 725,750,767
+apps/bcs/crates/services/bcs-message-flow/tests/cases/contract_a2a_chat/friend_admission.rs
+  s_d0f149fcb5c36e::t_138516e95676f4 8,10-11,21,64-76,84-85,90,93,99,107-108,113,116,126
+  s_d0f149fcb5c36e::t_f437c9ee839de1 1-3,9,12-14,22-24,28-41,48-63,77-83,98,100-106,125,127-128
+  s_d0f149fcb5c36e::t_768dee7b0a49ac 4-7,15-20,25-27,42-47,86-89,91-92,94-97,109-112,114-115,117-124
+apps/bcs/crates/services/bcs-bot-store/tests/control_plane_parts/cases_1.rs
+  s_d0f149fcb5c36e::t_3e0414330b08b8 356
+apps/bcs/specs/2026-12-07-retire-legacy-friendship/rollback-handoff.md
+  s_d0f149fcb5c36e::t_a05a5c0ca60786 30,32-33,102
+apps/bcs/crates/services/bcs-edge-permission/src/connect/lifecycle.rs
+  s_d0f149fcb5c36e::t_834f460225e408 439-440
+  s_d0f149fcb5c36e::t_a48280a7eabf96 434-438,441-469,486,488
+apps/bcs/crates/services/bcs-bot-store/tests/conformance_bot_control_plane_repo.rs
+  s_d0f149fcb5c36e::t_45a5222ec88856 331-335,337,339,342,345-346,351
+  s_d0f149fcb5c36e::t_3e0414330b08b8 185,187-189,191-193,326-330,340-341,343-344,347-350,352-355,381,383,405,419,635
+apps/bcs/crates/services/bcs-group/tests/management/support/fixture.rs
+  s_d0f149fcb5c36e::t_842fcb7ed090dc 9-10,23-32,36
+apps/bcs/crates/services/bcs-group/tests/management/edge_only.rs
+  s_d0f149fcb5c36e::t_3ba59278bd2d55 75,77,100-101,113-116,118-119,122-125,128-129,131,133-136,146-147,162-163,165,167-168,175-184
+  s_d0f149fcb5c36e::t_842fcb7ed090dc 1,9,13,73-74,78-85,87,91-99,102-104,106-108,111-112,121,127,132,141-145,148-158,160-161,170-171,173
+apps/bcs/crates/tools/bcs-admin/src/migrate_retire_chain_contract.rs
+  s_d0f149fcb5c36e::t_811e740ecff44e 3,93
+  s_d0f149fcb5c36e::t_849809cb9901ac 258-264
+  s_d0f149fcb5c36e::t_89d24e269a95ae 315-328,330-333,335-336,338-349
+apps/bcs/crates/services/bcs-group/tests/management/reachability_policy.rs
+  s_d0f149fcb5c36e::t_7ffdd043b14494 5-6,9-10,12,14,34,44,46-47,53,58,69-70,77-80,94-98,100,103-105,110-115,120-121,125,127
+  s_d0f149fcb5c36e::t_3ba59278bd2d55 48-52,54-57,59-68,71-76,81-93,116-119,122-124,128-131
+apps/bcs/crates/services/bcs-edge-permission/tests/friend_auth_sync_triggers.rs
+  s_d0f149fcb5c36e::t_834f460225e408 127-129,131-132
+  s_d0f149fcb5c36e::t_99e849c3dc5d62 44,52,71,86,108,120-122
+apps/bcs/crates/application/v1/bcs-app-session/tests/v1_session_service.rs
+  s_d0f149fcb5c36e::t_e828c34c5292d7 365,409,442,463,873-875
+apps/bcs/migrations/README.md
+  s_d0f149fcb5c36e::t_a05a5c0ca60786 237-239
+apps/bcs/specs/2026-12-07-retire-legacy-friendship/spec.md
+  s_d0f149fcb5c36e::t_a05a5c0ca60786 69
+apps/bcs/crates/services/bcs-edge-permission-store/CONTEXT.md
+  s_d0f149fcb5c36e::t_3b0495c992b1c4 192-193,206-207
+apps/bcs/crates/tools/bcs-admin/src/migrate_mysql_chain_tests.rs
+  s_d0f149fcb5c36e::t_811e740ecff44e 197,338
+  s_d0f149fcb5c36e::t_a3b98c52d4303f 340
+apps/bcs/crates/services/bcs-db-migrations/src/migrations/retire_legacy_friendship_tests.rs
+  s_d0f149fcb5c36e::t_a51b4f3e0205e0 517-519,521-545
+  s_d0f149fcb5c36e::t_849809cb9901ac 312-314,321,324-345
+apps/bcs/crates/application/v1/bcs-app-session/tests/v1_session_service/participant_eligibility.rs
+  s_d0f149fcb5c36e::t_ccc9bfe21f370a 227,239,259-261,280-281,302-303,315,338,350
+apps/bcs/crates/bootstrap/bcs/tests/human_friend_group_creation.rs
+  s_d0f149fcb5c36e::t_3e0414330b08b8 187,323-327,330,332,335-339
+apps/bcs/crates/services/bcs-edge-permission-store/src/edge_grants.rs
+  s_d0f149fcb5c36e::t_45a194238072bf 291,325,340-343,348,364-385
+apps/bcs/crates/services/bcs-edge-permission/src/tests/atomic_lifecycle.rs
+  s_d0f149fcb5c36e::t_b227e2a23a3481 310,317-324,327-328,330-331,333-341,343,446
+apps/bcs/docs/friend-auth-sync.md
+  s_d0f149fcb5c36e::t_28566d5063aa1c 9,11-12,44-46,61-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b5975f98cf6a9e98c7c446b0d614cde8c32c42c7",
+  "prompts": {},
+  "sessions": {
+    "s_d0f149fcb5c36e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fd0-1716-7a00-b2f2-6200d6c70636",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_12837358c1aec2": 2,
+    "t_138516e95676f4": 1,
+    "t_3955dff083635d": 2,
+    "t_3b0495c992b1c4": 27,
+    "t_3ba59278bd2d55": 2,
+    "t_3e0414330b08b8": 2,
+    "t_45a5222ec88856": 24,
+    "t_768dee7b0a49ac": 1,
+    "t_7b097223e12826": 2,
+    "t_7ffdd043b14494": 2,
+    "t_811e740ecff44e": 2,
+    "t_834f460225e408": 3,
+    "t_842fcb7ed090dc": 2,
+    "t_849809cb9901ac": 2,
+    "t_9e8781d9cdee6c": 27,
+    "t_a05a5c0ca60786": 27,
+    "t_a51b4f3e0205e0": 2,
+    "t_b9e8dc2c6416ec": 27,
+    "t_ccc9bfe21f370a": 1,
+    "t_e828c34c5292d7": 1,
+    "t_f437c9ee839de1": 1
+  }
+}

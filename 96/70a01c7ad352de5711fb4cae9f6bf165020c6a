@@ -1,0 +1,14 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/agent-tools/mcp-schema.ts
+  h_b601d8706f5d44 1,25,127-130,133-138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9670a01c7ad352de5711fb4cae9f6bf165020c6a",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

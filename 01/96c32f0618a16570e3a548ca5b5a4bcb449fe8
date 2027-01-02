@@ -1,0 +1,25 @@
+apps/backend/src/agentclaw/community/core/bot_chat/log_database.py
+  s_0102b8cf7e2db9::t_a8f0a1cbaf3013 10-12,17,35-37,41-47
+apps/backend/tests/community/core/bot_chat/test_log_database.py
+  s_0102b8cf7e2db9::t_891f9176c238b0 159-174
+apps/evolverun/clawweb/public/modules/clawevolve/server/routes/__tests__/host-capabilities.test.ts
+  s_0102b8cf7e2db9::t_1236a15cedbcf3 32-37,45-48,53,62-63,65-67,69
+apps/evolverun/clawweb/public/modules/clawevolve/server/routes/internal/evolve.ts
+  s_0102b8cf7e2db9::t_66e11ce0f524f4 563-571,573
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "0196c32f0618a16570e3a548ca5b5a4bcb449fe8",
+  "prompts": {},
+  "sessions": {
+    "s_0102b8cf7e2db9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a286d6-f7ae-7353-8809-275d2bc24578",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

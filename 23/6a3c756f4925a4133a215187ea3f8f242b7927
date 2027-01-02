@@ -1,0 +1,58 @@
+apps/baas/src/secbaas/community/core/service/a2a/_http_target_resolver.py
+  s_d23d2dd74fff18::t_bb5fa26bd80bee 60,63
+  s_d23d2dd74fff18::t_522fc7b6143548 77,103
+apps/baas/tests/unit/core/service/publish_manage/test_publish_service.py
+  s_d23d2dd74fff18::t_9a5de1734eda2c 6210-6224,6228-6261,6263-6266,6268-6304
+apps/baas/tests/unit/core/service/publish_manage/test_publish_service_coverage.py
+  s_d23d2dd74fff18::t_9a5de1734eda2c 4565
+apps/baas/tests/architecture/architecture-baseline.json
+  s_d23d2dd74fff18::t_bb5fa26bd80bee 185-186
+apps/baas/src/secbaas/community/core/repository/bot/_orm_repository.py
+  s_d23d2dd74fff18::t_bb5fa26bd80bee 10
+apps/baas/src/secbaas/community/core/service/a2a/_gateway_service.py
+  s_d23d2dd74fff18::t_67a959702260a3 32,37
+apps/baas/tests/unit/core/service/a2a/test_http_target_resolver.py
+  s_d23d2dd74fff18::t_3dc8380c52f939 98,100
+apps/backend/src/agentclaw/community/core/agentswarm/runtime/handler/impl.py
+  s_d23d2dd74fff18::t_bf123fcbe19780 40-43,200,363-371,506-511,536-539,574-575,581-614
+apps/backend/tests/community/contracts/test_evolution_offline_run.py
+  s_d23d2dd74fff18::t_f079b59e8972c2 475-532
+apps/evolverun/clawweb/public/modules/workflow/server/routes/workflow-management-delete.ts
+  s_d23d2dd74fff18::t_3f1d2e88ac2149 5-6,15-26,30-33,36,48
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CliMarketPicker.tsx
+  s_d23d2dd74fff18::t_558a292bd8b370 1-2,9-11,31,37-38,42,53-68,84,93,110-124,130-133,136,146-154,157-218
+apps/frontend-nextgen/src/hooks/useBotEditor.ts
+  s_d23d2dd74fff18::t_afe7c7d0dad1e6 25,223-234
+apps/frontend-nextgen/test/components/BotWorkshop/CapabilityPickerModal.search.test.tsx
+  s_d23d2dd74fff18::t_a4fcfd85d5db0a 141-199
+apps/frontend-nextgen/test/pages/BotWorkshop/DebugChatStage.test.tsx
+  s_d23d2dd74fff18::t_d8347b172f873f 7,27,30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "236a3c756f4925a4133a215187ea3f8f242b7927",
+  "prompts": {},
+  "sessions": {
+    "s_d23d2dd74fff18": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a13a79-4a70-7a40-84da-33a34fa4f69f",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_08dc77dad33cc1": 10,
+    "t_1be0c95dd6f6cf": 1,
+    "t_24558db8168b01": 10,
+    "t_52adcdb1a5b9ba": 1,
+    "t_6b43065032b03b": 10,
+    "t_968fbb0e9f26a4": 1,
+    "t_9a5de1734eda2c": 1,
+    "t_bb5fa26bd80bee": 1,
+    "t_def66d436661e6": 1,
+    "t_e096905ba097e9": 1
+  }
+}

@@ -1,0 +1,23 @@
+apps/backend/src/agentclaw/community/core/evolution_runs/README.md
+  s_8b3ca3c9fb8d43::t_231cafc5bd80b3 19
+apps/backend/src/agentclaw/community/core/evolution_runs/control/README.md
+  s_8b3ca3c9fb8d43::t_459d13bee50ef6 33
+apps/backend/src/agentclaw/community/core/evolution_runs/control/service_draft_editor.py
+  s_8b3ca3c9fb8d43::t_ca0b078557eaa4 5-6,21-33,40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "ece832435f49705e6dbaf8b78b9859df0e49b82f",
+  "prompts": {},
+  "sessions": {
+    "s_8b3ca3c9fb8d43": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a632-9c45-7cf3-a64a-7cb175bae95e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

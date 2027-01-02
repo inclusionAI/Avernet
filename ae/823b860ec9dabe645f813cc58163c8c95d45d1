@@ -1,0 +1,16 @@
+apps/evolverun/clawweb/public/modules/clawevolve/server/repositories/__tests__/context-compression-observation-projector.test.ts
+  h_bb3ca6fb13c5df 66-106
+apps/evolverun/clawweb/public/modules/clawevolve/server/repositories/context-compression-observation-projector.ts
+  h_bb3ca6fb13c5df 79-90,114-123,132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "ae823b860ec9dabe645f813cc58163c8c95d45d1",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

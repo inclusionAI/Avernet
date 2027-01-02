@@ -1,0 +1,24 @@
+apps/evolverun/clawweb/README.md
+  h_bb3ca6fb13c5df 22-23
+apps/evolverun/clawweb/public/modules/workflow/docs/aistudio-train-watch-contract.md
+  h_bb3ca6fb13c5df 18-36
+apps/evolverun/clawweb/public/modules/workflow/server/contracts/aistudio-train.ts
+  h_bb3ca6fb13c5df 56,58
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/aistudio-train-due-cache.test.ts
+  h_bb3ca6fb13c5df 1-220
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/aistudio-train-watch-repository.test.ts
+  h_bb3ca6fb13c5df 142-155
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/aistudio-train-watch-repository.ts
+  h_bb3ca6fb13c5df 4,13,19-20,25,27-60,99-107,112,143-150,174,194
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f167c6fb34c9d5579f6cfd1e5c829d1a090043e2",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

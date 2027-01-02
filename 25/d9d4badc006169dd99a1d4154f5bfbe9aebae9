@@ -1,0 +1,24 @@
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotSessionFiles.ts
+  s_dff91eb9328eec::t_d3d9f358285f5c 100-117,120-135,138-145
+apps/frontend-nextgen/test/pages/Workspace/hooks/useBotSessionFileStages.test.tsx
+  s_dff91eb9328eec::t_d3d9f358285f5c 26-28,34-38,54,65-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "25d9d4badc006169dd99a1d4154f5bfbe9aebae9",
+  "prompts": {},
+  "sessions": {
+    "s_dff91eb9328eec": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a08131-6f5d-7ec0-98ef-57f54596a8fd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_d3d9f358285f5c": 23
+  }
+}

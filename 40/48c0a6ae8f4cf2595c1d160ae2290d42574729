@@ -1,0 +1,22 @@
+singlebox/ci/singlebox_coverage_modules.yaml
+  s_3a6b6214483776::t_4d873d39e9f5ac 30-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4048c0a6ae8f4cf2595c1d160ae2290d42574729",
+  "prompts": {},
+  "sessions": {
+    "s_3a6b6214483776": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "79a4a389-892e-46fa-8549-48faae6a89d4",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4d873d39e9f5ac": 1
+  }
+}

@@ -1,0 +1,22 @@
+apps/backend/tests/community/acceptance/bot_dormant/test_dormant_lifecycle.py
+  s_c4e8a35baca796::t_f7840c2cb66ca0 191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2febb90b78171656b303e736fdf4e7431d39b7e8",
+  "prompts": {},
+  "sessions": {
+    "s_c4e8a35baca796": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6e6de6d1-8598-4a8e-8799-eb89c562c378",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_f7840c2cb66ca0": 1
+  }
+}

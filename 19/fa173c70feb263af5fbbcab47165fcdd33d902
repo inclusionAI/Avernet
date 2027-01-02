@@ -1,0 +1,49 @@
+apps/backend/src/agentclaw/community/core/knowledge_management/README.md
+  s_aab7ba168b66ee::t_09bb131e070f8c 219-227
+apps/backend/tests/community/knowledge_management/test_browser_identity.py
+  s_aab7ba168b66ee::t_68d427bb375267 1-54
+apps/backend/tests/community/knowledge_management/test_book_ui_contract.py
+  s_aab7ba168b66ee::t_0c4cec8ce90300 11-13
+apps/backend/src/agentclaw/community/adapters/http/knowledge_management/router.py
+  s_aab7ba168b66ee::t_0c4cec8ce90300 5-7
+apps/backend/src/agentclaw/community/adapters/http/knowledge_management/auth.py
+  s_aab7ba168b66ee::t_0c4cec8ce90300 1-20
+apps/backend/src/agentclaw/community/di/modules/knowledge_management_module.py
+  s_aab7ba168b66ee::t_0c4cec8ce90300 6-7,86-89
+  s_aab7ba168b66ee::t_01978f5b18a555 90
+apps/backend/src/agentclaw/community/adapters/http/bot_knowledge/router.py
+  s_aab7ba168b66ee::t_0c4cec8ce90300 5-7
+apps/backend/tests/community/knowledge_management/conftest.py
+  s_aab7ba168b66ee::t_0c4cec8ce90300 242-244
+apps/backend/tests/community/knowledge_management/test_enablement_route.py
+  s_aab7ba168b66ee::t_0c4cec8ce90300 5-7
+apps/backend/tests/community/knowledge_management/test_kb_deletion_contract.py
+  s_aab7ba168b66ee::t_0c4cec8ce90300 5-7
+apps/backend/tests/community/knowledge_management/test_http.py
+  s_aab7ba168b66ee::t_0c4cec8ce90300 2-4
+apps/backend/src/agentclaw/community/adapters/http/knowledge_management/dependencies.py
+  s_aab7ba168b66ee::t_0c4cec8ce90300 3-5
+apps/backend/tests/community/knowledge_management/test_content_http.py
+  s_aab7ba168b66ee::t_0c4cec8ce90300 8-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "19fa173c70feb263af5fbbcab47165fcdd33d902",
+  "prompts": {},
+  "sessions": {
+    "s_aab7ba168b66ee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ecd-4c88-7b40-9647-697aa8b6d717",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "qiaoyifan <28057829+qiaoyifan@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_09bb131e070f8c": 9,
+    "t_0c4cec8ce90300": 9,
+    "t_68d427bb375267": 9
+  }
+}

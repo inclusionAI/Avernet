@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/community/core/repository/implementations/chat/db_writes.py
+  s_7a28eba748c932::t_bbc0fbacea1e69 21,44-47
+apps/backend/tests/community/core/bot_chat/test_repository_ocb_usage.py
+  s_7a28eba748c932::t_93fef9454f529e 434-435,437,442-448,453-475,479-480,483-484
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "f7ec8fb461587e22615c740ad2cfe0bad8f21a12",
+  "prompts": {},
+  "sessions": {
+    "s_7a28eba748c932": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a8bc-b0d7-7210-8af0-b740fb0c5d1e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

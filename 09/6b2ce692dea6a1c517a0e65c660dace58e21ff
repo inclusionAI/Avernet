@@ -1,0 +1,33 @@
+apps/frontend-nextgen/src/internal/conversationInstance/instanceScopeService.ts
+  s_12bcf055c969c6::t_ec0fe5ea1932a6 59
+  s_12bcf055c969c6::t_0c43a65f2aad94 5
+  s_12bcf055c969c6::t_67f1abee9a2e1e 29-30
+apps/frontend-nextgen/test/internal/conversationInstance/instanceScopeService.test.ts
+  s_12bcf055c969c6::t_65e67fd6ba35ff 4-5
+  s_12bcf055c969c6::t_26c922f3448b62 23
+  s_12bcf055c969c6::t_1bcee91d72bdd2 106,109-110,118-119
+  s_12bcf055c969c6::t_376efa0730091e 120
+apps/frontend-nextgen/scripts/public-tests.list
+  s_12bcf055c969c6::t_cd9b62d47cf83b 73
+apps/frontend-nextgen/test/components/BotWorkshop/BotEngineVersionDialogs.test.tsx
+  s_12bcf055c969c6::t_1ac5f03d0e59d1 48,52-53,59,63
+  s_12bcf055c969c6::t_4297fc4767da9d 60,62
+apps/frontend-nextgen/test/components/BotWorkshop/ContainerInstancesModal.test.tsx
+  s_12bcf055c969c6::t_40aeaa24a98df1 10,23-28,34-42,62-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "096b2ce692dea6a1c517a0e65c660dace58e21ff",
+  "prompts": {},
+  "sessions": {
+    "s_12bcf055c969c6": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "28787d1a-caf5-4d7e-9a61-13335435c114",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

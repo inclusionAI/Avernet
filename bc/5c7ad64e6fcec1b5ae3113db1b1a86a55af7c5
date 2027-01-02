@@ -1,0 +1,231 @@
+.github/workflows/singlebox-coverage.yml
+  s_d60b447be98ad7::t_c21b4dfd571a1f 242,249,268-269
+apps/baas/src/secbaas/community/core/utils/proxypass_utils.py
+  s_d60b447be98ad7::t_068edfe2cb574f 58-60
+apps/baas/tests/e2e/contracts/golden_support.py
+  s_d60b447be98ad7::t_8aa24cd57d7215 1-170
+apps/baas/tests/e2e/contracts/test_health_golden.py
+  s_d60b447be98ad7::t_e30a37fda3e225 1-149
+apps/baas/tests/e2e/contracts/test_stream_golden.py
+  s_d60b447be98ad7::t_9752e9b3a3a2ae 1-203
+apps/baas/tests/e2e/contracts/test_template_golden.py
+  s_d60b447be98ad7::t_d6947406cc3292 1-185
+apps/backend/specs/2026-10-28-service-env-eval-api/spec.md
+  s_d60b447be98ad7::t_f19d57b4d572ab 48-49
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/service_envs/router.py
+  s_d60b447be98ad7::t_512e4de7da1d79 94-95,131
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/router.py
+  s_d60b447be98ad7::t_52a16ee20163ea 76-79,298-306,325,332,340,353,364
+apps/backend/src/agentclaw/community/adapters/http/task/task_list_filters.py
+  s_d60b447be98ad7::t_b94eb88445d250 7-11,44-61
+apps/backend/src/agentclaw/community/adapters/http/task/task_read_routes.py
+  s_d60b447be98ad7::t_dbbae2a62129ca 41-44,149-157,171,177,184,197,208
+apps/backend/src/agentclaw/community/core/repository/implementations/task/task_info_repository.py
+  s_d60b447be98ad7::t_3a586006a9d1e0 9,13-16,157-183,191,207,217,237
+apps/backend/src/agentclaw/community/core/repository/protocols/task/core.py
+  s_d60b447be98ad7::t_775b63ae057090 35-42,78,80-85,96,100,104-105
+apps/backend/src/agentclaw/community/core/task/context_collab/l1_interoperate_deliver/README.md
+  s_d60b447be98ad7::t_19ccbff04e90d3 54-67
+apps/backend/src/agentclaw/community/core/task/context_collab/l1_interoperate_deliver/openapi_bot_delivery.py
+  s_d60b447be98ad7::t_3f46bc0a95efc7 33-51,223-231
+apps/backend/src/agentclaw/community/core/task/task_center/task_service.py
+  s_d60b447be98ad7::t_17b80c5fecf1f5 28-30,853,856-861,873,883
+apps/backend/src/agentclaw/community/core/task/task_center/task_service_queries.py
+  s_d60b447be98ad7::t_3d201fc17f5229 33-35,355,357-358,363-367,381,383-384,393
+apps/backend/src/agentclaw/community/core/task/task_service_protocol.py
+  s_d60b447be98ad7::t_7ef80d513877f1 32-34,82,84-85,97,99-100
+apps/backend/tests/community/adapters/http/openapi_v1/test_service_env_endpoints.py
+  s_d60b447be98ad7::t_7acbbd47cb3e53 52
+apps/backend/tests/community/adapters/http/task/test_task_internal_dashboard_list.py
+  s_d60b447be98ad7::t_7739a4f0b3c772 140-141,145-146,148,224,233,250,262,268,290,296
+apps/backend/tests/community/core/task/context_collab/l1_interoperate_deliver/test_openapi_bot_delivery.py
+  s_d60b447be98ad7::t_b7e50324ae572b 132-215
+apps/backend/tests/community/core/task/contracts/test_task_http_adapter.py
+  s_d60b447be98ad7::t_364ad3a93c787a 87,101-110,119,124-128,696-777
+apps/backend/tests/community/endpoints/test_openapi_service_envs.py
+  s_d60b447be98ad7::t_16e186a76004e4 91-98,122
+apps/backend/tests/community/repository/task/test_task_info_repository.py
+  s_d60b447be98ad7::t_e7be729e6a2ae5 303-385
+apps/backend/tests/e2e/conftest.py
+  s_d60b447be98ad7::t_351870d02e3ed4 11,18,24-25,27,182-215,325-326,337,428,431-433,446-457,460-461,465-470,472-474,477-478
+apps/backend/tests/e2e/legacy/test_spaces_mcp.py
+  s_d60b447be98ad7::t_98d6faddac633e 18,23-32,48-58,65-73,85-96,106-109,112-119,122-130,140-148,151-153,156-159,161-169,172-177,182-192,201-204,208-210,212-220,228-252,254-263,269-272,280-284,287-305,307-317,319-324,329-332,339-345,348-355,357-362,365-370,372-378,382-390,403-407,415,435,440-442,452,457-462,464-471,473-484,487-494,498-507,536-550,554,557-572,576-579,585-591,593,597-602,604-606,617-619,622-630
+apps/backend/tests/e2e/test_auth_golden.py
+  s_d60b447be98ad7::t_3da61987a41f59 1-152
+apps/backend/tests/e2e/test_c2_readback_golden.py
+  s_d60b447be98ad7::t_716218d51d838c 1-216
+apps/backend/tests/e2e/test_collab_golden.py
+  s_d60b447be98ad7::t_0e457350255773 1-165
+apps/backend/tests/e2e/test_diag_golden.py
+  s_d60b447be98ad7::t_88dcd307d8548a 1-154
+apps/backend/tests/e2e/test_market_cli_golden.py
+  s_d60b447be98ad7::t_87f8c0365af167 1-147
+apps/backend/tests/e2e/test_market_clis.py
+  s_d60b447be98ad7::t_d384d86a2235a4 49-51,53-61,70-75
+apps/backend/tests/e2e/test_mcp_golden.py
+  s_d60b447be98ad7::t_735856de4f1693 1-242
+apps/backend/tests/e2e/test_skill_center_golden.py
+  s_d60b447be98ad7::t_d01d7814d2462a 1-139
+apps/backend/tests/e2e/test_skill_ownership_golden.py
+  s_d60b447be98ad7::t_faa4f0574cb4da 1-206
+apps/bcs/crates/application/bcs-app-a2a-delivery/tests/dist_agent.rs
+  s_d60b447be98ad7::t_d4e268b514a092 760-777,783,785-786,814,843,876
+apps/bcs/crates/bootstrap/bcs/src/config/tests.rs
+  s_d60b447be98ad7::t_7fc4f3f7cb0859 2
+apps/bcs/crates/contracts/bcs-domain/src/lib.rs
+  s_d60b447be98ad7::t_af0fa81b9db447 25
+apps/bcs/crates/contracts/bcs-domain/src/mention.rs
+  s_d60b447be98ad7::t_f2bd3c666041c5 1-298
+apps/bcs/crates/contracts/bcs-domain/src/routing.rs
+  s_d60b447be98ad7::t_3f83cba0665860 36-38
+apps/bcs/crates/service-api/bcs-service-api/src/lib.rs
+  s_d60b447be98ad7::t_4b4c3185e140fa 31
+apps/bcs/crates/services/bcs-message-flow/src/group_flow.rs
+  s_d60b447be98ad7::t_3b549d2f52eb44 6
+apps/bcs/crates/services/bcs-message-flow/src/group_flow/routing.rs
+  s_d60b447be98ad7::t_d3049d458649d4 340-341
+apps/bcs/crates/services/bcs-message-flow/src/queued_group/projection.rs
+  s_d60b447be98ad7::t_ba69e5a7aea028 253-265
+apps/bcs/crates/services/bcs-message-flow/src/queued_group/tests.rs
+  s_d60b447be98ad7::t_5820cc33484d8c 239-259
+apps/bcs/crates/services/bcs-message-flow/tests/cases/contract_message_flow/web_send_projection.rs
+  s_d60b447be98ad7::t_53e969d68b297a 518-568
+apps/bcs/crates/services/bcs-routing/src/core/router.rs
+  s_d60b447be98ad7::t_26045744c83dca 189,194,212-216,222,580-583,589,753-754,895
+apps/bcs/crates/services/bcs-routing/src/core/router/mentions.rs
+  s_d60b447be98ad7::t_09ea776b2c66de 4-14,17-34,37-40
+apps/bcs/crates/services/bcs-routing/src/core/router/tests/broadcast.rs
+  s_d60b447be98ad7::t_7221101e54dd55 242-243,428-486
+apps/bcs/crates/services/bcs-routing/src/core/router/tests/overlay.rs
+  s_d60b447be98ad7::t_9e2d3b9b3087b3 499-525
+apps/bcs/crates/tools/bcs-bridge/cli/tests/register.rs
+  s_d60b447be98ad7::t_1f8558077d85c8 146-147,154
+apps/bcs/crates/tools/bcs-bridge/core/tests/codex_desktop.rs
+  s_d60b447be98ad7::t_6caf2baf4597b6 2,10-16,29,157,179,188,195,218
+apps/bcs/scripts/e2e_coverage.sh
+  s_d60b447be98ad7::t_254aa450604927 43-47,141,145-146,296,324-325,331,333,336,371-375,378-412,423-425,427-429,527,543-544,553,560-561,567,578,608
+apps/bcs/scripts/start_bcs_bots.sh
+  s_d60b447be98ad7::t_2b3fcaf88036d9 564-695,813,827
+apps/evolverun/clawweb/public/modules/clawinsight/docs/session-recovery-contract.md
+  s_d60b447be98ad7::t_67e463bdceb248 491,495-498
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/assessment-review.test.ts
+  s_d60b447be98ad7::t_2e5b1b3b69b97c 6-118
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/agent-service.ts
+  s_d60b447be98ad7::t_59893000f22cba 2,396-397
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/assessment-review.ts
+  s_d60b447be98ad7::t_924a8de1e0560f 10,12-13,19,32,36-37,40,43-62,89-107,113-114,148-150,157-158,160-162
+apps/frontend-nextgen/src/components/CollaborationPrivacy/BotGeneralConfigDialog/BotGeneralConfigDialogBody.tsx
+  s_d60b447be98ad7::t_db3b47d174a9b8 105-106,116
+apps/frontend-nextgen/src/components/CollaborationPrivacy/settingsSections.tsx
+  s_d60b447be98ad7::t_a4fa06f46d16da 91-92,104
+apps/frontend-nextgen/src/pages/Lab/Tasks/index.tsx
+  s_d60b447be98ad7::t_9bebaa7122cc36 8,35,45,112,119-122
+apps/frontend-nextgen/src/pages/MyTask/MyTaskPage.tsx
+  s_d60b447be98ad7::t_4b7315c280808c 8,45,65,132,164,170-173
+apps/frontend-nextgen/src/pages/MyTask/components/UserTaskTab.tsx
+  s_d60b447be98ad7::t_24dcbe7d499397 10,43-47,56,60,82,86,114-119,147-161
+apps/frontend-nextgen/src/pages/MyTask/hooks/useMyTaskTasks.ts
+  s_d60b447be98ad7::t_3cc0a0d51e7fa7 7,16,25,62,68,80
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationSidebarItems.tsx
+  s_d60b447be98ad7::t_7b6dd4ce1ed5b9 135-138,191
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationDirectory.ts
+  s_d60b447be98ad7::t_1be51f94025459 113-118
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSelection.ts
+  s_d60b447be98ad7::t_5565ecf2fbc450 8-13,59-70,111
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessionCreation.ts
+  s_d60b447be98ad7::t_a4a8b8b3727b05 2,11,19-21,23-27,51-52,232
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessionPlaceholder.ts
+  s_d60b447be98ad7::t_a6d7a8e16071f0 129
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessionResolution.ts
+  s_d60b447be98ad7::t_7b2eff8a88f28b 8,21,26-27
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessions.ts
+  s_d60b447be98ad7::t_843c6b3878c98c 47-59,61,64-71,73,123,132,143-144,162-163,168-171,173-177,179,182-183,191,198,232,236-237,248,252-253,257,265-266
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessions.types.ts
+  s_d60b447be98ad7::t_4e67503a43c682 12-13,16-17
+apps/frontend-nextgen/src/services/botWorkshop/botPolicy.ts
+  s_d60b447be98ad7::t_fd62b27b995d44 255-257
+apps/frontend-nextgen/src/services/myTask.ts
+  s_d60b447be98ad7::t_b9b669c726c2b7 15-17,24-25,85-115,120,126,128-129
+apps/frontend-nextgen/test/components/CollaborationPrivacy/BotGeneralConfigDialog.test.tsx
+  s_d60b447be98ad7::t_6a6d172490e536 328
+apps/frontend-nextgen/test/pages/Lab/Tasks.test.tsx
+  s_d60b447be98ad7::t_be1347cedd4c26 575,582
+apps/frontend-nextgen/test/pages/Lab/Todos/components/TodoCreateModal.test.tsx
+  s_d60b447be98ad7::t_ebfbd1dfb37d9f 65-146
+apps/frontend-nextgen/test/pages/MyTask/MyTaskPage.test.tsx
+  s_d60b447be98ad7::t_6356e49fffceb5 111
+apps/frontend-nextgen/test/pages/MyTask/myTaskSort.test.ts
+  s_d60b447be98ad7::t_0b7dccaa59fd55 1-56
+apps/frontend-nextgen/test/pages/MyTask/useMyTaskTasks.test.tsx
+  s_d60b447be98ad7::t_8a38704cae65f0 42-61
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/ConversationSidebar.test.tsx
+  s_d60b447be98ad7::t_4f8bb5be6294b7 156-190,280,282,344,486,497,501
+apps/frontend-nextgen/test/pages/Workspace/Chat/hooks/useConversationDirectory.test.tsx
+  s_d60b447be98ad7::t_ef2987d74f7548 198-227
+apps/frontend-nextgen/test/pages/Workspace/Chat/hooks/useConversationSessions.test.tsx
+  s_d60b447be98ad7::t_1d22e49adb3e78 681-747
+apps/frontend-nextgen/test/services/botWorkshop/botPolicy.test.ts
+  s_d60b447be98ad7::t_30ec94ec2edbdd 255-257,260,268-275,293-308
+apps/proxy/src/sandboxproxy/community/adapters/web/routes.py
+  s_d60b447be98ad7::t_38c1faf0177899 26,29,34-36,83-89
+apps/proxy/tests/integration/test_ws_routes.py
+  s_d60b447be98ad7::t_cb29561d3eff51 6-9,12,24-44,83,87,89-135,226,241,254,264,274
+singlebox/MODULES.md
+  s_d60b447be98ad7::t_1bd383b5c492cf 23-46
+singlebox/ci/bcs_coverage_prebuild.py
+  s_d60b447be98ad7::t_51e342c5cd4131 1-81
+singlebox/ci/singlebox_coverage.sh
+  s_d60b447be98ad7::t_aec86126c3df97 31-32,71-97,328-329,346-356,360,363,370,375-377,391-395,458-459,520,551,559,562,571,574,583-585,595
+singlebox/ci/tests/test_singlebox_acceptance_orchestration.py
+  s_d60b447be98ad7::t_893d459add569a 79-83
+singlebox/ci/tests/test_singlebox_coverage_workflow.py
+  s_d60b447be98ad7::t_a70e7a0990dfb5 213-225
+singlebox/ci/tests/test_singlebox_e2e_phases.py
+  s_d60b447be98ad7::t_d412f304f48913 99,134-216
+singlebox/ci/tests/test_singlebox_parallel_pipeline.py
+  s_d60b447be98ad7::t_894244dd1e30d6 167-168
+singlebox/ci/tests/test_singlebox_startup_parallel.py
+  s_d60b447be98ad7::t_58945da1937929 1-524
+singlebox/lib/hybrid_options.sh
+  s_d60b447be98ad7::t_2fe45b903e4ced 1-217
+singlebox/modules/all.sh
+  s_d60b447be98ad7::t_e80489508218c5 45-60,89-171
+singlebox/modules/bcs.sh
+  s_d60b447be98ad7::t_1b84a4fa3721b6 758-761,782-784
+singlebox/modules/bcs_coverage.sh
+  s_d60b447be98ad7::t_819282b605b5a0 1-120
+singlebox/modules/bots.sh
+  s_d60b447be98ad7::t_f1b82d97ffec5f 1468-1469,1746-1749,1922-1923
+singlebox/singlebox.sh
+  s_d60b447be98ad7::t_2729c8d39f8f2a 468,508,510,723-726,854-856
+singlebox/verity/test_singlebox_coverage_gate.sh
+  s_d60b447be98ad7::t_8643cbb7d85619 27,286,343,368,397,429,465,498,514,549,569
+singlebox/verity/test_singlebox_service_guards.sh
+  s_d60b447be98ad7::t_ddb412c22a5bd3 63-70
+tests/e2e/avernet_e2e/domain_registry.py
+  s_04834938bf9815::t_1dae8f86faead0 31-35,154-155,177-178,214-215,257-262,274-279,356
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "bc5c7ad64e6fcec1b5ae3113db1b1a86a55af7c5",
+  "prompts": {},
+  "sessions": {
+    "s_04834938bf9815": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a277ce-8b96-7c71-88cf-6b2c1c5044c3",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_d60b447be98ad7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a277c9-75cb-7663-ad85-157e74b9eddd",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-recovery-handbook/common/mcp/handbook.md
+  s_9194ea536d7630::t_b397cb23e0c8cb 54
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-recovery-handbook/common/message-delivery/handbook.md
+  s_9194ea536d7630::t_a3f4dcd74d0c00 3,8
+  s_9194ea536d7630::t_4a126742231ab4 7,9
+  s_9194ea536d7630::t_b1bc3be4218795 10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "957b21ada1e4a5ceb2cba5fd0c30b44ef9920231",
+  "prompts": {},
+  "sessions": {
+    "s_9194ea536d7630": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2748c-82f4-7960-adae-80bee7e270ce",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4a126742231ab4": 138,
+    "t_a3f4dcd74d0c00": 138,
+    "t_b397cb23e0c8cb": 138
+  }
+}

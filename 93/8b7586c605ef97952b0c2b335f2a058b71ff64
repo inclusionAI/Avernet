@@ -1,0 +1,14 @@
+apps/gateway/tests/contracts/test_bot_mcp_config_published_contract.py
+  h_9d7cfd405752f5 36-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "938b7586c605ef97952b0c2b335f2a058b71ff64",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,35 @@
+apps/bcs/crates/services/bcs-session-store/tests/mysql_session_lock_wait.rs
+  s_d82f63f6dd592a::t_544774102d4579 1-352
+.github/workflows/unit-tests.yml
+  s_d82f63f6dd592a::t_c2a949cd0403c9 121-136,322-326
+apps/bcs/crates/services/bcs-session-store/tests/conformance_session_repo.rs
+  s_d82f63f6dd592a::t_9affda136102fa 13
+  s_d82f63f6dd592a::t_e1558d553ace0e 1170-1773
+apps/bcs/crates/bootstrap/bcs/tests/bot_authority_migration.rs
+  s_d82f63f6dd592a::t_ab5e058beefba6 288-292
+  s_d82f63f6dd592a::t_8591294a384a1a 286-287
+apps/bcs/crates/bootstrap/bcs/tests/bootstrap_auth_boundaries.rs
+  s_d82f63f6dd592a::t_77820b1c01e798 5-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a0a7b33d0970835b67e988f92d808fa67fcdaf87",
+  "prompts": {},
+  "sessions": {
+    "s_d82f63f6dd592a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "34a7ee11-fead-431f-ba03-a971aa907d55",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_77820b1c01e798": 1,
+    "t_8591294a384a1a": 1,
+    "t_9affda136102fa": 1,
+    "t_ab5e058beefba6": 1
+  }
+}

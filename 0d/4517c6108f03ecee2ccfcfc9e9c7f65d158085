@@ -1,0 +1,22 @@
+apps/backend/tests/community/services/test_bot_passport.py
+  s_4c4c3c5d776dce::t_92e7af2d3a51ed 1527-1528
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0d4517c6108f03ecee2ccfcfc9e9c7f65d158085",
+  "prompts": {},
+  "sessions": {
+    "s_4c4c3c5d776dce": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26f98e4f-e2a1-4624-8114-880a3a7b4e5f",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_92e7af2d3a51ed": 1
+  }
+}

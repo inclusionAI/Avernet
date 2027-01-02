@@ -1,0 +1,162 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/auto_import_schemas.py
+  h_059e888e5e4e82 12,17-19,37-41,66-70,76-82,89-94,123-127,133-139,152,163-168,193,199,201
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/bot_team_schemas.py
+  h_059e888e5e4e82 12,53-56,75-80,96,107,192
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/product_interaction_schemas.py
+  h_059e888e5e4e82 16,27,114-116,286-289
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/router.py
+  h_059e888e5e4e82 42-44,439,445,447,512,522-526,528
+apps/backend/src/agentclaw/community/core/repository/implementations/task/todos/models.py
+  h_059e888e5e4e82 31,409,416,418,466,472,474
+apps/backend/src/agentclaw/community/core/repository/implementations/task/todos/product_interaction_repository.py
+  h_059e888e5e4e82 7,117-120,143-178,271-272
+apps/backend/src/agentclaw/community/core/repository/implementations/task/todos/todo_auto_import_repository.py
+  h_059e888e5e4e82 9,25,103,109,111,118,129,131,227,282,288,290,303-304,313-314,317-318,411-423
+apps/backend/src/agentclaw/community/core/repository/protocols/task/todo_auto_imports.py
+  h_059e888e5e4e82 15,27,33,35,94,100,102
+apps/backend/src/agentclaw/community/core/repository/protocols/task/todo_product_interactions.py
+  h_059e888e5e4e82 33-45
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_059e888e5e4e82 104-108,138-149,304-308
+apps/backend/src/agentclaw/community/core/task/todos/auto_import_bot_dispatch.py
+  h_059e888e5e4e82 79,90,95,98
+apps/backend/src/agentclaw/community/core/task/todos/auto_import_models.py
+  h_059e888e5e4e82 10,17-19,44-50,57,63,65
+apps/backend/src/agentclaw/community/core/task/todos/auto_import_prompt.py
+  h_059e888e5e4e82 36,39,58,62
+apps/backend/src/agentclaw/community/core/task/todos/auto_import_service_protocol.py
+  h_059e888e5e4e82 11,18,32,38,40,68,74,76
+apps/backend/src/agentclaw/community/core/task/todos/bot_team_models.py
+  h_059e888e5e4e82 22-45,70-72
+apps/backend/src/agentclaw/community/core/task/todos/product_interaction_models.py
+  h_059e888e5e4e82 19,80,139,150-155
+apps/backend/src/agentclaw/community/core/task/todos/product_interaction_protocol.py
+  h_059e888e5e4e82 43-52
+apps/backend/src/agentclaw/community/core/task/todos/product_state_sync_service.py
+  h_059e888e5e4e82 29-34,47-49,74-75,80-81,172-196,229-281,350-366
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_auto_import_service.py
+  h_059e888e5e4e82 17,21-23,33,97,103,105,110-112,124-125,143,149,151,202,208,210,228-232,258-263,273-274,276,297,303,305,579-600
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_automatic_replan_timeline.py
+  h_059e888e5e4e82 1-153
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_bot_team_service.py
+  h_059e888e5e4e82 50,493,575-578,686-688
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_interaction_service.py
+  h_059e888e5e4e82 62,72-83,87-91,224-269,318,389-471,521,527,548,562-570,579,588,639-640,679-681
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_interaction_timeline.py
+  h_059e888e5e4e82 1-382
+apps/backend/src/agentclaw/community/core/task/todos/sql/2026_12_02_todo_auto_import_schedule_upgrade.sql
+  h_059e888e5e4e82 1-12
+apps/backend/src/agentclaw/community/core/task/todos/template_codec.py
+  h_059e888e5e4e82 149-153,226-231,265-267,269-272,280-283,286-294
+apps/backend/src/agentclaw/community/core/task/todos/template_models.py
+  h_059e888e5e4e82 126-128,130
+apps/backend/src/agentclaw/community/di/modules/task/todo_bindings.py
+  h_059e888e5e4e82 711-712,718-719
+apps/backend/tests/community/adapters/http/openapi_v1/task/todos/test_todo_endpoints.py
+  h_059e888e5e4e82 65,301,307,309,719,767,773,775,888,894,896
+apps/backend/tests/community/adapters/http/task/todos/test_auto_import_agent_internal_router.py
+  h_059e888e5e4e82 23,33,39,41
+apps/backend/tests/community/core/task/todos/test_template_codec.py
+  h_059e888e5e4e82 86-117
+apps/backend/tests/community/core/task/todos/test_todo_auto_import_scheduler.py
+  h_059e888e5e4e82 16,30,37,39,174-175
+apps/backend/tests/community/core/task/todos/test_todo_auto_import_service.py
+  h_059e888e5e4e82 18,128,134,136,180,190-191,298,309,311,314-320,325,327,332,334,359,386,399,419,440,463,486,505,545,569,608,639,666,711
+apps/backend/tests/community/core/task/todos/test_todo_automatic_replan_timeline.py
+  h_059e888e5e4e82 1-107
+apps/backend/tests/community/core/task/todos/test_todo_bot_team_product_profile.py
+  h_059e888e5e4e82 37,91,136
+apps/backend/tests/community/core/task/todos/test_todo_product_interaction_service.py
+  h_059e888e5e4e82 4,71,107-135,271-273,302,353-354,360-361,364,368-374,377-383,708,717,741,994,1089-1091,1144-1219
+apps/backend/tests/community/core/task/todos/test_todo_product_state_sync.py
+  h_059e888e5e4e82 11-13,26-33,151-209,229-231,244-245,560-628
+apps/backend/tests/community/di/test_task_todo_bindings.py
+  h_059e888e5e4e82 25-30,352,361-362,374-375
+apps/backend/tests/community/endpoints/test_todo_auto_import_endpoints.py
+  h_059e888e5e4e82 20,55,61,63,123,125,227
+apps/backend/tests/community/repository/task/todos/test_todo_auto_import_repository.py
+  h_059e888e5e4e82 16-17,30,36-37,81,83,92,94,125-163
+apps/backend/tests/community/repository/task/todos/test_todo_product_interaction_repository.py
+  h_059e888e5e4e82 13,23,189-294
+apps/frontend-nextgen/README.md
+  h_059e888e5e4e82 63-68,80-88
+apps/frontend-nextgen/src/domain/todos/models.ts
+  h_059e888e5e4e82 16,19,43,133,139-141,150,156-158,162,168-170,417,456
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoAutomationEditor.tsx
+  h_059e888e5e4e82 7,9,12,23,29-31,36,50,54-59,64,68-76,78,83-93,106,109-139,158-169,171,173,189,195,207,219-220,223-225,229,234-238
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoAutomationPage.tsx
+  h_059e888e5e4e82 35-40,70-80,83-85,87,92-93,102-121,125,131,138,145,170,194,202
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoAutomationScheduleFields.tsx
+  h_059e888e5e4e82 1-133
+apps/frontend-nextgen/src/pages/Lab/Todos/components/bot-team/BotTeamNodeEditor.tsx
+  h_059e888e5e4e82 2,149-171
+apps/frontend-nextgen/src/pages/Lab/Todos/components/bot-team/botTeamEditorModel.ts
+  h_059e888e5e4e82 33
+apps/frontend-nextgen/src/pages/Lab/Todos/components/product-interaction/TodoProductInteractionExecution.tsx
+  h_059e888e5e4e82 38-39,154-157,245
+apps/frontend-nextgen/src/pages/Workspace/Collaboration/Focused.tsx
+  h_059e888e5e4e82 15
+apps/frontend-nextgen/src/pages/Workspace/Collaboration/focus.css
+  h_059e888e5e4e82 1-14
+apps/frontend-nextgen/src/pages/Workspace/Collaboration/index.tsx
+  h_059e888e5e4e82 13,30,41-45,49
+apps/frontend-nextgen/src/pages/Workspace/GroupWorkspaceArea.tsx
+  h_059e888e5e4e82 47,114,117
+apps/frontend-nextgen/src/pages/Workspace/hooks/useGroupSessions.ts
+  h_059e888e5e4e82 33,39,70
+apps/frontend-nextgen/src/pages/Workspace/hooks/useSessionLeave.ts
+  h_059e888e5e4e82 28,32,42-46,49
+apps/frontend-nextgen/src/services/backendApi/bots/botSkillController.ts
+  h_059e888e5e4e82 1,37-41,45
+apps/frontend-nextgen/src/services/backendApi/todos/todoController.ts
+  h_059e888e5e4e82 53,274,280,282,603,609-611,631,637-639,660
+apps/frontend-nextgen/src/services/backendApi/todos/todoMapper.ts
+  h_059e888e5e4e82 139-143,150,323,511
+apps/frontend-nextgen/src/services/backendApi/todos/todoService.ts
+  h_059e888e5e4e82 411-414,418,427-429
+apps/frontend-nextgen/src/services/workspace/botSkillService.ts
+  h_059e888e5e4e82 2,68,76,110-113
+apps/frontend-nextgen/test/pages/Lab/Todos.test.tsx
+  h_059e888e5e4e82 422-431,447-448
+apps/frontend-nextgen/test/pages/Lab/Todos/components/BotTeamEditor.test.tsx
+  h_059e888e5e4e82 43-45
+apps/frontend-nextgen/test/pages/Lab/Todos/components/TodoProductInteractionTimeline.test.tsx
+  h_059e888e5e4e82 223-286
+apps/frontend-nextgen/test/pages/Workspace/Collaboration/focusTheme.test.ts
+  h_059e888e5e4e82 1-20
+apps/frontend-nextgen/test/pages/Workspace/Collaboration/identityReadiness.test.tsx
+  h_059e888e5e4e82 31,34-36
+apps/frontend-nextgen/test/pages/Workspace/FocusedCollaboration.test.tsx
+  h_059e888e5e4e82 48,67-68
+apps/frontend-nextgen/test/pages/Workspace/GroupWorkspaceArea.deleteSession.test.tsx
+  h_059e888e5e4e82 1-145
+apps/frontend-nextgen/test/services/backendApi/todos/todoController.test.ts
+  h_059e888e5e4e82 273,279-281,290,296-298,339,358
+apps/frontend-nextgen/test/services/backendApi/todos/todoMapper.test.ts
+  h_059e888e5e4e82 3,60-83
+apps/frontend-nextgen/test/services/backendApi/todos/todoService.test.ts
+  h_059e888e5e4e82 238,244,246,256,262-264,278,284-286
+apps/frontend-nextgen/test/services/workspace/botSkillService.notifications.test.ts
+  h_059e888e5e4e82 1-51
+apps/frontend-nextgen/test/services/workspace/botSkillService.test.ts
+  h_059e888e5e4e82 56-57
+engine/adapter/src/engine/community/core/dws_hosting/tests/test_connection_wire.py
+  h_059e888e5e4e82 211-227,264-265
+engine/adapter/src/engine/community/core/dws_hosting/tests/test_live_intake.py
+  h_059e888e5e4e82 4,13-14,23-44
+engine/adapter/src/engine/community/plugins/dws_hosting/README.md
+  h_059e888e5e4e82 84-86
+engine/adapter/src/engine/community/plugins/dws_hosting/wire.py
+  h_059e888e5e4e82 197-201,211
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6ad2a2f0243df3df166d9de4b0c6383d16dca324",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

@@ -1,0 +1,218 @@
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/unified_comment.py
+  s_76875b0b9d693b::t_6450a85b76b94d 17-21
+  s_76875b0b9d693b::t_f977550c60e14c 1-16,22-145
+.gitignore
+  s_76875b0b9d693b::t_6450a85b76b94d 243-245
+autocoding/skills/teamclaw-verifier/tests/test_unified_comment.py
+  s_76875b0b9d693b::t_de379305b723e4 1-13,15-37,40,43-82
+  s_76875b0b9d693b::t_6450a85b76b94d 38-39,42
+  s_76875b0b9d693b::t_c2d6ef61eb9b82 14,41,83-102
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_unified_comment.py
+  s_76875b0b9d693b::t_6450a85b76b94d 38-42
+  s_76875b0b9d693b::t_54ae28ed0ccb9e 1-37,43-102
+autocoding/skills/teamclaw-verifier/scripts/verifier/unified_comment.py
+  s_76875b0b9d693b::t_6450a85b76b94d 17-21
+  s_76875b0b9d693b::t_32f1628b5e9e1a 1-16,22-145
+.agents/skills/teamclaw-pr-handoff-patrol
+  s_76875b0b9d693b::t_26032a1e5f3f2e 1
+.claude/skills/teamclaw-pr-handoff-patrol
+  s_76875b0b9d693b::t_dc4f8dbfdb9cb3 1
+autocoding/README.md
+  s_76875b0b9d693b::t_32eed48410876c 24
+autocoding/scripts/installer/manifest.json
+  s_76875b0b9d693b::t_de668eef7923b5 39-40
+autocoding/skills/teamclaw-pr-handoff-patrol/SKILL.md
+  s_76875b0b9d693b::t_73c0fe43d19a4f 1-89
+autocoding/skills/teamclaw-pr-handoff-patrol/assets/ci-update-comment-template.md
+  s_76875b0b9d693b::t_c031d5a1ae50af 1-20
+autocoding/skills/teamclaw-pr-handoff-patrol/assets/github-patrol-candidates.graphql
+  s_76875b0b9d693b::t_c0633ffc2fefb7 1-24
+autocoding/skills/teamclaw-pr-handoff-patrol/assets/pr-comment-template.md
+  s_76875b0b9d693b::t_2b9ea6396fbc7d 1-38
+autocoding/skills/teamclaw-pr-handoff-patrol/assets/reviewer-dispatch-template.md
+  s_76875b0b9d693b::t_be91534ed48fb4 1-39
+autocoding/skills/teamclaw-pr-handoff-patrol/assets/scheduled-patrol-prompt.md
+  s_76875b0b9d693b::t_bcc0606cde8920 1-26
+autocoding/skills/teamclaw-pr-handoff-patrol/assets/verifier-files.json
+  s_76875b0b9d693b::t_935f6f1f32d0a7 1-37
+autocoding/skills/teamclaw-pr-handoff-patrol/references/ci-follow-up.md
+  s_76875b0b9d693b::t_e35b6134860a28 1-56
+autocoding/skills/teamclaw-pr-handoff-patrol/references/dataphin-handoff.md
+  s_76875b0b9d693b::t_c3bd7abf2e1dd9 1-46
+autocoding/skills/teamclaw-pr-handoff-patrol/references/diagnostic-tools.md
+  s_76875b0b9d693b::t_7870f468fa535b 1-80
+autocoding/skills/teamclaw-pr-handoff-patrol/references/dima-association-index.md
+  s_76875b0b9d693b::t_3d48595718db36 1-29
+autocoding/skills/teamclaw-pr-handoff-patrol/references/dima-writeback.md
+  s_76875b0b9d693b::t_30e3a5e64bffbf 1-19
+autocoding/skills/teamclaw-pr-handoff-patrol/references/evidence-reporting.md
+  s_76875b0b9d693b::t_147433eb3932b4 1-77
+autocoding/skills/teamclaw-pr-handoff-patrol/references/fix-scoring.md
+  s_76875b0b9d693b::t_d87db86a713fb2 1-122
+autocoding/skills/teamclaw-pr-handoff-patrol/references/handoff-material.md
+  s_76875b0b9d693b::t_076e735ff166fa 1-5
+autocoding/skills/teamclaw-pr-handoff-patrol/references/merge-verification-handoff.md
+  s_76875b0b9d693b::t_4d1d1acf16c856 1-13
+autocoding/skills/teamclaw-pr-handoff-patrol/references/observation-export.md
+  s_76875b0b9d693b::t_0ca0f7ed7b01f4 1-56
+autocoding/skills/teamclaw-pr-handoff-patrol/references/parallel-review.md
+  s_76875b0b9d693b::t_e85c9711cf8dce 1-36
+autocoding/skills/teamclaw-pr-handoff-patrol/references/platforms.md
+  s_76875b0b9d693b::t_fbb95e2c082ec5 1-131
+autocoding/skills/teamclaw-pr-handoff-patrol/references/requirement-review.md
+  s_76875b0b9d693b::t_841ba3bfa527db 1-28
+autocoding/skills/teamclaw-pr-handoff-patrol/references/requirement-scoring.md
+  s_76875b0b9d693b::t_380653003603c6 1-17
+autocoding/skills/teamclaw-pr-handoff-patrol/references/review-guidance.md
+  s_76875b0b9d693b::t_f36d6b1e0b06fd 1-63
+autocoding/skills/teamclaw-pr-handoff-patrol/references/reviewer-contract.md
+  s_76875b0b9d693b::t_ebf87471a29267 1-68
+autocoding/skills/teamclaw-pr-handoff-patrol/references/root-cause-review.md
+  s_76875b0b9d693b::t_c1494ed1917709 1-54
+autocoding/skills/teamclaw-pr-handoff-patrol/references/score-export.md
+  s_76875b0b9d693b::t_8328d614f8612c 1-76
+autocoding/skills/teamclaw-pr-handoff-patrol/references/unified-comment.md
+  s_76875b0b9d693b::t_5acd67c869f742 1-29
+autocoding/skills/teamclaw-pr-handoff-patrol/references/verifier-integration.md
+  s_76875b0b9d693b::t_c86d87c60eb475 1-38
+autocoding/skills/teamclaw-pr-handoff-patrol/references/vm-funnel.md
+  s_76875b0b9d693b::t_4cb9991b29f246 1-121
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/cloud_handoff.py
+  s_76875b0b9d693b::t_39131d1f30f24b 1-649
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/compose_unified_comment.py
+  s_76875b0b9d693b::t_f0f62ed782b42d 1-7
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/dima_labels.py
+  s_76875b0b9d693b::t_85588be9988d37 1-202
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/dima_pr_index.py
+  s_76875b0b9d693b::t_15b56309f6a24f 1-183
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/export_observations.py
+  s_76875b0b9d693b::t_d166e6f8ba7a32 1-79
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/handoff.py
+  s_76875b0b9d693b::t_0997de52eee96b 1-10
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/handoff_material.py
+  s_76875b0b9d693b::t_d70b91a74e6e12 1-71
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/pr_observation.py
+  s_76875b0b9d693b::t_a7d69294df00e2 1-216
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/remote_vm_funnel.py
+  s_76875b0b9d693b::t_7e4b7fc371757b 1-16
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/score_artifact.py
+  s_76875b0b9d693b::t_2d40b4ae090450 1-136
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/test_unified_review.py
+  s_76875b0b9d693b::t_4036f25e82ca39 1-88
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/test_verifier_integration.py
+  s_76875b0b9d693b::t_60c9b19c2e09ad 1-317
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/test_writeback.py
+  s_76875b0b9d693b::t_a56fcef91045d6 1-72
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/unified_review.py
+  s_76875b0b9d693b::t_3a737d945646a4 1-122
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verification_adapter.py
+  s_76875b0b9d693b::t_bb52cdba30e098 1-277
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verification_worker.py
+  s_76875b0b9d693b::t_73a5f9284ec3e4 1-24
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier.py
+  s_76875b0b9d693b::t_7602b830c67e5b 1-113
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/__init__.py
+  s_76875b0b9d693b::t_c3aeab0505710a 1
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/blast_radius.py
+  s_76875b0b9d693b::t_ee65577c8ec61b 1-357
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/domain_map.py
+  s_76875b0b9d693b::t_2e1386ece22988 1-189
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/local_light.py
+  s_76875b0b9d693b::t_281c3ebf6a7334 1-250
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/ocb_dependencies.py
+  s_76875b0b9d693b::t_616ff1e060c0a9 1-170
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/policy.py
+  s_76875b0b9d693b::t_5515cce1e611b6 1-132
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/red_green.py
+  s_76875b0b9d693b::t_0c5485f10ad69f 1-192
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/remote_vm_funnel.py
+  s_76875b0b9d693b::t_a6bb05f9ff3ae4 1-268
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/report.py
+  s_76875b0b9d693b::t_919775585848b1 1-108
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/simulator_e2e.py
+  s_76875b0b9d693b::t_94ddbf66d3af8e 1-280
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/vm_environment.py
+  s_76875b0b9d693b::t_ef4fde1fd5093d 1-79
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/vm_images.py
+  s_76875b0b9d693b::t_a42c53eef9fecd 1-183
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/vm_process.py
+  s_76875b0b9d693b::t_1e5035c81e26fb 1-24
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/vm_runtime.py
+  s_76875b0b9d693b::t_1350e46e65c951 1-179
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/vm_tests.py
+  s_76875b0b9d693b::t_6728ffebc504bd 1-468
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/conftest.py
+  s_76875b0b9d693b::t_c25e8ecde09d06 1-39
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/fixtures/v12_mapping.json
+  s_76875b0b9d693b::t_a68c27f6a3a50b 1
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_baas_schema.py
+  s_76875b0b9d693b::t_3240f74ba3d50b 1-37
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_blast_radius.py
+  s_76875b0b9d693b::t_b625bd6d451028 1-180
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_canary_fixes.py
+  s_76875b0b9d693b::t_8734f06de73ceb 1-141
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_candidate_recorder.py
+  s_76875b0b9d693b::t_2de6b0cb60d17e 1-72
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_cli_and_report.py
+  s_76875b0b9d693b::t_3847fe8ef038d1 1-103
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_convergence.py
+  s_76875b0b9d693b::t_b396d10611e985 1-124
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_git_objects.py
+  s_76875b0b9d693b::t_86740ddde4c7b6 1-115
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_local_light.py
+  s_76875b0b9d693b::t_7dbbf1faed106d 1-310
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_ocb_dependencies.py
+  s_76875b0b9d693b::t_937552803d282c 1-141
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_passport_env.py
+  s_76875b0b9d693b::t_354bd67eb6416e 1-48
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_policy.py
+  s_76875b0b9d693b::t_f79aac9f74599e 1-97
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_red_green.py
+  s_76875b0b9d693b::t_be1dd743d0bd72 1-90
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_referer_port.py
+  s_76875b0b9d693b::t_03844c3bf8498d 1-21
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_review_fixes.py
+  s_76875b0b9d693b::t_7c41635ed797c0 1-114
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_simulator.py
+  s_76875b0b9d693b::t_f3c18a4074837d 1-153
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_v11_e2e.py
+  s_76875b0b9d693b::t_e5bbd15abce89c 1-112
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_v11_red_green.py
+  s_76875b0b9d693b::t_87cd99c9ac9ded 1-124
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_v12_catalog.py
+  s_76875b0b9d693b::t_70e0678675212c 1-55
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_v12_policy.py
+  s_76875b0b9d693b::t_0d47bf387b33bc 1-49
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_v12_transport.py
+  s_76875b0b9d693b::t_968d47ae15a933 1-178
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_v12_vm.py
+  s_76875b0b9d693b::t_05f6376181d682 1-115
+autocoding/skills/teamclaw-verifier/SKILL.md
+  s_76875b0b9d693b::t_080f1cb520a796 31-32
+autocoding/skills/teamclaw-verifier/assets/verifier-files.json
+  s_76875b0b9d693b::t_54699eac11089d 4,14
+autocoding/skills/teamclaw-verifier/references/unified-comment.md
+  s_76875b0b9d693b::t_a49a95482a9a7e 1-29
+autocoding/skills/teamclaw-verifier/scripts/compose_unified_comment.py
+  s_76875b0b9d693b::t_ecfa7bceabc84b 1-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fd8467a2e3320c52b543f6000c4fba506bb351fc",
+  "prompts": {},
+  "sessions": {
+    "s_76875b0b9d693b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27389-6dbb-7452-8ea1-ad315fe6c919",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_6450a85b76b94d": 1,
+    "t_de379305b723e4": 1
+  }
+}

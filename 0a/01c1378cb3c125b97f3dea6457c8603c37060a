@@ -1,0 +1,16 @@
+apps/evolverun/tests/e2e/FEATURE-MAP.md
+  h_9d7cfd405752f5 10
+apps/evolverun/tests/e2e/test_clawweb_simulator.py
+  h_9d7cfd405752f5 124,127,130,134,136,140,142,144-147,151-154,157-162,165-167,170-180,183-188,190,192-194
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "0a01c1378cb3c125b97f3dea6457c8603c37060a",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

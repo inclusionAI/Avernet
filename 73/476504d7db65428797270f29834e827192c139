@@ -1,0 +1,35 @@
+apps/baas/src/secbaas/community/core/service/bot_run/_executor.py
+  s_d2603bf1113d21::t_855306b6512741 51,56,430-444,617,622,635,702-707
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_events.py
+  s_d2603bf1113d21::t_855306b6512741 30-31,167,179-186,192,223-224,241,262-268,270
+apps/baas/src/secbaas/community/core/service/bot_run/_ws_failure.py
+  s_d2603bf1113d21::t_855306b6512741 6,26,30-32,35,43,46,48,56,61-67,70-71,74-75,78,80,82-83,85-90
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client.py
+  s_d2603bf1113d21::t_855306b6512741 39,324,367-370,375,468,496,498,506-513,515,592,735
+apps/baas/src/secbaas/community/core/service/bot_run/_chat_errors.py
+  s_d2603bf1113d21::t_855306b6512741 9,11,33,39,55,60
+apps/baas/tests/unit/adapters/web/open_api/test_message_ws_polling.py
+  s_d2603bf1113d21::t_855306b6512741 373,448
+apps/baas/docs/flows/message-result-polling.md
+  s_d2603bf1113d21::t_855306b6512741 31-34
+apps/baas/src/secbaas/community/core/service/bot_run/_session_state.py
+  s_d2603bf1113d21::t_855306b6512741 12,38
+apps/baas/src/secbaas/community/core/service/bot_run/_task_message_dispatcher.py
+  s_d2603bf1113d21::t_855306b6512741 24,150,281,341
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "73476504d7db65428797270f29834e827192c139",
+  "prompts": {},
+  "sessions": {
+    "s_d2603bf1113d21": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "e1614772-d24c-4c9e-a2a5-5bfd031e4b55",
+        "model": "GLM-5.3:glink_domestic"
+      },
+      "human_author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,34 @@
+apps/baas/tests/unit/core/service/paas/test_arca_paas_service.py
+  s_75f6c098b60728::t_c8c495df9b5197 418-455
+apps/baas/src/secbaas/community/api/device_manage/_errors.py
+  s_75f6c098b60728::t_7cb72af6b83a43 29,58
+apps/baas/src/secbaas/community/adapters/web/routers/paas_service/paas_facade_router.py
+  s_75f6c098b60728::t_7cb72af6b83a43 73
+apps/baas/src/secbaas/community/spi/sandbox/arca/_errors.py
+  s_75f6c098b60728::t_7cb72af6b83a43 18-25
+apps/backend/tests/community/core/service_bot/services/test_baas_service_http_methods.py
+  s_75f6c098b60728::t_c8c495df9b5197 505-531
+apps/baas/src/secbaas/community/core/service/paas/_arca_paas_service.py
+  s_75f6c098b60728::t_7cb72af6b83a43 31,611-622,632,648-649,675,699-700
+apps/baas/src/secbaas/community/spi/sandbox/arca/__init__.py
+  s_75f6c098b60728::t_7cb72af6b83a43 5,14
+apps/backend/src/agentclaw/community/core/service_bot/services/baas_service.py
+  s_75f6c098b60728::t_7cb72af6b83a43 1435,1437-1445,1458,1466,1479-1482
+  s_75f6c098b60728::t_c8c495df9b5197 1452-1454,1456
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7819704f6f6cfeca80fe648fa89aa3b6f7400027",
+  "prompts": {},
+  "sessions": {
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

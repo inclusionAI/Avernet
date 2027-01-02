@@ -1,0 +1,21 @@
+.aci/metadata/bcs-coverage.aci-metadata.yml
+  h_63fb2d0a97db37 1-4
+apps/agentclawscs/docker/bcs/Dockerfile.coverage
+  h_63fb2d0a97db37 1-62
+apps/bcs-internal/.aci/bcs-pre-deploy-coverage.aci.yml
+  h_63fb2d0a97db37 1-139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d08b1b1a2ccf3ffad29a5177cb219a677382d46d",
+  "prompts": {},
+  "humans": {
+    "h_63fb2d0a97db37": {
+      "author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_d985a3dd188dfb": 1
+  }
+}

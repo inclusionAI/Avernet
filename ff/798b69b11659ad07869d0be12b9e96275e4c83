@@ -1,0 +1,22 @@
+apps/baas/tests/architecture/architecture-baseline.json
+  s_9c675dfb49209d::t_a8eca5ab2f8ef3 55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ff798b69b11659ad07869d0be12b9e96275e4c83",
+  "prompts": {},
+  "sessions": {
+    "s_9c675dfb49209d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2874c0ac-be71-4973-a150-a48dafe1bad6",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_a8eca5ab2f8ef3": 1
+  }
+}

@@ -1,0 +1,43 @@
+apps/bcs/crates/services/bcs-message-flow/tests/cases/caller_owner_relay_contract.rs
+  s_3c3867c09f8f50::t_15897a4e4fa9da 231-234
+  s_3c3867c09f8f50::t_246f6039817f53 94-106,156,159-168,173,265
+apps/bcs/docs/native-task-caller.md
+  s_3c3867c09f8f50::t_c0523dc8674edd 200-244
+  s_3c3867c09f8f50::t_16a972d6eb5aef 245-250
+apps/bcs/docs/flows/README.md
+  s_3c3867c09f8f50::t_c0523dc8674edd 19
+apps/bcs/crates/services/bcs-message-flow/src/task_flow/dispatch.rs
+  s_3c3867c09f8f50::t_73b7290cea7d8a 10-15,20-26,28,30,51-57,86,126-130,132,176-188,204-210,268,445
+apps/bcs/crates/services/bcs-message-flow/CONTEXT.md
+  s_3c3867c09f8f50::t_c0523dc8674edd 485-486,492-501
+  s_3c3867c09f8f50::t_f7b553261dd3cc 502
+apps/bcs/crates/services/bcs-message-flow/src/task_flow/output.rs
+  s_3c3867c09f8f50::t_73b7290cea7d8a 32
+apps/bcs/crates/services/bcs-message-flow/src/bot_event/coordination.rs
+  s_3c3867c09f8f50::t_73b7290cea7d8a 314,322,324-325
+apps/bcs/crates/services/bcs-message-flow/src/task_flow.rs
+  s_3c3867c09f8f50::t_73b7290cea7d8a 13
+apps/bcs/crates/services/bcs-message-flow/tests/support/protected_dispatch_io.rs
+  s_3c3867c09f8f50::t_15897a4e4fa9da 40-43
+  s_3c3867c09f8f50::t_c1500abf26072e 9,17-18,32-33,35,91-92,189-192
+apps/bcs/crates/services/bcs-message-flow/tests/support/native_owner_task.rs
+  s_3c3867c09f8f50::t_d17ab196698d43 396-403
+  s_3c3867c09f8f50::t_fd22828d632cf0 123-130,383,392
+  s_3c3867c09f8f50::t_618a374082ec69 20,36-37,60-61,115-116,162-164,340-382,384-391,393-395,404-447
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "bb15720d16229e50d6d106166d1e741f6ffade7e",
+  "prompts": {},
+  "sessions": {
+    "s_3c3867c09f8f50": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a96-b255-7320-b302-bfef28dbb616",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "shengping <jeremy.lsp@antgroup.com>"
+    }
+  }
+}

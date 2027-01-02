@@ -1,0 +1,55 @@
+apps/bcs/configs/bcs-config-example.toml
+  s_1f855e42b9a323::t_dd9805d5de47d6 623
+apps/bcs/crates/adapters/http/bcs-api-http/tests/agentcard_backfill.rs
+  s_1f855e42b9a323::t_9ce969c9112172 55,119
+apps/bcs/crates/application/bcs-app-a2a-bot/tests/support/agentcard_backfill.rs
+  s_1f855e42b9a323::t_e2b76bf5e75c4e 157,220,417
+apps/bcs/crates/bootstrap/bcs/src/config/agent_card_template.rs
+  s_1f855e42b9a323::t_b339e709f6c60c 30
+apps/bcs/crates/bootstrap/bcs/src/config/agent_card_template_tests.rs
+  s_1f855e42b9a323::t_5e0f6fc435b5bb 15,53-54,56
+apps/bcs/crates/bootstrap/bcs/tests/integration_fuse_cards.rs
+  s_1f855e42b9a323::t_2f6322d4892ab0 323,357
+apps/bcs/crates/contracts/bcs-domain/src/a2a.rs
+  s_1f855e42b9a323::t_b60769165f25ed 55
+apps/bcs/crates/contracts/bcs-domain/src/a2a_card_bcs_interfaces.rs
+  s_1f855e42b9a323::t_c15c5c33680744 234-251
+apps/bcs/crates/service-api/bcs-service-api/CONTEXT.md
+  s_1f855e42b9a323::t_f3821073a8b127 5-7
+apps/bcs/crates/service-api/bcs-service-api/src/types/generated_agent_card.rs
+  s_1f855e42b9a323::t_dfeb7572624045 3,16,18,21,34
+apps/bcs/crates/service-api/bcs-service-api/src/types/generated_agent_card_tests.rs
+  s_1f855e42b9a323::t_9ab8a78d13ee13 33,55,59,61-66,69,73,83
+apps/bcs/crates/services/bcs-bot/src/application/onboarding_tests/profile_avatar.rs
+  s_1f855e42b9a323::t_a1f09f1219db05 172,212
+apps/bcs/crates/services/bcs-bot/tests/bot_profile.rs
+  s_1f855e42b9a323::t_62c784ff7170b8 392
+apps/bcs/crates/services/bcs-bot/tests/bot_profile/generated_card_identity.rs
+  s_1f855e42b9a323::t_e90875bb842f11 29
+apps/bcs/crates/services/bcs-bot/tests/provider_generated_replay.rs
+  s_1f855e42b9a323::t_2613c94610e9b4 35
+apps/bcs/crates/services/bcs-bot/tests/provider_initial_managers.rs
+  s_1f855e42b9a323::t_f91125e770d799 37
+apps/bcs/docs/bcsfuse-catalog.md
+  s_1f855e42b9a323::t_6315df674d9775 77,88,100,104-113
+apps/bcs/scripts/e2e-test/agentcard_generation_story.py
+  s_1f855e42b9a323::t_9e6abd11116e78 60,188
+apps/bcs/scripts/test_agentcard_generation_story.py
+  s_1f855e42b9a323::t_d8a16192896985 16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "91789153aa3cc65a1333fefd2d52fbf8aa375f96",
+  "prompts": {},
+  "sessions": {
+    "s_1f855e42b9a323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278d0-0f0e-7c10-83bf-86c46a09c3cf",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

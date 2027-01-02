@@ -1,0 +1,40 @@
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotCommandChips.tsx
+  s_d3037d4f98a887::t_f92db61d881e5c 1-2,4-14,20,23,25,27-45,47-49,51-52,54-57
+  s_d3037d4f98a887::t_ecea062e35b08c 3
+  s_d3037d4f98a887::t_4e9063209a547a 15-19
+  s_d3037d4f98a887::t_cb6b8f99dc91ff 21-22
+  s_d3037d4f98a887::t_4a6d6490f97b4e 24
+  s_d3037d4f98a887::t_3a831996ffe652 26
+  s_d3037d4f98a887::t_e1b4747ffa6d6b 46
+  s_d3037d4f98a887::t_852de07d11a832 50
+  s_d3037d4f98a887::t_d6ba43693e4ace 53
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotCommandResources.ts
+  s_d3037d4f98a887::t_f92db61d881e5c 1-21
+apps/frontend-nextgen/src/pages/Workspace/hooks/botSessionCommandItems.tsx
+  s_d3037d4f98a887::t_f92db61d881e5c 2-3,5-8,13-14,16,20-45,52
+  s_d3037d4f98a887::t_8c090aabbbfba1 46-47
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotSessionCommands.tsx
+  s_d3037d4f98a887::t_f92db61d881e5c 5,11-12,23-24,35,39,58,61-63,65-92
+  s_d3037d4f98a887::t_b0536ea2cb6cb5 93-95
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotSessionFilesFeature.tsx
+  s_d3037d4f98a887::t_f92db61d881e5c 5,10,39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "38614988293a18e6c0d98d2a941427ef9f03950f",
+  "prompts": {},
+  "sessions": {
+    "s_d3037d4f98a887": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27954-a75d-7a02-8879-ca69ac8ab54d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_f92db61d881e5c": 1
+  }
+}

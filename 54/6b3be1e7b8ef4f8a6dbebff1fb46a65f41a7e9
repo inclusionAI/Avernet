@@ -1,0 +1,21 @@
+apps/backend/tests/e2e/test_conversation_golden.py
+  s_4099a086aa10c2::t_51155944c1dbc6 134-138
+engine/adapter/src/engine/community/plugin_api/openclaw/chat.py
+  s_4099a086aa10c2::t_ef6ebff59c4388 110-114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "546b3be1e7b8ef4f8a6dbebff1fb46a65f41a7e9",
+  "prompts": {},
+  "sessions": {
+    "s_4099a086aa10c2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2752a-c5a0-7252-848f-be51cd539cce",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

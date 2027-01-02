@@ -1,0 +1,31 @@
+apps/bcsfuse/packages/search-core/src/search_core/application/emergency.py
+  s_9e428ec8192673::t_b0c7f4596ae28c 171-173,175-184,186-188,195
+  s_9e428ec8192673::t_8f71731006013f 102,169
+apps/bcsfuse/packages/search-core/tests/test_retrieval_config.py
+  s_9e428ec8192673::t_59c6369195734d 8-9,14,206,216-225,229,236,240-250,253-257
+  s_9e428ec8192673::t_b0c7f4596ae28c 5,16
+  s_9e428ec8192673::t_064c3f17415507 207-215,226-228,230-235,237-239,251-252
+apps/bcsfuse/packages/search-core/docs/search-api.md
+  s_9e428ec8192673::t_59c6369195734d 50,101,121-125,281-282,318
+apps/bcsfuse/packages/search-core/src/search_core/application/search.py
+  s_9e428ec8192673::t_8f71731006013f 157-159,162,172-174,176,194,215-216
+apps/bcsfuse/packages/search-core/tests/test_search_timing.py
+  s_9e428ec8192673::t_78c212c78b39cc 231
+  s_9e428ec8192673::t_59c6369195734d 176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "47bec6521ce78f9716a76da53ecd3bec50e2b5b4",
+  "prompts": {},
+  "sessions": {
+    "s_9e428ec8192673": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1673c-d8f0-7222-9db7-0c957c6d5e32",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}

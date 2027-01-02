@@ -1,0 +1,23 @@
+offline/teamclaw-support-eval/references/tools-and-replay.md
+  s_d3ef0f94de2621::t_ed79cfe1e66fa9 15-25
+offline/teamclaw-support-eval/scripts/validate_questions.py
+  s_d3ef0f94de2621::t_ed79cfe1e66fa9 246-267,272,275-278
+offline/teamclaw-support-eval/SKILL.md
+  s_d3ef0f94de2621::t_ed79cfe1e66fa9 16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9cbe533234fd956c2146bd027f9ee119e1a37e9c",
+  "prompts": {},
+  "sessions": {
+    "s_d3ef0f94de2621": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a236c2-c5d7-7b73-91cf-cc1ee956cc02",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "江绅 <zhaosen.lzs@antgroup.com>"
+    }
+  }
+}

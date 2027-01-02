@@ -1,0 +1,20 @@
+.aci/bcsfuse/bcsfuse-pre-deploy.aci.yml
+  s_369d72b275548c::t_b234d764d476dc 119,121
+  s_369d72b275548c::t_4c2c034c88cb94 120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a8b26f1705e64c1cc66481f70e1da0b62df3100a",
+  "prompts": {},
+  "sessions": {
+    "s_369d72b275548c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20cd8-fbe1-78d3-b5c0-47fd76c46499",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}

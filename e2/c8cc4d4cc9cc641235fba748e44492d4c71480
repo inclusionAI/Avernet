@@ -1,0 +1,23 @@
+apps/frontend-nextgen/test/collaborationPrivacyComponents.test.tsx
+  s_fced0487396964::t_234536d45d6b85 72-74,461,469,471-472,501
+apps/frontend-nextgen/test/hooks/useBotWorkshop.test.tsx
+  s_fced0487396964::t_1fb0f8179bc61b 646-658
+engine/bootloader/bootstrapping/start_service.sh
+  s_fced0487396964::t_d7dc0b40781a19 77-155,1906-1915
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e2c8cc4d4cc9cc641235fba748e44492d4c71480",
+  "prompts": {},
+  "sessions": {
+    "s_fced0487396964": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "cd61fa52-1642-4bc7-aab8-45ad1ffe93d5",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

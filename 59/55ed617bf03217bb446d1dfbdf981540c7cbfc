@@ -1,0 +1,33 @@
+apps/bcs/crates/services/bcs-event-store/src/transaction_plan.rs
+  s_171de6b74b0e05::t_37be2ae750abcb 1313-1364
+  s_171de6b74b0e05::t_34c6e5feac1bd7 856-872,892,894
+  s_2bb2440cb6cc60::t_3270b8e935d8bb 1312
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5955ed617bf03217bb446d1dfbdf981540c7cbfc",
+  "prompts": {},
+  "sessions": {
+    "s_171de6b74b0e05": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47ada10b-19e2-47d8-bc62-d6376698bf42",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    },
+    "s_2bb2440cb6cc60": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "52251c37-b9e0-495d-9bc8-5bd0c4ed8898",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_34c6e5feac1bd7": 1,
+    "t_37be2ae750abcb": 1
+  }
+}

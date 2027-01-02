@@ -1,0 +1,22 @@
+apps/backend/src/agentclaw/community/core/task/todos/services/dima_source_client.py
+  h_7d0b9a8bece088 18,32-33,42-44,63,67,79-81
+apps/backend/src/agentclaw/community/di/modules/task/todo_bindings.py
+  h_7d0b9a8bece088 211,222-228,387-403
+apps/backend/src/agentclaw/community/di/todo_config.py
+  h_7d0b9a8bece088 8-14,60
+apps/backend/tests/community/core/task/todos/test_dima_source_client.py
+  h_7d0b9a8bece088 16,107,111-112,140,152-167
+apps/backend/tests/community/di/test_task_todo_bindings.py
+  h_7d0b9a8bece088 84,121-133,411,426
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "defdc51274c69efd2c1c3948b6eb875c7a50fcf1",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

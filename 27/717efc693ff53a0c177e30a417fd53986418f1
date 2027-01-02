@@ -1,0 +1,25 @@
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/README.md
+  s_3ccccd82de1328::t_dd2efc9d26d79d 6
+apps/backend/tests/corp/di/test_simulator_backend_bootstrap.py
+  s_3ccccd82de1328::t_31d96a2ec0d127 41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "27717efc693ff53a0c177e30a417fd53986418f1",
+  "prompts": {},
+  "sessions": {
+    "s_3ccccd82de1328": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a241ba-03d9-7db0-b9bd-e6883b77073d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_31d96a2ec0d127": 35,
+    "t_dd2efc9d26d79d": 35
+  }
+}

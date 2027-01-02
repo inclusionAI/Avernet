@@ -1,0 +1,27 @@
+apps/baas/tests/unit/core/service/bot_run/test_queue_task_message_dispatcher_coverage.py
+  s_882a28b8f1c7ac::t_25c2721504fb69 840-889
+apps/baas/src/secbaas/community/core/service/bot_run/_queue_task_message_dispatcher.py
+  s_882a28b8f1c7ac::t_fe0f2b89a46f9d 363-386
+  s_882a28b8f1c7ac::t_5c1df5d092ec5f 352-355
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cf832467c5951f1efee1b60c340f7ca75b8765e4",
+  "prompts": {},
+  "sessions": {
+    "s_882a28b8f1c7ac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b43a174e-000c-4f71-8d2e-3a818d7a8bd8",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_25c2721504fb69": 1,
+    "t_5c1df5d092ec5f": 1,
+    "t_fe0f2b89a46f9d": 1
+  }
+}

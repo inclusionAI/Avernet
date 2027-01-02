@@ -1,0 +1,53 @@
+apps/evolverun/clawweb/public/modules/clawinsight/docs/session-recovery-contract.md
+  s_b2fbae7d554008::t_1e9ee7070e91cc 306-307,312-314,321-322,334,341,351-358,361-370,381-390
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-service.ts
+  s_b2fbae7d554008::t_b6afaa056d0b91 16,189-190,201,265-268,277,487-489
+  s_b2fbae7d554008::t_887f7b8132d1bf 485-486
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-contracts.ts
+  s_b2fbae7d554008::t_e7dcf5ed614e04 21,24-34,58,74,133-134
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/agent-service.test.ts
+  s_b2fbae7d554008::t_7a7ba073daa781 10-11,433,436-437,442-443,445,458-459,467,478,486-519,521-542
+  s_b2fbae7d554008::t_887f7b8132d1bf 520
+  s_b2fbae7d554008::t_4345f60ca36496 543
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/validation.ts
+  s_b2fbae7d554008::t_887f7b8132d1bf 96
+  s_b2fbae7d554008::t_5b31c47b56eaa3 5,72-95,97-104,114-116
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/agent-service.ts
+  s_b2fbae7d554008::t_1294bba1190106 710-712
+  s_b2fbae7d554008::t_47ca43f101cd91 38,399,720-721
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/no-recovery-session-read.test.ts
+  s_b2fbae7d554008::t_d1c3e98a6cde78 4,18-21,49,56,62
+  s_b2fbae7d554008::t_291b1c9e4c661d 3
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/no-recovery-evidence.ts
+  s_b2fbae7d554008::t_5b31c47b56eaa3 2,128,141,144-148,151-152,155,161
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/no-recovery-evidence.test.ts
+  s_b2fbae7d554008::t_1294bba1190106 5,22-25,28-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9cd31dc4f566592851397633a3f07768f46126b1",
+  "prompts": {},
+  "sessions": {
+    "s_b2fbae7d554008": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258e1-75a3-73f3-817d-ba82fdd99da5",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1294bba1190106": 113,
+    "t_1e9ee7070e91cc": 113,
+    "t_291b1c9e4c661d": 113,
+    "t_47ca43f101cd91": 113,
+    "t_5b31c47b56eaa3": 113,
+    "t_7a7ba073daa781": 113,
+    "t_887f7b8132d1bf": 113,
+    "t_b6afaa056d0b91": 113,
+    "t_d1c3e98a6cde78": 113,
+    "t_e7dcf5ed614e04": 113
+  }
+}

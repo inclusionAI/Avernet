@@ -1,0 +1,31 @@
+simulator/docs/rsi-wiring.md
+  s_e118f3e8ee19f0::t_e760040f235f81 19,21,23-26,28-30,34-37,40-42,45-46,82-87,121,139-143,183-185,189-190,204-205
+simulator/modules/backend/config/application-local-k8s.yaml
+  s_e118f3e8ee19f0::t_f69d05f0e0a8af 26
+simulator/modules/evolution-worker/docker/Dockerfile
+  s_e118f3e8ee19f0::t_79e7681a87bd46 29
+simulator/modules/evolution/manifest/pod.yaml
+  s_e118f3e8ee19f0::t_0954b6f1e087e7 82,100
+simulator/modules/evolution/simulator_platform.py
+  s_e118f3e8ee19f0::t_694bc374a127ab 9-14,37,42,85-87,193,195,287-293,309
+simulator/tests/test_evolution_manifests.py
+  s_e118f3e8ee19f0::t_631c790718b86f 26-33
+simulator/tests/test_simulator_platform.py
+  s_e118f3e8ee19f0::t_6b1f801ff3e967 21-25,81,95-97,100,136,143-168,170-176,183,185-187
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "162d2fec4a559e68f9b61238c3dafaa802b902cd",
+  "prompts": {},
+  "sessions": {
+    "s_e118f3e8ee19f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20cef-bd8c-7f11-bd00-00038b580f05",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

@@ -1,0 +1,30 @@
+apps/backend/tests/corp/plugins/prod/test_risk_approval_h3_integration.py
+  s_befd386ce20825::t_89205529b1b570 4,11-12,19
+  s_4b3bb5e3f4e05a::t_15a07a58aea640 3,10,134-322
+  s_4b3bb5e3f4e05a::t_03103b2079fe62 323-324
+  s_4b3bb5e3f4e05a::t_d858887c29e41f 325-326
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "34177bf4c060158dfe789fbcf6db929069536eae",
+  "prompts": {},
+  "sessions": {
+    "s_4b3bb5e3f4e05a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a212ee-6dfd-7652-9c5d-c1f683ce868a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "s_befd386ce20825": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a17e54-391f-7460-a1a1-4f8e39166a4f",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

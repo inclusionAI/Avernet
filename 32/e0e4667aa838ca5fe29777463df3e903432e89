@@ -1,0 +1,123 @@
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/cli.rs
+  s_41b424a3da71db::t_669023949c8697 282-283,300,327-328
+  s_41b424a3da71db::t_2bca489f5b2ff8 393-394
+  s_cdf9feb0ccc474::t_b91bf043670f5c 25,39,349-358,366-392
+  s_cdf9feb0ccc474::t_bb07c2f12c5610 120-123,126-127,183-186,359-365
+apps/bcs-internal/crates/bootstrap/bcs-dist-archive-internal/src/lib.rs
+  s_41b424a3da71db::t_a9b97a2c599d24 19-20,27-33,35-36,53-76,104-105,117-121
+  s_41b424a3da71db::t_86285f393b643e 1-18,21,77-87,89-91,101-103,106-108,110-113,115-116,122-126
+  s_cdf9feb0ccc474::t_b07a1c436bb15f 92-100
+  s_cdf9feb0ccc474::t_dfc338dfd3461c 22-26,34,37-52
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/config.rs
+  s_41b424a3da71db::t_a9b97a2c599d24 55-56,262
+  s_cdf9feb0ccc474::t_175a740976a7ec 8-12,54,59,91-92,203,205,207,214-216,220
+  s_cdf9feb0ccc474::t_dfc338dfd3461c 202,204,206,208-213,233
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/tests/cli.rs
+  s_41b424a3da71db::t_669023949c8697 18,257,297-306
+  s_41b424a3da71db::t_bfbb29fd77b0c5 312-313
+  s_cdf9feb0ccc474::t_b91bf043670f5c 19,296,307-310
+  s_cdf9feb0ccc474::t_558a977421e875 314-349
+apps/bcs-internal/crates/bootstrap/bcs-dist-archive-internal/README.md
+  s_41b424a3da71db::t_86285f393b643e 2,24,50,52-53,55-58,60-61,67
+  s_41b424a3da71db::t_1968f58c6e726b 69
+  s_cdf9feb0ccc474::t_49ae428a38b44f 4-7,9-23,32-39,41-43,51
+  s_cdf9feb0ccc474::t_9557fe8dc1bfa1 3,54
+  s_cdf9feb0ccc474::t_4e8e0464f83c2d 8
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/dev_execution.rs
+  s_41b424a3da71db::t_669023949c8697 9,67-68,71,73
+  s_cdf9feb0ccc474::t_175a740976a7ec 1,11,44,52,55,61-66,69-70,72,74-85,89,115,162,164-165,182-184
+apps/bcs-internal/crates/bootstrap/bcs-dist-archive-internal/tests/ob_archive.rs
+  s_41b424a3da71db::t_a9b97a2c599d24 25-85
+  s_41b424a3da71db::t_5862c6a8caec31 1-24,86-98
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/config/profile.rs
+  s_41b424a3da71db::t_a9b97a2c599d24 45
+  s_cdf9feb0ccc474::t_dfc338dfd3461c 12-14
+apps/bcs-internal/Cargo.lock
+  s_41b424a3da71db::t_8f6755ec5f1451 1622,1729-1738,1740-1741,1743,1745-1749,2042,3066,3070
+apps/bcs-internal/Cargo.toml
+  s_41b424a3da71db::t_0d2a7bc0593e17 5,148-149
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/Cargo.toml
+  s_41b424a3da71db::t_ca4b8e4f6ae8d5 33-34
+  s_cdf9feb0ccc474::t_175a740976a7ec 18
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/config.rs
+  s_41b424a3da71db::t_77ccb2593022b4 36,38-39,156
+  s_cdf9feb0ccc474::t_dfc338dfd3461c 26-30,41-42,108-109,111,141-144,154
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/stores.rs
+  s_41b424a3da71db::t_c462cb3aa16538 3
+  s_cdf9feb0ccc474::t_175a740976a7ec 78-79
+apps/bcs-internal/crates/bootstrap/bcs-dist-archive-internal/Cargo.toml
+  s_41b424a3da71db::t_4147d9a628717a 1-23,25-26,28,30-31
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/Cargo.toml
+  s_41b424a3da71db::t_687bd92dbecf97 13
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  s_41b424a3da71db::t_c5fbb63fe15604 53,55-56
+  s_cdf9feb0ccc474::t_175a740976a7ec 28,54,153-154
+  s_cdf9feb0ccc474::t_dfc338dfd3461c 58-59,116-118
+  s_cdf9feb0ccc474::t_b07a1c436bb15f 125-126
+  s_cdf9feb0ccc474::t_52fe1cd8ceeaa9 115
+apps/bcs-internal/crates/bootstrap/bcs-internal/Cargo.toml
+  s_41b424a3da71db::t_382af8aa159dac 28
+apps/bcs-internal/crates/plugins/bcs-db-zdas/Cargo.toml
+  s_41b424a3da71db::t_85e359ed72bf61 12-15,17,23
+apps/bcs-internal/crates/plugins/bcs-db-zdas/src/lib.rs
+  s_41b424a3da71db::t_43a94aba5942fa 8,52,54-58,64,71,74,95,108
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/Cargo.toml
+  s_cdf9feb0ccc474::t_175a740976a7ec 16,29-30
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/bin/dev_driver.rs
+  s_cdf9feb0ccc474::t_175a740976a7ec 33,193,313,344,352
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/lifecycle.rs
+  s_cdf9feb0ccc474::t_175a740976a7ec 16,29,60-63,65
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/tests/dev_process.rs
+  s_cdf9feb0ccc474::t_b91bf043670f5c 166-184
+  s_cdf9feb0ccc474::t_558a977421e875 185-203
+apps/agentclawscs/docker/bcnconn/Dockerfile
+  s_cdf9feb0ccc474::t_dfc338dfd3461c 14,16-19
+  s_cdf9feb0ccc474::t_9557fe8dc1bfa1 15
+apps/agentclawscs/docker/bcnconn/README.md
+  s_cdf9feb0ccc474::t_49ae428a38b44f 28-37
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/README.md
+  s_cdf9feb0ccc474::t_49ae428a38b44f 36,39-41
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_cdf9feb0ccc474::t_49ae428a38b44f 61,74
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/main.rs
+  s_cdf9feb0ccc474::t_b07a1c436bb15f 148-149
+apps/bcs-internal/worker-configs/worker-config-pre.toml
+  s_cdf9feb0ccc474::t_dfc338dfd3461c 2-5,7-13
+  s_cdf9feb0ccc474::t_9557fe8dc1bfa1 6
+  s_cdf9feb0ccc474::t_1bcf7a82e606ef 14
+apps/agentclawscs/docker/ocbcn/Dockerfile
+  s_cdf9feb0ccc474::t_dfc338dfd3461c 21-23
+  s_cdf9feb0ccc474::t_9557fe8dc1bfa1 20
+apps/bcs-internal/crates/bootstrap/runtime_namespace.rs
+  s_cdf9feb0ccc474::t_dfc338dfd3461c 24-57
+apps/agentclawscs/docker/ocbcn/README.md
+  s_cdf9feb0ccc474::t_49ae428a38b44f 51-57
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/dev_process.rs
+  s_cdf9feb0ccc474::t_b07a1c436bb15f 203-205,209-218
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/README.md
+  s_cdf9feb0ccc474::t_49ae428a38b44f 83-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "32e0e4667aa838ca5fe29777463df3e903432e89",
+  "prompts": {},
+  "sessions": {
+    "s_41b424a3da71db": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2178e-3dc2-7ec0-a5e8-964322c00d4c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
+    "s_cdf9feb0ccc474": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2309b-e266-7da2-99d4-7106f1e4135f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

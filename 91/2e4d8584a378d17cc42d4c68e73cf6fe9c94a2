@@ -1,0 +1,19 @@
+submodules/avernet
+  s_c2832f1f0925ba::t_4b4ed68e457bbc 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "912e4d8584a378d17cc42d4c68e73cf6fe9c94a2",
+  "prompts": {},
+  "sessions": {
+    "s_c2832f1f0925ba": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_c2832f1f0925ba",
+        "model": "unknown"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

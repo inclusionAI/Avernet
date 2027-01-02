@@ -1,0 +1,24 @@
+singlebox/ci/tests/test_bcs_ci_build_reuse.py
+  s_83484841ceeb55::t_1de306a69ea89b 240
+  s_83484841ceeb55::t_9f67fceed98944 189-190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "10b1335592f0e5b1d14dd32fe676a558e7dc662f",
+  "prompts": {},
+  "sessions": {
+    "s_83484841ceeb55": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e7b424f8-a266-4f38-9f4a-77d415ce01d0",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1de306a69ea89b": 1,
+    "t_9f67fceed98944": 1
+  }
+}

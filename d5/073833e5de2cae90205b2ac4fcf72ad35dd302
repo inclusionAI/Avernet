@@ -1,0 +1,16 @@
+simulator/scripts/bcs-e2e/bcs_e2e_approval.py
+  h_61281d7158529e 71-76
+simulator/scripts/tests/test_bcs_e2e_oneclick.py
+  h_61281d7158529e 85-95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d5073833e5de2cae90205b2ac4fcf72ad35dd302",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

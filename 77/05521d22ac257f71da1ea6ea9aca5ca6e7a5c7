@@ -1,0 +1,21 @@
+apps/backend/tests/community/plugins/prod/test_baas_device_filesystem.py
+  s_bce6d4f81ff344::t_60e7860dee2f9f 1418
+  s_bce6d4f81ff344::t_cac2d56191f81f 120-123
+  s_bce6d4f81ff344::t_957ecd8c377a17 1415-1417,1419-1430
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7705521d22ac257f71da1ea6ea9aca5ca6e7a5c7",
+  "prompts": {},
+  "sessions": {
+    "s_bce6d4f81ff344": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ecd0dfbe-1453-4d52-b358-ae6c9320ae77",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    }
+  }
+}

@@ -1,0 +1,58 @@
+apps/backend/src/agentclaw/community/core/devices/services/README.md
+  s_8ab7e50e0a3d6f::t_951e77cb57f0e3 110-118
+apps/backend/tests/community/plugins/prod/test_teclaw_device_filesystem.py
+  s_8ab7e50e0a3d6f::t_3092ad5240a09f 331-381
+  s_26b858e4be685f::t_bb1053a4569a3f 256-260
+  s_26b858e4be685f::t_1d9a0631d723a7 255,261-330
+apps/backend/docs/diagnostics/httpx-send-hook-wrapper.md
+  s_8ab7e50e0a3d6f::t_0a0ff7e1ec9c0b 31
+apps/backend/src/agentclaw/community/core/devices/services/teclaw_device_filesystem.py
+  s_6dcee7f0ac6410::t_6230d4d7ab342b 263-267,269-277
+  s_6dcee7f0ac6410::t_f53ab177da7101 204
+  s_6dcee7f0ac6410::t_dce3f2b45d3649 223,226-230
+  s_26b858e4be685f::t_456b0266872a9c 80-82,117-120,126,202-203,219-222,224-225,290-291,294-295
+  s_8ab7e50e0a3d6f::t_a8418a09b24a21 86-116,124-125,127-133,139-143
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "647dede8ca77b77a59e7ccfe3b976292c6c919a5",
+  "prompts": {},
+  "sessions": {
+    "s_26b858e4be685f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "032d88a0-4478-4b17-904a-e491027f26d8",
+        "model": "GLM-5.3"
+      },
+      "human_author": null
+    },
+    "s_6dcee7f0ac6410": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "14f52db3-dac7-4b76-9ef2-378ff4df0f16",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    },
+    "s_8ab7e50e0a3d6f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8158661d-f18b-4ee3-b883-66d301323c12",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_0a0ff7e1ec9c0b": 1,
+    "t_1d9a0631d723a7": 1,
+    "t_3092ad5240a09f": 1,
+    "t_6230d4d7ab342b": 1,
+    "t_951e77cb57f0e3": 1,
+    "t_a8418a09b24a21": 1,
+    "t_bb1053a4569a3f": 1,
+    "t_dce3f2b45d3649": 1,
+    "t_f53ab177da7101": 1
+  }
+}

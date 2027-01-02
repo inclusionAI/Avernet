@@ -1,0 +1,19 @@
+apps/evolution/examples/image-strategies/bot-goal-rsi/bot_goal_strategy.py
+  s_0c2c33cfe0f596::t_205c1fd2694e8c 20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "19c571329ba0d3c099f149ace23ca2c8487116cf",
+  "prompts": {},
+  "sessions": {
+    "s_0c2c33cfe0f596": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28886-39ee-7ab3-b3a3-338a6263cf8c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

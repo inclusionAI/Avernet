@@ -1,0 +1,194 @@
+apps/backend/src/agentclaw/community/core/repository/protocols/skill_center.py
+  s_a9954bed6fa5e1::t_9c575532d0817a 26,331
+  s_a9954bed6fa5e1::t_1a90f4bc789932 326-327,329-330,332,334-337
+  s_a9954bed6fa5e1::t_d74dc4c7186cd1 325,328,333
+apps/backend/src/agentclaw/community/core/ports/activation_port.py
+  s_a9954bed6fa5e1::t_6deac296880057 43-46,48-51
+  s_a9954bed6fa5e1::t_64c9beb4feef07 47
+  s_a9954bed6fa5e1::t_d74dc4c7186cd1 32,38-42
+  s_a9954bed6fa5e1::t_d95db0f7c39e4c 52-53
+apps/backend/src/agentclaw/community/core/repository/protocols/bot/collaborator.py
+  s_a9954bed6fa5e1::t_5b16f7e06bb330 228-229
+  s_a9954bed6fa5e1::t_d74dc4c7186cd1 227
+apps/backend/src/agentclaw/community/core/skill_center/services/direct_activation_service.py
+  s_a9954bed6fa5e1::t_d74dc4c7186cd1 15
+  s_a9954bed6fa5e1::t_5b16f7e06bb330 251-292,657-658,661,710-721
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/collab_log.py
+  s_a9954bed6fa5e1::t_5b16f7e06bb330 17-18,76-80
+  s_a9954bed6fa5e1::t_de54f7228dc372 81
+apps/backend/src/agentclaw/community/core/apply_engine/activation_delegates.py
+  s_a9954bed6fa5e1::t_5b16f7e06bb330 156-162
+  s_a9954bed6fa5e1::t_d74dc4c7186cd1 38
+  s_a9954bed6fa5e1::t_64c9beb4feef07 37,45
+  s_a9954bed6fa5e1::t_3e0eef4f6e2148 163-164
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_query_service.py
+  s_a9954bed6fa5e1::t_5b16f7e06bb330 298-318,566,569-578,752
+apps/backend/src/agentclaw/community/core/skill_center/local_skill_security_upload_hook.py
+  s_a9954bed6fa5e1::t_d48e6c76b0df99 16-19
+apps/backend/src/agentclaw/community/core/apply_engine/skill_package_upload.py
+  s_a9954bed6fa5e1::t_be2227af11139f 28,78-82
+  s_a9954bed6fa5e1::t_64c9beb4feef07 25,38
+  s_a9954bed6fa5e1::t_da16cdeedbaad3 83-84
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/skill.py
+  s_a9954bed6fa5e1::t_1a90f4bc789932 1,25,27,30-32,35-36
+  s_a9954bed6fa5e1::t_1bf858d3bed1f2 6,9,26
+apps/backend/src/agentclaw/community/core/apply_engine/skill_set_apply_delegates.py
+  s_a9954bed6fa5e1::t_0da480b9cbd40d 37-43
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/capabilities_types.py
+  s_a9954bed6fa5e1::t_6deac296880057 188-190,201-207,216
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/skill_set_activation.py
+  s_a9954bed6fa5e1::t_1bf858d3bed1f2 7,16
+  s_a9954bed6fa5e1::t_1a90f4bc789932 1-6,8-15,17-452
+apps/backend/src/agentclaw/community/core/skill_center/README.md
+  s_a9954bed6fa5e1::t_64c9beb4feef07 523-532
+  s_a9954bed6fa5e1::t_9c575532d0817a 149
+apps/backend/src/agentclaw/community/core/ports/resource_file_port.py
+  s_a9954bed6fa5e1::t_64c9beb4feef07 162-171
+apps/backend/src/agentclaw/community/core/skill_center/skill_query_service_protocol.py
+  s_a9954bed6fa5e1::t_5b16f7e06bb330 51-54
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/tables/skill_installations.py
+  s_a9954bed6fa5e1::t_5b16f7e06bb330 134-156
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/apply_claim_commands.py
+  s_a9954bed6fa5e1::t_d74dc4c7186cd1 26
+  s_a9954bed6fa5e1::t_a8f5331b934eb0 114,123
+  s_a9954bed6fa5e1::t_c9225d662579d1 89,115-122,499
+  s_a9954bed6fa5e1::t_5b16f7e06bb330 23,484-498,500-507,509-515,517-522
+  s_a9954bed6fa5e1::t_cee369c1ad3893 508,516,523-524
+apps/backend/src/agentclaw/community/core/ports/skill_package_upload_port.py
+  s_a9954bed6fa5e1::t_64c9beb4feef07 105
+  s_a9954bed6fa5e1::t_be2227af11139f 97-104,106-110
+apps/backend/src/agentclaw/community/core/skill_center/services/_mutation_flow.py
+  s_a9954bed6fa5e1::t_5b16f7e06bb330 130-141
+  s_a9954bed6fa5e1::t_d74dc4c7186cd1 18
+  s_a9954bed6fa5e1::t_13ce7e889c68c7 142
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/skill_set.py
+  s_a9954bed6fa5e1::t_1bf858d3bed1f2 29
+  s_a9954bed6fa5e1::t_1a90f4bc789932 1-28,30-618
+apps/backend/src/agentclaw/community/core/devices/services/device_filesystem.py
+  s_a9954bed6fa5e1::t_be2227af11139f 55-59
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/apply_skill_set_commands.py
+  s_a9954bed6fa5e1::t_0da480b9cbd40d 60,68-72,117-124,135,174-182,189,206,210,215,221
+  s_a9954bed6fa5e1::t_d74dc4c7186cd1 140-146,149
+apps/backend/src/agentclaw/community/core/services/resource_file_service.py
+  s_a9954bed6fa5e1::t_6deac296880057 353-361,681,702-707,730,745-752,782,792-799
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/skill_set_exclusions.py
+  s_a9954bed6fa5e1::t_1a90f4bc789932 1-4,6,8-16,18-335
+  s_a9954bed6fa5e1::t_1bf858d3bed1f2 5,7,17
+apps/backend/src/agentclaw/community/core/apply_engine/skill_set_apply_port.py
+  s_a9954bed6fa5e1::t_0da480b9cbd40d 18-23
+  s_a9954bed6fa5e1::t_2ada6d2ed7fa61 17
+apps/backend/src/agentclaw/community/core/skill_center/skill_set_management_service_protocol.py
+  s_a9954bed6fa5e1::t_0da480b9cbd40d 26-29
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/capabilities_write.py
+  s_a9954bed6fa5e1::t_6deac296880057 17,20,262,267-275,277-298,300-306,365-379,381-401
+  s_a9954bed6fa5e1::t_0da480b9cbd40d 9,263-266
+apps/backend/src/agentclaw/community/core/apply_engine/README.md
+  s_a9954bed6fa5e1::t_d74dc4c7186cd1 215
+  s_a9954bed6fa5e1::t_64c9beb4feef07 91-98
+apps/backend/tests/community/core/apply_engine/test_device_port_forwarding.py
+  s_a9954bed6fa5e1::t_64c9beb4feef07 48,50,52,117-120,125,276-277,293,295
+apps/backend/src/agentclaw/community/core/devices/services/teclaw_device_filesystem.py
+  s_a9954bed6fa5e1::t_be2227af11139f 34,276-305
+  s_a9954bed6fa5e1::t_716b0f075c400d 306
+apps/backend/src/agentclaw/community/core/skill_center/services/local_skill_delete_service.py
+  s_a9954bed6fa5e1::t_be2227af11139f 5,23,92,153-173,176,178-179,181-204,206-207,209-235,238-248,309,313,321-334
+  s_a9954bed6fa5e1::t_ffa5cf30f48c03 175,177,180
+  s_a9954bed6fa5e1::t_9c575532d0817a 42,174,237
+  s_27680eeb941c76::t_e777b696237dc0 34,205,208,236,335
+apps/backend/src/agentclaw/community/core/repository/protocols/skill_center_types.py
+  s_a9954bed6fa5e1::t_ffa5cf30f48c03 312
+  s_a9954bed6fa5e1::t_9c575532d0817a 5,310-311,313-316
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/skill_row_format.py
+  s_a9954bed6fa5e1::t_1bf858d3bed1f2 7
+  s_a9954bed6fa5e1::t_1a90f4bc789932 1-6,8-108
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/local_skill_deletion.py
+  s_a9954bed6fa5e1::t_9c575532d0817a 7,20-21,48,50-54,56-68,70-75,97,102-117,119-124
+  s_a9954bed6fa5e1::t_1a90f4bc789932 1-6,8-19,22-47,49,55,69,76-96,98-101,118,125-155
+apps/backend/src/agentclaw/community/core/skill_center/factories.py
+  s_a9954bed6fa5e1::t_be2227af11139f 30,110,186,214-217,219,237-238,570-574,576-581,583-595,646-677
+  s_a9954bed6fa5e1::t_1545f6d8091e53 230-236
+  s_a9954bed6fa5e1::t_9c43b96fb2d599 19,29,218,220-229,288,296,328,569,575,582,596,678
+apps/backend/src/agentclaw/community/core/repository/protocols/local_skill_security_observation.py
+  s_a9954bed6fa5e1::t_d48e6c76b0df99 28-32
+  s_a9954bed6fa5e1::t_d74dc4c7186cd1 27
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/local_skill_security_observation.py
+  s_a9954bed6fa5e1::t_d48e6c76b0df99 141,146-209
+  s_a9954bed6fa5e1::t_74c46c164a2314 210
+apps/backend/src/agentclaw/community/core/skill_center/local_skill_delete_service_protocol.py
+  s_a9954bed6fa5e1::t_be2227af11139f 8-10,15-17
+  s_a9954bed6fa5e1::t_8ea0d5cc898cca 18
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/resources.py
+  s_a9954bed6fa5e1::t_0da480b9cbd40d 340-341
+  s_a9954bed6fa5e1::t_6deac296880057 92,308,310-312,320,323-324,331,336-337,339,342
+  s_a9954bed6fa5e1::t_64c9beb4feef07 93,309
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_set_apply_service.py
+  s_a9954bed6fa5e1::t_0da480b9cbd40d 53-58
+apps/backend/src/agentclaw/community/core/skill_center/direct_activation_service_protocol.py
+  s_a9954bed6fa5e1::t_d74dc4c7186cd1 8
+  s_a9954bed6fa5e1::t_5b16f7e06bb330 53-57
+apps/backend/src/agentclaw/community/core/repository/README.md
+  s_a9954bed6fa5e1::t_ffa5cf30f48c03 424
+apps/backend/tests/community/core/apply_engine/_apply_assembly.py
+  s_a9954bed6fa5e1::t_d74dc4c7186cd1 108
+apps/backend/src/agentclaw/community/core/apply_engine/resource_files.py
+  s_a9954bed6fa5e1::t_6deac296880057 27,33-34,78-82,84-94,121-123,125-133,136,166-169,173,187-190,194
+  s_a9954bed6fa5e1::t_64c9beb4feef07 30,40
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/skill_catalog_queries.py
+  s_a9954bed6fa5e1::t_1a90f4bc789932 1-17,19-664
+  s_a9954bed6fa5e1::t_1bf858d3bed1f2 18
+apps/backend/src/agentclaw/community/core/repository/protocols/capability_desired_state.py
+  s_a9954bed6fa5e1::t_0da480b9cbd40d 42-43
+  s_a9954bed6fa5e1::t_5b16f7e06bb330 335-339
+  s_a9954bed6fa5e1::t_d74dc4c7186cd1 16
+  s_a9954bed6fa5e1::t_ca26436654ab05 41,334
+apps/backend/src/agentclaw/community/core/skill_center/services/local_skill_security_upload_observer.py
+  s_a9954bed6fa5e1::t_d48e6c76b0df99 15,61-63,113-136
+apps/backend/tests/community/core/apply_engine/test_manifest_direct_removal_batch.py
+  s_a9954bed6fa5e1::t_1b1ea4418cdaf5 1-159
+apps/backend/tests/community/core/resources/test_manifest_workspace_clear.py
+  s_a9954bed6fa5e1::t_7fc12d11b14f3c 1-47
+apps/backend/tests/community/core/skill_center/test_manifest_local_cleanup_batch.py
+  s_a9954bed6fa5e1::t_d299081283c6bd 1-158
+apps/backend/tests/community/repository/skill_center/test_local_skill_security_observation_repository.py
+  s_a9954bed6fa5e1::t_4b2240776de95c 463-485
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ec7b0dff020d76d9c64e16fbb168a74e21ef77d3",
+  "prompts": {},
+  "sessions": {
+    "s_27680eeb941c76": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25490-1d9a-72d2-8094-05dd3bc9b3b6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_a9954bed6fa5e1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25488-362d-7de3-b150-1f743da0f301",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0da480b9cbd40d": 1,
+    "t_1545f6d8091e53": 1,
+    "t_1a90f4bc789932": 1,
+    "t_1bf858d3bed1f2": 1,
+    "t_5b16f7e06bb330": 1,
+    "t_64c9beb4feef07": 1,
+    "t_6deac296880057": 1,
+    "t_9c575532d0817a": 1,
+    "t_a8f5331b934eb0": 1,
+    "t_be2227af11139f": 1,
+    "t_c9225d662579d1": 1,
+    "t_d48e6c76b0df99": 1,
+    "t_d74dc4c7186cd1": 1,
+    "t_ffa5cf30f48c03": 1
+  }
+}

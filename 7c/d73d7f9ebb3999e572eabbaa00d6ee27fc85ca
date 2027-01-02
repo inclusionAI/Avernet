@@ -1,0 +1,37 @@
+apps/backend/docs/diagnostics/bot-runtime.md
+  s_75f6c098b60728::t_a5b9a3f8e7496b 31-64
+apps/backend/src/agentclaw/corp/core/devices/services/passport_recovery.py
+  s_75f6c098b60728::t_801f2edb3d8222 1-574
+apps/backend/src/agentclaw/corp/core/devices/services/passport_recovery_admission.py
+  s_75f6c098b60728::t_05be0911d8ca61 1-104
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/admin_bot_service_module.py
+  s_75f6c098b60728::t_692d9a0f0531bc 107,205
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/column.py
+  s_75f6c098b60728::t_d7825ac6701fe1 102-104,189
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/passport_recovery.py
+  s_75f6c098b60728::t_65091413bdf9f2 1-48
+apps/backend/tests/corp/core/devices/services/test_passport_recovery.py
+  s_75f6c098b60728::t_fee3d1049774ce 1-269
+apps/backend/tests/corp/core/devices/services/test_passport_recovery_admission.py
+  s_75f6c098b60728::t_9bc8966ba9044e 1-54
+apps/backend/tests/corp/di/test_local_k8s_column.py
+  s_75f6c098b60728::t_97c96f2e24e6ac 83
+apps/backend/tests/corp/di/test_profile_and_modules_for.py
+  s_75f6c098b60728::t_2b9e6cae1f6608 61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7cd73d7f9ebb3999e572eabbaa00d6ee27fc85ca",
+  "prompts": {},
+  "sessions": {
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

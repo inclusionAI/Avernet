@@ -1,0 +1,29 @@
+apps/backend/src/agentclaw/community/adapters/http/skill_center/skills_activation_routes.py
+  s_988899074848ab::t_ce5fc1342770a9 39-41
+  s_988899074848ab::t_637c5327fc6284 187
+apps/backend/tests/community/api/skill_center/test_skills_api_async_correctness.py
+  s_988899074848ab::t_a3923c6f2271e6 134-139
+  s_988899074848ab::t_cd6d1841f2ae92 16-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a7653c4dca3119d9fe73c08514f0a0b27cbfb7bb",
+  "prompts": {},
+  "sessions": {
+    "s_988899074848ab": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9b687c38-b5ab-461b-be8a-db9767bee0ca",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_637c5327fc6284": 1,
+    "t_a3923c6f2271e6": 1,
+    "t_cd6d1841f2ae92": 1,
+    "t_ce5fc1342770a9": 1
+  }
+}

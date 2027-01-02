@@ -1,0 +1,14 @@
+packages/genome-contracts/src/avernet_genome/__init__.py
+  h_9d7cfd405752f5 2-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "7eca300fc090ab79096cf5689be9e981bd69cc2f",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

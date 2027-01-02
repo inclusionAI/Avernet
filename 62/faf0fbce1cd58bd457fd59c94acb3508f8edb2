@@ -1,0 +1,22 @@
+apps/backend/tests/community/core/cron/services/test_cron_targeted_operations.py
+  s_98c62c23b6e0ae::t_b590f0aa635652 959-1041
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "62faf0fbce1cd58bd457fd59c94acb3508f8edb2",
+  "prompts": {},
+  "sessions": {
+    "s_98c62c23b6e0ae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4fe6c67e-4815-4b19-917f-bd7b5a9c4e20",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_b590f0aa635652": 1
+  }
+}

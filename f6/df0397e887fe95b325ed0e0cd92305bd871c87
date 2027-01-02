@@ -1,0 +1,27 @@
+apps/evolverun/clawweb/README.md
+  s_1a4a2d2bbbd786::t_0124f20440fe33 52-54
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/services/teamclaw-bots.ts
+  s_1a4a2d2bbbd786::t_0124f20440fe33 45,51,54,57,65
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/teamclaw-bots.test.ts
+  s_1a4a2d2bbbd786::t_0124f20440fe33 99-130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f6df0397e887fe95b325ed0e0cd92305bd871c87",
+  "prompts": {},
+  "sessions": {
+    "s_1a4a2d2bbbd786": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24188-8472-7bd2-b1db-6ad35a7f480c",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0124f20440fe33": 85,
+    "t_5f58aed1fe8faf": 85
+  }
+}

@@ -1,0 +1,16 @@
+simulator/modules/clawweb/docs/startup.md
+  h_7a798d84ef6599 163
+simulator/scripts/rsi-runner-entry.sh
+  h_7a798d84ef6599 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2f220947191b7dc335574ca89672cf24488decda",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

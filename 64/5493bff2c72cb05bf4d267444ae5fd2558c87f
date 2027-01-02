@@ -1,0 +1,30 @@
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/README.md
+  h_059e888e5e4e82 323-374,376-378
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/collaboration_templates.py
+  h_059e888e5e4e82 5,20,26-84,138-175
+apps/backend/src/agentclaw/community/api/README.md
+  h_059e888e5e4e82 111,172
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md
+  h_059e888e5e4e82 44,46-52,203-204
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/template_admin.py
+  h_059e888e5e4e82 27-48,66-75,90-108
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/templates.py
+  h_059e888e5e4e82 232-293
+apps/backend/tests/community/adapters/http/task/test_context_collab_products.py
+  h_059e888e5e4e82 108,266-273,490-492,839-841,1051-1129
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_safety.py
+  h_059e888e5e4e82 29,239-241,815-853
+apps/backend/tests/community/endpoints/test_collaboration_template_admin.py
+  h_059e888e5e4e82 21,50-160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "645493bff2c72cb05bf4d267444ae5fd2558c87f",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

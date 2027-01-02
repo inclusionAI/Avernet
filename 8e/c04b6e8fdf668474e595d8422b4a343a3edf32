@@ -1,0 +1,23 @@
+apps/backend/src/agentclaw/community/core/knowledge_management/automation/executor.py
+  s_b660e1f6e78323::t_35e01b70ceac66 116-117,119-120
+apps/backend/src/agentclaw/community/core/knowledge_management/repository/source.py
+  s_b660e1f6e78323::t_c7208858487d4a 197-208
+apps/backend/tests/community/knowledge_management/test_auto_authorization_recovery.py
+  s_b660e1f6e78323::t_e648b96046e654 109-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8ec04b6e8fdf668474e595d8422b4a343a3edf32",
+  "prompts": {},
+  "sessions": {
+    "s_b660e1f6e78323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20b74-2b1a-7db2-ba27-c69db6d8656c",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "qiaoyifan <28057829+qiaoyifan@users.noreply.github.com>"
+    }
+  }
+}

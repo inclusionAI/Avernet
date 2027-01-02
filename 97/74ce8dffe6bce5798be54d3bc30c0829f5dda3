@@ -1,0 +1,20 @@
+apps/frontend-nextgen/src/domain/admin/mappers.ts
+  s_a0eb02db43cedf::t_e8642b155c2241 244-248
+  s_a0eb02db43cedf::t_e52a51291c1c13 199-208
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9774ce8dffe6bce5798be54d3bc30c0829f5dda3",
+  "prompts": {},
+  "sessions": {
+    "s_a0eb02db43cedf": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "aa7d9375-8c79-4d32-9ca8-268d984239e6",
+        "model": "codefuse_official_channel/GLM-5.3"
+      },
+      "human_author": "fengtai <fengtai.xmy@antgroup.com>"
+    }
+  }
+}

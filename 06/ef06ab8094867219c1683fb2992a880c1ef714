@@ -1,0 +1,43 @@
+apps/backend/tests/community/plugins/prod/test_baas_device_filesystem.py
+  s_c5940332574238::t_e2ac807c7fc3a2 91-96
+  s_7440237054332f::t_a27c49319eb1cb 874-875
+  s_c5940332574238::t_83206b8ac97f39 742-749,754-800,807-873
+  s_c5940332574238::t_d7e886d2779451 255-260
+apps/backend/src/agentclaw/community/core/devices/services/baas_device_filesystem.py
+  s_c5940332574238::t_5ff696bfb1014e 148-149
+  s_c5940332574238::t_2096d78d302183 39-48
+  s_c5940332574238::t_d9252db46097b5 94-97,116-147
+  s_c5940332574238::t_6fd21a8140415b 390-402,416,418
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "06ef06ab8094867219c1683fb2992a880c1ef714",
+  "prompts": {},
+  "sessions": {
+    "s_7440237054332f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f882779a-c596-45ef-a113-4d1ba78239a7",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    },
+    "s_c5940332574238": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "417c007d-fb2f-4a2e-b2f7-3b61aca0143e",
+        "model": "GLM-5.3"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_2096d78d302183": 1,
+    "t_6fd21a8140415b": 1,
+    "t_83206b8ac97f39": 1,
+    "t_d7e886d2779451": 1,
+    "t_d9252db46097b5": 1,
+    "t_e2ac807c7fc3a2": 1
+  }
+}

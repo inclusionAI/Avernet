@@ -1,0 +1,36 @@
+apps/baas/tests/unit/core/service/bot_run/test_abort_service.py
+  s_b0f202e366e394::t_412c71c98dbfc1 55-113
+apps/baas/tests/unit/core/service/bot_run/test_worker_abort.py
+  s_b0f202e366e394::t_22e660f2121c41 202-203,233-234
+  s_b0f202e366e394::t_a359071b09fbe0 173-201,204-232,235-285
+apps/baas/tests/unit/adapters/web/open_api/test_message_result_and_abort.py
+  s_b0f202e366e394::t_e79f67137d20de 338,400-480
+  s_b0f202e366e394::t_12d8bc4155512e 332,336-337
+apps/baas/src/secbaas/community/core/service/bot_run/_worker_abort.py
+  s_b0f202e366e394::t_3db5a490159dee 9-12
+  s_b0f202e366e394::t_95b113b2d9b5b1 116-139
+apps/baas/src/secbaas/community/core/service/bot_run/_internal_protocols.py
+  s_b0f202e366e394::t_6e21ebcca6195c 448-456
+apps/baas/src/secbaas/community/api/bot_runtime/_protocols.py
+  s_b0f202e366e394::t_7caaa84bc776cf 238-249
+apps/baas/src/secbaas/community/core/service/bot_run/_abort_service.py
+  s_b0f202e366e394::t_fe7e1e2b2583df 31-54
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/message_router.py
+  s_b0f202e366e394::t_0fcc1c1ca497ea 599-605,609-610,617-618
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "e171e781d7582c22759a64a9943e3ed8dffb695c",
+  "prompts": {},
+  "sessions": {
+    "s_b0f202e366e394": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "5874daa0-fd6f-41a1-8769-e47d14858ccd",
+        "model": "GLM-5.4-SPOT:glink_domestic"
+      },
+      "human_author": null
+    }
+  }
+}

@@ -1,0 +1,51 @@
+apps/backend/src/agentclaw/community/core/evolution_runs/control/README.md
+  s_0c2c33cfe0f596::t_c55cba1d602d72 41-43,54-74
+apps/backend/src/agentclaw/community/core/evolution_runs/control/driver.py
+  s_0c2c33cfe0f596::t_7f919b23d3d94b 3,15,37-59,79-88,93,132-133,185-212
+apps/backend/src/agentclaw/community/core/evolution_runs/control/policy.py
+  s_0c2c33cfe0f596::t_20429dd0b6a311 29-30
+apps/backend/src/agentclaw/community/core/evolution_runs/control/review.py
+  s_0c2c33cfe0f596::t_886b5d3e4d6f89 44-49,75
+apps/backend/src/agentclaw/community/core/evolution_runs/control/service.py
+  s_0c2c33cfe0f596::t_f90385c0350684 319-320,323
+apps/backend/src/agentclaw/community/core/evolution_runs/control/snapshots.py
+  s_0c2c33cfe0f596::t_c29e1726c444e0 1-163
+apps/backend/src/agentclaw/community/core/evolution_runs/control/submissions.py
+  s_0c2c33cfe0f596::t_b61eb4622c5018 8,11,22,34,122,133,135,191,221-224,230-238,258-267
+apps/backend/src/agentclaw/community/core/evolution_runs/control/views.py
+  s_0c2c33cfe0f596::t_25c41f2f778f01 45-61,103,309,421
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_driver.py
+  s_0c2c33cfe0f596::t_2b42abd744d10c 21-29,33-34,102-103,187,475-476,531-548
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_loop.py
+  s_0c2c33cfe0f596::t_b7d83e88e6c265 35-40,143-144,377-384,466-472,474
+apps/backend/tests/community/core/evolution_runs/test_mounted_control.py
+  s_0c2c33cfe0f596::t_3ac7a7e1816a58 272-297
+apps/evolution/README.md
+  s_0c2c33cfe0f596::t_0712d353d36a90 45-64
+apps/evolution/src/avernet_evolution/core/evolution_strategy/protocols.py
+  s_0c2c33cfe0f596::t_3767b9c66ab378 125
+apps/evolution/src/avernet_evolution/plugins/mount_step.py
+  s_0c2c33cfe0f596::t_7b61225431bf56 203
+apps/evolution/src/avernet_evolution/plugins/mount_subagents.py
+  s_0c2c33cfe0f596::t_261b0d66f42c33 15,42,52,57-60,86,88,100-124
+apps/evolution/src/avernet_evolution/workspace.py
+  s_0c2c33cfe0f596::t_3ac9a040c78cd2 1-107
+apps/evolution/tests/contracts/test_mounted_capabilities.py
+  s_0c2c33cfe0f596::t_caf9af3a1a8656 201-249
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "f171594526bea1a8e31ca6e5263cdffb2cafc67a",
+  "prompts": {},
+  "sessions": {
+    "s_0c2c33cfe0f596": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28886-39ee-7ab3-b3a3-338a6263cf8c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

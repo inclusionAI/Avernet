@@ -1,0 +1,31 @@
+apps/backend/src/agentclaw/community/core/work_orders/README.md
+  s_4bfe940a7f7e7f::t_3290f089152d35 284
+apps/backend/tests/community/adapters/http/openapi_v1/test_responses.py
+  s_4bfe940a7f7e7f::t_48d33ec5c18e74 853
+apps/backend/tests/community/adapters/http/work_orders/test_router.py
+  s_4bfe940a7f7e7f::t_1f34ad9d010a53 357
+apps/frontend-nextgen/src/hooks/useBotWorkshopAccess.ts
+  s_4bfe940a7f7e7f::t_c5b583b5d4b1da 5,233
+apps/frontend-nextgen/src/services/botWorkshop/botManagementService.ts
+  s_4bfe940a7f7e7f::t_37fa991a1293c1 5,8-10,149-156
+apps/frontend-nextgen/test/hooks/useBotWorkshopAccess.test.tsx
+  s_4bfe940a7f7e7f::t_1cd681b138b6e0 4,10,143
+apps/frontend-nextgen/test/services/botWorkshop/botManagementService.test.ts
+  s_4bfe940a7f7e7f::t_66fecaacb203ed 1,4,130,140-151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "ed2634145f393dd58d02bc772775b2f38a87485c",
+  "prompts": {},
+  "sessions": {
+    "s_4bfe940a7f7e7f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282b9-2ac3-7af3-97cb-1c88d07465c0",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  }
+}

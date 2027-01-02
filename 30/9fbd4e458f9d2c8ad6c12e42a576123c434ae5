@@ -1,0 +1,71 @@
+apps/backend/src/agentclaw/corp/configs/application-prod.yaml
+  s_447c3cdbab046f::t_92d1053d529df5 46-47
+apps/frontend-nextgen/src/internal/knowledge/components/AutoAuthorizationSwitch.tsx
+  s_447c3cdbab046f::t_f6cfa7b8c711b8 4,23,45
+  s_447c3cdbab046f::t_939528db5c913c 46-53
+apps/frontend-nextgen/src/internal/knowledge/README.md
+  s_447c3cdbab046f::t_833c7b215c07b6 198-201
+  s_447c3cdbab046f::t_939528db5c913c 194-197
+apps/frontend-nextgen/test/internal/knowledge/autoAuthorization.test.tsx
+  s_447c3cdbab046f::t_234ba59cf0229b 68-69,90-111,113-114
+  s_447c3cdbab046f::t_939528db5c913c 28,32,40,52,58-60,62-63,67,112
+apps/backend/tests/corp/core/config/test_corp_overlay_merge.py
+  s_447c3cdbab046f::t_35864e778536fe 296-304
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "309fbd4e458f9d2c8ad6c12e42a576123c434ae5",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_0f8229759e02c5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a272e5-00a3-7773-8166-5855fa9627fa",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    },
+    "s_447c3cdbab046f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27357-bb55-7492-929b-553ddcd3cace",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "乔一凡 <qyf437240@antgroup.com>"
+    },
+    "s_5305c047a9b192": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27296-8598-7c82-a47e-f7632b329711",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    },
+    "s_76875b0b9d693b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27389-6dbb-7452-8ea1-ad315fe6c919",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "s_b06d7c3c0e378b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273eb-0e47-75c1-91b0-c95c885112ac",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_6450a85b76b94d": 1,
+    "t_de379305b723e4": 1
+  }
+}

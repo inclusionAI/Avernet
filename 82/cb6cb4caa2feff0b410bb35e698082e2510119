@@ -1,0 +1,14 @@
+apps/backend/tests/community/endpoints/test_mcp_device_sync.py
+  h_9d7cfd405752f5 181-190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "82cb6cb4caa2feff0b410bb35e698082e2510119",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

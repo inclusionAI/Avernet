@@ -1,0 +1,25 @@
+apps/bcs/crates/services/bcs-session-store/tests/conformance_session_repo.rs
+  s_8a7146593fe3aa::t_3a940b24fc0218 1708-1712,1714
+singlebox/ci/singlebox_coverage.sh
+  s_8a7146593fe3aa::t_21123362e5482a 116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0682b6b7a6b088a956250a18d47c62979573a26d",
+  "prompts": {},
+  "sessions": {
+    "s_8a7146593fe3aa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1d416279-6d18-434d-b17b-ac9613fd8096",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_21123362e5482a": 1,
+    "t_3a940b24fc0218": 1
+  }
+}

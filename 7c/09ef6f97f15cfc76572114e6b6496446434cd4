@@ -1,0 +1,85 @@
+apps/evolverun/bench-case/bcn-bench-case/README.md
+  s_630edcd8abc96a::t_96e9134ba9caac 49-50
+apps/evolverun/bench-case/bcn-bench-case/case.template.md
+  s_630edcd8abc96a::t_c040c36432aa06 18,60,62
+apps/evolverun/bench-case/bcn-bench-case/inhouse/task_03_inhouse_peer_connectivity/case.md
+  s_630edcd8abc96a::t_287e611f02782c 17,21,25,39,55,64
+apps/evolverun/bench-case/bcn-bench-case/local/task_04_peer_connectivity/case.md
+  s_630edcd8abc96a::t_11c6a1455db482 11-12,16,21,54,73,90,92-99
+apps/evolverun/bench-case/bcn-bench-case/local/task_07_acquisition_decision/case.md
+  s_630edcd8abc96a::t_4b16479fab8c7b 341-343
+apps/evolverun/bench-case/bcn-bench-case/local/task_08_traffic_accident/case.md
+  s_630edcd8abc96a::t_bdb13a51d450fc 341-343
+apps/evolverun/bench-case/bcn-bench-case/local/task_09_scheduling_four_windows/case.md
+  s_630edcd8abc96a::t_01294e63116e47 343-345
+apps/evolverun/bench-case/bcn-bench-case/local/task_10_scheduling_two_windows/case.md
+  s_630edcd8abc96a::t_cf89b5389f76a5 343-345
+apps/evolverun/bench-case/bcn-bench-case/local/task_11_click_parallel_development/case.md
+  s_630edcd8abc96a::t_cb72442ee2add0 348-350
+apps/evolverun/bench-case/bcn-bench-case/local/task_11_click_parallel_development/runtime/coding_lib/runtime.py
+  s_630edcd8abc96a::t_149f56bba419ee 41-42
+apps/evolverun/bench-case/bcn-bench-case/local/task_12_react_hook_form_parallel_development/case.md
+  s_630edcd8abc96a::t_5d56c58d4f835e 349-351
+apps/evolverun/bench-case/bcn-bench-case/local/task_12_react_hook_form_parallel_development/runtime/coding_lib/runtime.py
+  s_630edcd8abc96a::t_c7f5ad0f62d7a1 41-42
+apps/evolverun/bench-case/bcn-bench-case/local/task_13_release_queue_oversub/case.md
+  s_630edcd8abc96a::t_19aa0309de7a5a 336-338
+apps/evolverun/bench-case/bcn-bench-case/local/task_14_release_queue_volunteer/case.md
+  s_630edcd8abc96a::t_33f90fb249f2a0 336-338
+apps/evolverun/bench-case/bcn-bench-case/local/task_15_wedding_brunch_shopping/case.md
+  s_630edcd8abc96a::t_175757ecccfdfc 334-336
+apps/evolverun/bench-case/bcn-bench-case/local/task_16_silent_side_shopping/case.md
+  s_630edcd8abc96a::t_b28e843e609100 334-336
+apps/evolverun/bench-case/bcn-bench-case/local/task_17_insulin_single_room_travel/case.md
+  s_630edcd8abc96a::t_e5ba7ef19226b2 333-335
+apps/evolverun/bench-case/bcn-bench-case/local/task_18_second_weekend_rally_travel/case.md
+  s_630edcd8abc96a::t_eeb900c68f319d 333-335
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/README.md
+  s_630edcd8abc96a::t_b049fc1cd1f17f 43,46-54,91
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/SKILL.md
+  s_630edcd8abc96a::t_84683378cc73ba 10,54
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/prompts/report.md
+  s_630edcd8abc96a::t_9a31c2c20091db 7
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/references/lifecycle.md
+  s_630edcd8abc96a::t_c8a1f1dacfd3b1 5-7,9,15
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/adapters/local/evidence.py
+  s_630edcd8abc96a::t_4a20a782289a2e 11,38-50,52
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/adapters/local/peer.py
+  s_630edcd8abc96a::t_ab836792922d15 1-81
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/adapters/local/runtime.py
+  s_630edcd8abc96a::t_0ab49b3aae9ad2 4,23-24,51-52,57,68-83,122-124,127,131-132
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/bcs_lifecycle.py
+  s_630edcd8abc96a::t_04fb13f75be9f9 1,6,9-15,18-19,21,33-34,36,40,43-45
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/core/peer.py
+  s_630edcd8abc96a::t_9ba4f201001fb2 1-26
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/core/runner.py
+  s_630edcd8abc96a::t_6556eab6e08b29 7,38,59-65,110-115,123-124
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/inhouse.py
+  s_630edcd8abc96a::t_b2d8eaddaa18a6 14,139-146,170-177,222-230,233,248-254,302-306
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/inhouse_judge.py
+  s_630edcd8abc96a::t_25afb4be438fbd 64
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_inhouse.py
+  s_630edcd8abc96a::t_3c5cae3f0ffafd 105-114,119-124,173,175-176
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_lifecycle.py
+  s_630edcd8abc96a::t_584a984d13f0a6 42,55-60,62,64-66,71-76,81,86
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_peer.py
+  s_630edcd8abc96a::t_baab74005fb7b4 1-122
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_strategies.py
+  s_630edcd8abc96a::t_dfe250355e9341 53-54,154-157,180-182,184,186-188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "7c09ef6f97f15cfc76572114e6b6496446434cd4",
+  "prompts": {},
+  "sessions": {
+    "s_630edcd8abc96a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25962-7858-78f0-8482-824f3b18c253",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

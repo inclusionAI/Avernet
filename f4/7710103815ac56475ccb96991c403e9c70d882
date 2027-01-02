@@ -1,0 +1,14 @@
+submodules/avernet
+  h_6cf66ba0310ba4 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f47710103815ac56475ccb96991c403e9c70d882",
+  "prompts": {},
+  "humans": {
+    "h_6cf66ba0310ba4": {
+      "author": "Zimin Zhang <zhangzimin.zzm@antgroup.com>"
+    }
+  }
+}

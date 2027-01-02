@@ -1,0 +1,16 @@
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/build_stage.py
+  h_bb3ca6fb13c5df 321
+apps/evolverun/clawweb/public/modules/workflow/docs/workflow-access.md
+  h_bb3ca6fb13c5df 356-368
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "335ff1c332b8c908d4fe95b02e0d29b7731af389",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

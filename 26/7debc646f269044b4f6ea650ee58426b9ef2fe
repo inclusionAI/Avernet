@@ -1,0 +1,28 @@
+apps/bcs/crates/services/bcs-bot-store/CONTEXT.md
+  s_4d1a2fde9a7eeb::t_2547dd12c806cf 31-34
+apps/bcs/crates/services/bcs-bot/src/application/onboarding_tests/ownership.rs
+  s_4d1a2fde9a7eeb::t_2547dd12c806cf 175,205-208
+apps/bcs/specs/2026-09-22-bot-self-lookup/spec.md
+  s_4d1a2fde9a7eeb::t_2547dd12c806cf 41-45
+apps/bcs/docs/agent-code-column-lookup-rollout.md
+  s_4d1a2fde9a7eeb::t_2547dd12c806cf 39-43
+apps/bcs/crates/bootstrap/bcs/tests/e2e_ensure_agent_code_preservation.rs
+  s_4d1a2fde9a7eeb::t_25cb7e933d0628 36-38,53-55,674-751
+  s_4d1a2fde9a7eeb::t_6ed826a16709f8 752
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "267debc646f269044b4f6ea650ee58426b9ef2fe",
+  "prompts": {},
+  "sessions": {
+    "s_4d1a2fde9a7eeb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c5b1-0f36-7e60-84ac-beec78995d29",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}

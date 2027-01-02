@@ -1,0 +1,24 @@
+apps/backend/tests/community/endpoints/test_cron_router_device_offline.py
+  s_b47a7bd9ac1c42::t_8c5d86142a7b49 21-26
+  s_b47a7bd9ac1c42::t_0ee42ecf0aa332 7-15,20,27-34,37,40-48,50-53,57-74,77-81,84-88,91-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "af08b9daf5429695bcf807309d732464c3d46fa2",
+  "prompts": {},
+  "sessions": {
+    "s_b47a7bd9ac1c42": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "efb0b0f5-882b-4d82-8dc0-bed7d975abdf",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_0ee42ecf0aa332": 1,
+    "t_8c5d86142a7b49": 1
+  }
+}

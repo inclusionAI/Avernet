@@ -1,0 +1,30 @@
+apps/bcs/scripts/e2e-test/caller_execution_story.py
+  s_a99fff13d75687::t_189731bb2b1430 582-585
+apps/bcs/scripts/e2e-test/providers/lifecycle.py
+  s_a99fff13d75687::t_189731bb2b1430 76-88
+  s_a99fff13d75687::t_4d648b1373ddfe 1-15,17-52,55-75,89-106,109-150,153-156,158-160,162-195,237-247,249
+  s_a99fff13d75687::t_dbce0622a325e9 16,107-108,196-214,217-232,235-236,248
+  s_a99fff13d75687::t_69d434e20a67f8 53-54,151-152,157,161,215-216,233-234
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "f04f0b94a68b2de459049a86b491d12f2043acb7",
+  "prompts": {},
+  "sessions": {
+    "s_a99fff13d75687": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d88-3e81-7a31-97e3-b251ff39d6f8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_189731bb2b1430": 33,
+    "t_4d648b1373ddfe": 33,
+    "t_69d434e20a67f8": 33,
+    "t_dbce0622a325e9": 33
+  }
+}

@@ -1,0 +1,19 @@
+apps/backend/specs/2026-11-27-bot-knowledge-lifecycle/tasks.md
+  s_b660e1f6e78323::t_3985542c2ffe52 66-67,73-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ac66e1ea4277558c082a3a27deb6562c6dd06986",
+  "prompts": {},
+  "sessions": {
+    "s_b660e1f6e78323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20b74-2b1a-7db2-ba27-c69db6d8656c",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "qiaoyifan <28057829+qiaoyifan@users.noreply.github.com>"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+apps/bcs/scripts/e2e-test/group_publication_fixture.py
+  s_fa209cc98a1921::t_6786cf9c987e79 18,33-35,280,331
+apps/bcs/scripts/e2e-test/fixtures/print-config-default.json
+  s_fa209cc98a1921::t_6786cf9c987e79 401-405
+apps/bcs/scripts/test_local_auth_launchers.py
+  s_fa209cc98a1921::t_6786cf9c987e79 56,201-213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4021b5ed76589f7e90af796b7cc5c1ac9571ba35",
+  "prompts": {},
+  "sessions": {
+    "s_fa209cc98a1921": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fe2-de76-78c2-9356-b1ef1b14640c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zhangwu.zh <zhangwu.zh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_6786cf9c987e79": 9
+  }
+}

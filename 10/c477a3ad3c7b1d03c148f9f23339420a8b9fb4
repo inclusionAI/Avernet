@@ -1,0 +1,37 @@
+apps/backend/src/agentclaw/community/core/skill_center/services/runtime_projections/per_domain.py
+  s_1fe5ccc26e96ec::t_52c8b1ae3cec5f 237-239,242-250,252,255-263,266-268
+  s_1fe5ccc26e96ec::t_bc8a8546aea14c 251
+apps/backend/tests/community/core/skill_center/test_per_domain_skill_reconcile_degradation.py
+  s_1fe5ccc26e96ec::t_b1a49df2c216cf 298-323,330
+  s_1fe5ccc26e96ec::t_d3a7b4cb8e064f 345
+  s_1fe5ccc26e96ec::t_83c39d0ce90fd1 243-297,329,331-338
+  s_1fe5ccc26e96ec::t_59a261d2a550af 793-817,819-847
+  s_1fe5ccc26e96ec::t_0c070bc9e4a89a 818
+  s_1fe5ccc26e96ec::t_3001f336d8e348 324-328
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "10c477a3ad3c7b1d03c148f9f23339420a8b9fb4",
+  "prompts": {},
+  "sessions": {
+    "s_1fe5ccc26e96ec": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f04672bd-9cf1-426c-b122-4e68ef5a96ce",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_0c070bc9e4a89a": 1,
+    "t_3001f336d8e348": 1,
+    "t_52c8b1ae3cec5f": 1,
+    "t_59a261d2a550af": 1,
+    "t_83c39d0ce90fd1": 1,
+    "t_b1a49df2c216cf": 1,
+    "t_bc8a8546aea14c": 1,
+    "t_d3a7b4cb8e064f": 1
+  }
+}

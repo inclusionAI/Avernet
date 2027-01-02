@@ -1,0 +1,14 @@
+apps/backend/tests/community/acceptance/_fixtures/live_personal_bot.py
+  h_7d0b9a8bece088 37-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "9550e53b17ff37a0dc31073ff5e02c09f9f1491c",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

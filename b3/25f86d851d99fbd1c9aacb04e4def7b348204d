@@ -1,0 +1,60 @@
+apps/backend/tests/community/adapters/http/openapi_v1/test_managed_cli_delivery.py
+  s_d8fd4ae3d3f63a::t_7566a3dc31aa9e 303-321
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/cli_control_plane.py
+  s_d8fd4ae3d3f63a::t_921dba6c6c4585 193,196
+  s_d8fd4ae3d3f63a::t_ccd73333f4d306 13
+apps/backend/src/agentclaw/community/core/skill_center/AGENTS.md
+  s_d8fd4ae3d3f63a::t_ccd73333f4d306 130
+apps/backend/docs/openapi-v1/README.md
+  s_d8fd4ae3d3f63a::t_7566a3dc31aa9e 1975-1976
+apps/backend/tests/community/endpoints/test_skillset_cli_resources.py
+  s_d8fd4ae3d3f63a::t_7de8f8a2e39f6e 15,157-162,293
+  s_d8fd4ae3d3f63a::t_921dba6c6c4585 35,47,61,85,144,149,282-292,294-296
+  s_d8fd4ae3d3f63a::t_e4642ce6a5b0ac 297-298
+apps/backend/src/agentclaw/community/core/skill_center/services/_skill_set_cli_commands.py
+  s_dfb72f1ca2b788::t_6b806622310d67 40
+  s_d8fd4ae3d3f63a::t_7566a3dc31aa9e 4,8
+  s_d8fd4ae3d3f63a::t_ccd73333f4d306 26,32,35-39
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/skill_sets/router.py
+  s_d8fd4ae3d3f63a::t_ccd73333f4d306 14-15,345-351,370-374,391-395
+apps/backend/docs/openapi-v1/README.zh-CN.md
+  s_d8fd4ae3d3f63a::t_e24d444b67bfb8 991
+apps/backend/tests/community/endpoints/test_acli_clis_router.py
+  s_d8fd4ae3d3f63a::t_50f3d2a9a8eccd 24
+  s_d8fd4ae3d3f63a::t_2cce4ced339144 650-652
+apps/gateway/configs/schemas/bots.openapi.json
+  s_d8fd4ae3d3f63a::t_bbcc6177ef5d43 107162-107176,107438-107452
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b325f86d851d99fbd1c9aacb04e4def7b348204d",
+  "prompts": {},
+  "sessions": {
+    "s_d8fd4ae3d3f63a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24c50-563d-7a43-acc2-4fcef933e6c2",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    },
+    "s_dfb72f1ca2b788": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24b97-185e-7900-baa1-dba4cee6eb7b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2cce4ced339144": 1,
+    "t_50f3d2a9a8eccd": 1,
+    "t_7566a3dc31aa9e": 1,
+    "t_7de8f8a2e39f6e": 1,
+    "t_921dba6c6c4585": 1,
+    "t_ccd73333f4d306": 1,
+    "t_e24d444b67bfb8": 1
+  }
+}

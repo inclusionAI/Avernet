@@ -1,0 +1,33 @@
+apps/bcs/crates/services/bcs-message-flow/src/caller_dispatch_pipeline/stage.rs
+  s_b9046fd69e5e54::t_e91799b6e14493 9-10
+apps/bcs/crates/services/bcs-message-flow/src/caller_dispatch_pipeline.rs
+  s_b9046fd69e5e54::t_afdaabfd5d1aea 212-214
+  s_b9046fd69e5e54::t_58fe3700f4804a 605
+apps/bcs/crates/adapters/http/bcs-provider-http/src/caller_container.rs
+  s_b9046fd69e5e54::t_59362d168f62aa 26-29
+apps/bcs/crates/bootstrap/bcs/src/message_delivery_wiring.rs
+  s_b9046fd69e5e54::t_72b087d6bac6fc 266-270
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0859eab5937acacd7d80fa3272caf4895ed6946a",
+  "prompts": {},
+  "sessions": {
+    "s_b9046fd69e5e54": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "8490251d-abda-496a-af96-a61e3582d36a",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "shengping <jeremy.lsp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_58fe3700f4804a": 7,
+    "t_59362d168f62aa": 7,
+    "t_72b087d6bac6fc": 7,
+    "t_afdaabfd5d1aea": 7,
+    "t_e91799b6e14493": 7
+  }
+}

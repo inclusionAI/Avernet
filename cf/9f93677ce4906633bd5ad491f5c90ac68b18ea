@@ -1,0 +1,32 @@
+apps/backend/tests/corp/plugins/prod/test_token_exchange_jit.py
+  s_fc1557df5d7924::t_700060eb41239b 390-391,393-395
+apps/backend/tests/corp/di/test_token_exchange_adapters.py
+  s_fc1557df5d7924::t_700060eb41239b 26-27,67-78
+apps/backend/src/agentclaw/corp/di/token_exchange.py
+  s_fc1557df5d7924::t_700060eb41239b 23-25,32,34,37,43
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  s_fc1557df5d7924::t_700060eb41239b 135-138
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/identity.py
+  s_fc1557df5d7924::t_753eb2d218e145 34,166
+  s_fc1557df5d7924::t_700060eb41239b 168
+apps/backend/tests/corp/di/test_jit_token_injection.py
+  s_fc1557df5d7924::t_700060eb41239b 198,206
+apps/backend/src/agentclaw/corp/di/config_corp.py
+  s_fc1557df5d7924::t_700060eb41239b 30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "cf9f93677ce4906633bd5ad491f5c90ac68b18ea",
+  "prompts": {},
+  "sessions": {
+    "s_fc1557df5d7924": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1dde0-66b5-7650-8147-9dd4121d1f49",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

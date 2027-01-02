@@ -1,0 +1,67 @@
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/main.rs
+  s_05e170128f2170::t_623bb1613820a9 19,112
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/lib.rs
+  s_05e170128f2170::t_94a43cee976ebf 72
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/config.rs
+  s_05e170128f2170::t_94a43cee976ebf 35-37,219,224-228
+  s_47cc345b25eb4a::t_c31b372ae12cf2 218,221-223
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/config/profile.rs
+  s_05e170128f2170::t_94a43cee976ebf 19
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/main.rs
+  s_05e170128f2170::t_94a43cee976ebf 25,27
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/lib.rs
+  s_05e170128f2170::t_94a43cee976ebf 66-69
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/support/mod.rs
+  s_05e170128f2170::t_94a43cee976ebf 419
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/config.rs
+  s_05e170128f2170::t_94a43cee976ebf 86-88
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_47cc345b25eb4a::t_0188c5ef3bedfb 77,94-95,100-102,104-112
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/bin/dev_driver.rs
+  s_47cc345b25eb4a::t_4e5718173339d5 5,11-12,15-16,19,118,120,135,141,151,160-164,174,179,357-358
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/cli.rs
+  s_47cc345b25eb4a::t_ea0783dd6cf32e 316-348
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/dev_process.rs
+  s_47cc345b25eb4a::t_09ea6957cb996d 85-86,88,101-102
+apps/bcs-internal/crates/plugins/bcs-tbase-store/README.md
+  s_47cc345b25eb4a::t_5dd566977f7b39 232-235
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/transport/proxy/tests.rs
+  s_05e170128f2170::t_b0ef23101f6d4e 602-642
+apps/bcs-internal/crates/plugins/bcs-tbase-store/tests/config.rs
+  s_05e170128f2170::t_e4cb40035d56ef 106,134-142
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/support/lifecycle.rs
+  s_47cc345b25eb4a::t_42d8d2225b3a2d 101,114
+apps/bcs-internal/worker-configs/worker-config.toml
+  s_47cc345b25eb4a::t_2745e1fd2bb3fe 5
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/support/supervision.rs
+  h_45bbed694cc8b0 99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b8f026274a8ba7144dc14a7c48ca4f02a7b17410",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_05e170128f2170": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22778-4727-7621-97af-0569bab82951",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    },
+    "s_47cc345b25eb4a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d47-36ab-7df1-9a53-d6edba3e375c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

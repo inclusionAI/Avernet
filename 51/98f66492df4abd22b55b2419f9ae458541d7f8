@@ -1,0 +1,36 @@
+apps/bcs/crates/tools/bcs-bridge/app/src/app.rs
+  h_45bbed694cc8b0 55,80,90,173-178
+apps/bcs/crates/tools/bcs-bridge/app/src/cli.rs
+  h_45bbed694cc8b0 172-174,207-215
+apps/bcs/crates/tools/bcs-bridge/app/src/config.rs
+  h_45bbed694cc8b0 57-58,61,120-127
+apps/bcs/crates/tools/bcs-bridge/app/src/instance.rs
+  h_45bbed694cc8b0 133-135
+apps/bcs/crates/tools/bcs-bridge/app/src/multi_config.rs
+  h_45bbed694cc8b0 13,21-25,38,43,45,50-51,91-94,106-107,109,154-156,177-179
+apps/bcs/crates/tools/bcs-bridge/app/src/multi_config_tests.rs
+  h_45bbed694cc8b0 17,40,52,68,186,191,208-261
+apps/bcs/crates/tools/bcs-bridge/core/src/bridge_config.rs
+  h_45bbed694cc8b0 2,8-12,44-58
+apps/bcs/crates/tools/bcs-bridge/core/src/run.rs
+  h_45bbed694cc8b0 126-127,147,754
+apps/bcs/crates/tools/bcs-bridge/core/src/run_buffer.rs
+  h_45bbed694cc8b0 10,14-18
+apps/bcs/crates/tools/bcs-bridge/core/src/run_tests.rs
+  h_45bbed694cc8b0 327-355
+apps/bcs/crates/tools/bcs-bridge/core/src/runtime.rs
+  h_45bbed694cc8b0 91,110-119,128,143,179,182
+apps/bcs/crates/tools/bcs-bridge/core/src/service.rs
+  h_45bbed694cc8b0 2,4,7-32,47,54-66,71,75-77,100,110,123-141,168-171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5198f66492df4abd22b55b2419f9ae458541d7f8",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

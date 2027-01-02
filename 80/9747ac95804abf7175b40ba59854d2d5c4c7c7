@@ -1,0 +1,32 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/session-recovery-runtime.test.ts
+  h_7a798d84ef6599 129,143-152
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/shutdown.test.ts
+  h_7a798d84ef6599 115-117
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_7a798d84ef6599 736,988-989
+apps/frontend-nextgen/package.json
+  h_7a798d84ef6599 35-36,49-52
+simulator/modules/clawweb/docs/plan.md
+  h_7a798d84ef6599 27
+simulator/modules/clawweb/docs/startup.md
+  h_7a798d84ef6599 51
+simulator/modules/evolution/clawweb_tasks.py
+  h_7a798d84ef6599 105
+simulator/modules/evolution/simulator_platform.py
+  h_7a798d84ef6599 642
+simulator/modules/storage/sql/agentclawdb-structure.sql
+  h_7a798d84ef6599 7423-7424
+simulator/tests/test_simulator_platform.py
+  h_7a798d84ef6599 430,551,564,570-572,575-577
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "809747ac95804abf7175b40ba59854d2d5c4c7c7",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

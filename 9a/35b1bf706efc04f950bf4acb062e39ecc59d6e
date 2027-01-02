@@ -1,0 +1,57 @@
+simulator/modules/mock-services/mock_services/services/clicenter.py
+  s_8add2448426352::t_c7e2918ccb8d4e 1-103
+simulator/modules/mock-services/tests/unit/test_clicenter.py
+  s_8add2448426352::t_a622a9291e67bc 36,38,60
+  s_8add2448426352::t_2c9d422c23741a 1-8,10-35,37,39-59,61-117
+  s_8add2448426352::t_e3ffc5fc27017d 9,118-125
+simulator/modules/mock-services/README.md
+  s_8add2448426352::t_a622a9291e67bc 278
+  s_8add2448426352::t_e3ffc5fc27017d 4,16-17,263-277,279-292
+  s_8add2448426352::t_06cd9d28232f93 293
+simulator/modules/mock-services/mock_services/services/agentpass.py
+  s_8add2448426352::t_6459a4614dba82 11,35,56,86-89,94,99-102,132-134,148-149,163-181,194,218,226,234,239,245-246,249-252,256-259,444
+  s_8add2448426352::t_8d1f5bbb4bfc68 135-137,253-255
+simulator/modules/mock-services/mock_services/core/dispatch.py
+  s_8add2448426352::t_1f4aa58b5bafd3 36,41,66
+simulator/modules/mock-services/tests/unit/test_agentpass.py
+  s_8add2448426352::t_1f4aa58b5bafd3 91-94,107-108,112,239-240,403-404,406-412,414-418,420-447,449-496
+  s_8add2448426352::t_8d1f5bbb4bfc68 413,419,448
+  s_8add2448426352::t_2c9d422c23741a 405
+simulator/modules/mock-services/mock_services/services/__init__.py
+  s_8add2448426352::t_6459a4614dba82 12,24
+simulator/modules/mock-services/config/seed.json
+  s_8add2448426352::t_c7e2918ccb8d4e 2-59,74-87
+  s_8add2448426352::t_a622a9291e67bc 60-73
+simulator/modules/mock-services/tests/selftest.sh
+  s_8add2448426352::t_8d1f5bbb4bfc68 236,241
+  s_8add2448426352::t_2c9d422c23741a 8,190-200,215,230,235,237-240
+  s_8add2448426352::t_7b3e96895fd945 242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9a35b1bf706efc04f950bf4acb062e39ecc59d6e",
+  "prompts": {},
+  "sessions": {
+    "s_8add2448426352": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24b8a-b69c-7180-b82d-10ad6f65fd3c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1f4aa58b5bafd3": 1,
+    "t_2c9d422c23741a": 1,
+    "t_6459a4614dba82": 1,
+    "t_7635a64d4da222": 12,
+    "t_7e14c2cce57004": 11,
+    "t_8d1f5bbb4bfc68": 1,
+    "t_a622a9291e67bc": 1,
+    "t_ac64b8b68da1fc": 11,
+    "t_c7e2918ccb8d4e": 1,
+    "t_e3ffc5fc27017d": 1
+  }
+}

@@ -1,0 +1,71 @@
+singlebox/modules/bots_manifest.sh
+  s_a72bdf412ae229::t_069cea4ecc2a8c 170,177-185,189,195,201,209,272,281,286,294,340,346-347,352-353,379,381-386,390-393,395-402
+singlebox/env/utils.sh
+  s_a72bdf412ae229::t_7021aa5f233218 281,490,498-500
+  s_a72bdf412ae229::t_826407b7866ce4 275-280,282-284,423-489,491-497,501-515,519,521,536-542,548-556,559
+singlebox/modules/bots.sh
+  s_a72bdf412ae229::t_5713da9082a4e0 538-539,546,561,1089-1093
+  s_dc3e65549075fc::t_b6ecf702a864e2 1094
+singlebox/modules/bcs_runtime_config.sh
+  s_a72bdf412ae229::t_defec9e0ac6a2a 193-196,199-200
+apps/bcs/scripts/bcs_bots/openclaw_process.sh
+  s_a72bdf412ae229::t_56cd254ce30160 10-19,21-28,33-37,43-49
+  s_dc3e65549075fc::t_7400f0bd457f32 50
+singlebox/modules/bcs.sh
+  s_a72bdf412ae229::t_cdc419a0e3a6da 856-1017,1023,1059-1098,1103,1117
+apps/bcs/scripts/ci/detect_changes.py
+  s_a72bdf412ae229::t_7a518d3749aff5 41
+apps/bcs/scripts/start_bcs_bots.sh
+  s_a72bdf412ae229::t_cdfd93ab22d109 260,262-268,272-286,290,292,307-313,319-327,330,508-513,515-517
+  s_a72bdf412ae229::t_d018578158960b 261,269-271,514
+singlebox/verity/test_singlebox_cleanup.py
+  s_a72bdf412ae229::t_091609c26e5080 1735,1737-1791,1793-1806,1811-1812,1815-1831,1833-1839,1842-1851,1853-1856,1858-1867,1869-1874,1879-1883,1886-1898,1900-1904,1906-1913,1916-1928,1930-2113
+  s_a72bdf412ae229::t_a468571b932c21 1868
+  s_a72bdf412ae229::t_96c8bd0ca5b8b5 1852,1857
+  s_a72bdf412ae229::t_5408d88f085d4d 1736,1792,1899,1929
+  s_a72bdf412ae229::t_c1edbe42a17673 1807-1810,1813-1814,1832,1840-1841,1875-1878,1884-1885,1905,1914-1915
+singlebox/ci/tests/test_unit_test_workflow_diff.py
+  s_a72bdf412ae229::t_f4387aa16737ee 253-266
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "1f0de7c90ad0db0213c5e97e080860e27b9362a8",
+  "prompts": {},
+  "sessions": {
+    "s_a72bdf412ae229": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "399e18b7-179c-45ee-b59f-2d2c40cdc9c0",
+        "model": "gemini-4-neon-medium"
+      },
+      "human_author": null
+    },
+    "s_dc3e65549075fc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c661-4a48-7c63-9410-e1d5f493f047",
+        "model": "DeepSeek-V4.1-Flash-1214"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_069cea4ecc2a8c": 1,
+    "t_091609c26e5080": 1,
+    "t_5408d88f085d4d": 1,
+    "t_56cd254ce30160": 1,
+    "t_5713da9082a4e0": 1,
+    "t_7021aa5f233218": 1,
+    "t_7a518d3749aff5": 1,
+    "t_826407b7866ce4": 1,
+    "t_96c8bd0ca5b8b5": 1,
+    "t_a468571b932c21": 1,
+    "t_c1edbe42a17673": 1,
+    "t_cdc419a0e3a6da": 1,
+    "t_cdfd93ab22d109": 1,
+    "t_d018578158960b": 1,
+    "t_defec9e0ac6a2a": 1,
+    "t_f4387aa16737ee": 1
+  }
+}

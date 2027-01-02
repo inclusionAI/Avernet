@@ -1,0 +1,16 @@
+apps/frontend-nextgen/src/components/rsi/RsiParamsForm.tsx
+  h_bb3ca6fb13c5df 2,17,71-73,75,77-82,84-96
+apps/frontend-nextgen/test/components/rsi/RsiParamsForm.test.tsx
+  h_bb3ca6fb13c5df 1-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d064c1f0969b35fd8ce3b3bbebaeea5f9aea9fcf",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

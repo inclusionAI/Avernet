@@ -1,0 +1,963 @@
+.agents/skills/teamclaw-dima-labeling
+  s_b9280bbbcfeae0::t_220f8c759b83b7 1
+.claude/skills/teamclaw-dima-labeling
+  s_b9280bbbcfeae0::t_517b1fd05a84e4 1
+.gitignore
+  s_b9280bbbcfeae0::t_94d73c569a70fd 203,228
+apps/agentclawscs/docker/bcnruntime/README.md
+  s_b9280bbbcfeae0::t_5fee20eab57f7d 19
+apps/agentclawscs/docker/bcnruntime/nginx.conf
+  s_b9280bbbcfeae0::t_dd4635d154c84d 33-34,36
+apps/agentclawscs/docs/agents/existing-knowledge.md
+  s_b9280bbbcfeae0::t_91436eb869570b 107,150
+apps/agentclawscs/docs/arch/README.md
+  s_b9280bbbcfeae0::t_9e67264302adb7 165-166,177-179
+apps/baas/conf/docker/nginx.conf
+  s_b9280bbbcfeae0::t_c9dd68ef03740a 227-253
+apps/baas/configs/application-prod.yaml
+  s_d23d2dd74fff18::t_4daa99724fe230 78
+apps/baas/configs/application.yaml
+  s_d23d2dd74fff18::t_7ac9fd58689b0a 59-60,63,133-137
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  s_b9280bbbcfeae0::t_d85b90e4fc49dd 277-290,775,785
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/accs_registry_sync.py
+  s_b9280bbbcfeae0::t_b0cb66028adf5c 127-130,132
+apps/backend/src/agentclaw/corp/core/default_env_bot/README.md
+  s_b9280bbbcfeae0::t_d8ac45d79ff82c 46-51
+apps/backend/src/agentclaw/corp/core/default_env_bot/default_env_bot_service.py
+  s_b9280bbbcfeae0::t_75c138ff7ecbd5 92,137
+apps/backend/src/agentclaw/corp/core/default_env_bot/rsi_eval.py
+  s_b9280bbbcfeae0::t_1fc375ef0631d4 1-260
+apps/backend/src/agentclaw/corp/core/devices/services/arca_device_service.py
+  s_b9280bbbcfeae0::t_9dc8a2710147d2 20,85-88,92-95,1062-1063,1065-1072,1086-1087,1089-1114
+apps/backend/src/agentclaw/corp/core/devices/services/exec_diagnostics.py
+  s_b9280bbbcfeae0::t_8b8500791896b5 1-71
+apps/backend/src/agentclaw/corp/di/config_corp.py
+  s_b9280bbbcfeae0::t_6cfce5111ff90e 190-197
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/config.py
+  s_b9280bbbcfeae0::t_de27b828d832de 271-311,333-339
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/evolution_dispatch.py
+  s_b9280bbbcfeae0::t_77ac7cfaec5451 22,27-31,33-35,39-40,44-45,49-50,129-132,147-152,154,157-164,176-187,193,195,197,205-216
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  s_b9280bbbcfeae0::t_655c6092b6730c 29-38,50,62-64,139,141,350-378
+apps/backend/src/agentclaw/corp/plugins/prod/device_adapter_transport.py
+  s_b9280bbbcfeae0::t_6bb6ec8416e374 41-42,213-227
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_agent_relay.py
+  s_b9280bbbcfeae0::t_08f677582a8336 1-195
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_arca_dispatch.py
+  s_b9280bbbcfeae0::t_85b76c7bb574f5 19,21,30-32,36-40,45-55,199-336,338,348-354,359-366,373-374,376-383,385-424,427-453
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_bot_client.py
+  s_b9280bbbcfeae0::t_758f7eed52a670 1-142
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_bot_eval.py
+  s_b9280bbbcfeae0::t_fd4a975e0a450b 1-527
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_delegation/__init__.py
+  s_b9280bbbcfeae0::t_8d3e137a493f0c 1-3
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_delegation/clawevolve/__init__.py
+  s_b9280bbbcfeae0::t_75676eaf08a115 12-46,50-64,76-77,87-89,92,97,106,108-119
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_delegation/clawevolve/simulator.py
+  s_b9280bbbcfeae0::t_db3c08f93e7e5f 15-16,21,23,46-47,49,58,60
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_mount_bridge.py
+  s_b9280bbbcfeae0::t_de920f940c3e1d 1-8,12-13,17-21,23,25-26,28-36,38-39,41-52,54,57-58,61-65,67-71,73,76-79,81-82,86-197,199-200,202-205,208,210-249,251-271,273-316,318-325,327-336,338-365,367-384,386-433,435-494,496-513,515-524,526-538,540-602,604-713,715-720,722-767
+apps/backend/src/agentclaw/corp/plugins/prod/skill_repo_sync.py
+  s_b9280bbbcfeae0::t_060d0fc8db9a42 4,116-118
+apps/backend/tests/corp/core/context_collab/test_context_collab_events_mounted.py
+  s_b9280bbbcfeae0::t_c014880681eb5c 1-134
+apps/backend/tests/corp/core/devices/services/test_arca_exec_diagnostics.py
+  s_b9280bbbcfeae0::t_c0114e5b1638fb 1-156
+apps/backend/tests/corp/core/skill_center/test_skill_repo_sync_plugin.py
+  s_b9280bbbcfeae0::t_d21d729cc6325b 151-164
+apps/backend/tests/corp/core/test_quality_accs_registry_sync.py
+  s_b9280bbbcfeae0::t_e33becb972ddaa 18,25-28,30-36,38
+apps/backend/tests/corp/plugins/prod/test_device_adapter_transport.py
+  s_b9280bbbcfeae0::t_f68652c68b26e8 598-775
+apps/backend/tests/corp/plugins/prod/test_rsi_agent_relay.py
+  s_b9280bbbcfeae0::t_a016d033011e8c 1-2,5,7-10,12-64,66-220,222-318,320-408,411-442,444-450,452-474
+apps/backend/tests/corp/plugins/prod/test_rsi_arca_dispatch.py
+  s_b9280bbbcfeae0::t_acb0eb8dfe3372 403-404,563-683,685,689,698,706,708-710,715-716,719-720,732,736,738,747,757,763,769-770,773-774,785-806
+apps/backend/tests/corp/plugins/prod/test_rsi_bot_client.py
+  s_b9280bbbcfeae0::t_bae757face7a3e 1-87
+apps/backend/tests/corp/plugins/prod/test_rsi_bot_eval.py
+  s_b9280bbbcfeae0::t_5fc43f3e3372ab 1-504
+apps/backend/tests/corp/plugins/prod/test_rsi_mount_bridge.py
+  s_d23d2dd74fff18::t_c7d2ff0f969a56 1-643
+apps/backend/tests/simulator/agentswarm_stress.py
+  s_b9280bbbcfeae0::t_40a0834d3da3d9 1-135
+apps/bcs-internal/Cargo.lock
+  s_b9280bbbcfeae0::t_875a3181269093 3032
+apps/bcs-internal/bcn-configs/agent-card-template-dev.toml
+  s_b9280bbbcfeae0::t_7cb3499b707f18 1-3
+apps/bcs-internal/bcn-configs/agent-card-template-gray.toml
+  s_b9280bbbcfeae0::t_c6475ca2c3b4e2 1-3
+apps/bcs-internal/bcn-configs/agent-card-template-local.toml
+  s_b9280bbbcfeae0::t_461b32472067ef 1-3
+apps/bcs-internal/bcn-configs/agent-card-template-pre.toml
+  s_b9280bbbcfeae0::t_b628bac241b170 1-3
+apps/bcs-internal/bcn-configs/agent-card-template-prod.toml
+  s_b9280bbbcfeae0::t_8dd1057196fa7c 1-3
+apps/bcs-internal/bcnruntime-configs/dist-config-pre.toml
+  s_b9280bbbcfeae0::t_33ae17b642c57e 8
+apps/bcs-internal/bcnruntime-configs/dist-config-prod.toml
+  s_b9280bbbcfeae0::t_dd39ec8f4e6e1a 8
+apps/bcs-internal/bcnruntime-configs/dist-config.toml
+  s_b9280bbbcfeae0::t_7b24cbdd6e710c 128-130
+apps/bcs-internal/configs/agent-card-template-dev.toml
+  s_b9280bbbcfeae0::t_2a45049470e90a 1-3
+apps/bcs-internal/configs/agent-card-template-gray.toml
+  s_b9280bbbcfeae0::t_679ea01cf8946b 1-3
+apps/bcs-internal/configs/agent-card-template-local.toml
+  s_b9280bbbcfeae0::t_66e604c90f4637 1-3
+apps/bcs-internal/configs/agent-card-template-pre.toml
+  s_b9280bbbcfeae0::t_6cb4f4008cca8c 1-3
+apps/bcs-internal/configs/agent-card-template-prod.toml
+  s_b9280bbbcfeae0::t_c02009ae1e414e 1-3
+apps/bcs-internal/configs/bcs-config-pre.toml
+  s_b9280bbbcfeae0::t_99211956bf9517 14
+apps/bcs-internal/configs/bcs-config-prod.toml
+  s_b9280bbbcfeae0::t_b4756717ca25e8 66
+apps/bcs-internal/configs/bcs-config.toml
+  s_b9280bbbcfeae0::t_fa4fed2fc7a9f0 362
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/src/poll.rs
+  s_b9280bbbcfeae0::t_7069ae2cf09982 65,70-71,79,102
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/src/poll_tests.rs
+  s_b9280bbbcfeae0::t_4cd06ba8a26333 49,73-132
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/src/source.rs
+  s_b9280bbbcfeae0::t_ddc6085e000bb4 113,162-167,224-225,262-275,279-281,287-318
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/src/topology.rs
+  s_b9280bbbcfeae0::t_50945884c41594 17-18,55,58-61,63-68,74,79,89,164-165
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/lib.rs
+  s_b9280bbbcfeae0::t_818118074d5687 294-295,467,479-480,484-485,496-497,544,559-560,805,877,1460-1609
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/resolve.rs
+  s_b9280bbbcfeae0::t_06bd54de732a82 146-147,155,636-638,1085,1303,1316-1336,1367,1381-1401,1408-1450,1507
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/schema.rs
+  s_b9280bbbcfeae0::t_6d40b36b62a6a5 149,217,223
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/secrets.rs
+  s_b9280bbbcfeae0::t_72acd644652a2c 19-20,57-67,76-82,98-114,157-163,204-250,254-260
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  s_b9280bbbcfeae0::t_28c385cdc02efe 65-66,86-87
+apps/bcs-internal/crates/bootstrap/bcs-internal/tests/agentcard_profile_config.rs
+  s_b9280bbbcfeae0::t_8a2281831cc9e5 1-80
+apps/bcs-internal/crates/bootstrap/bcs-internal/tests/chat_gateway_config.rs
+  s_b9280bbbcfeae0::t_ca66f00dc70b84 28-29,39-46
+apps/bcs-internal/crates/bootstrap/bcs-internal/tests/v1_cookie_http.rs
+  s_b9280bbbcfeae0::t_b972a048ed38e9 688-690,693-700,735-737,740-773,862,865-867
+apps/bcs-internal/crates/bootstrap/bcs-runtime-internal/src/runtime.rs
+  s_b9280bbbcfeae0::t_7ec08206cd8aaa 208-209,238-239,408-409
+apps/bcs-internal/crates/external-clients/bcs-a2a-sdk/tests/delivery_contract.rs
+  s_b9280bbbcfeae0::t_1ec98374e65cda 369-404
+apps/bcs-internal/crates/plugins/bcs-channel-dingtalk/README.md
+  s_b9280bbbcfeae0::t_8f05e173107ab3 78,81-83,88-90,93-94,96
+apps/bcs-internal/crates/plugins/bcs-channel-dingtalk/src/inbound.rs
+  s_b9280bbbcfeae0::t_67da2e1c68d2c8 239-244,247,251-253,255-256,259-260,262-263,287-291,294
+apps/bcs-internal/crates/plugins/bcs-channel-dingtalk/src/lib.rs
+  s_b9280bbbcfeae0::t_0e5b18f823cfb2 208-209
+apps/bcs-internal/crates/plugins/bcs-channel-dingtalk/src/outbound.rs
+  s_b9280bbbcfeae0::t_c3353dd4628347 23,48,204,210,215,231,847,850-859,871,1054,2510-2522,2531,2536,2547,2550,2562,2565,2602,2616
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/transport/proxy.rs
+  s_b9280bbbcfeae0::t_0bfe0ec1ccb87a 350-358,366-373
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/transport/proxy/tests/logging.rs
+  s_b9280bbbcfeae0::t_a0289286b23bc4 335-367
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/cell.rs
+  s_b9280bbbcfeae0::t_558c47e20411bb 33,53-57,62-68,103-104,109-117,134,138-142,146,158-204
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/lib.rs
+  s_b9280bbbcfeae0::t_24a6e15da2e892 80,91-92,134-135
+apps/bcs-internal/dist-configs/dist-config-pre.toml
+  s_b9280bbbcfeae0::t_defb579c2d57f4 31-41
+apps/bcs-internal/dist-configs/dist-config-prod.toml
+  s_b9280bbbcfeae0::t_ae0a4d3341a0d4 34-52
+apps/bcs-internal/docs/flows/README.md
+  s_b9280bbbcfeae0::t_95579023d9ad83 3,19-20
+apps/bcs-internal/docs/flows/agentcard-profile-generation.md
+  s_b9280bbbcfeae0::t_0975b4e4a3cf2d 1-85
+apps/bcs-internal/docs/flows/bcn-cell-failover.md
+  s_b9280bbbcfeae0::t_4a91aad57cc5d3 33-34,37-40
+apps/bcs-internal/tests/test_sofa_rpc_packaging.py
+  s_b9280bbbcfeae0::t_36d715c97b34f4 329-357
+apps/evolution/README.md
+  s_b9280bbbcfeae0::t_f6d7221479bd14 3,7-8,28-138
+apps/evolution/ci/rsi/check_mount_bundles.py
+  s_b9280bbbcfeae0::t_a1f7030dc1746e 1-2,5-6,8-33,35-38,40-70,74
+apps/evolution/ci/rsi/test_pipeline.py
+  s_b9280bbbcfeae0::t_d7b300d120e9dd 339-355
+apps/evolution/conf/docker/rsi/sandbox-base/Dockerfile
+  s_b9280bbbcfeae0::t_04b72b2c036882 19,27-28
+apps/evolution/plugins/clawevolve-plan.zh-CN.md
+  s_b9280bbbcfeae0::t_eb2eaf06a0419a 1-40
+apps/evolution/plugins/strategies/clawevolve/client.py
+  s_b9280bbbcfeae0::t_b3b4a34acd85cb 3,5,11-20
+apps/evolution/plugins/strategies/clawevolve/fixtures.json
+  s_b9280bbbcfeae0::t_41c6c048053edc 6
+apps/evolution/plugins/strategies/clawevolve/strategy.json
+  s_b9280bbbcfeae0::t_a0fef33168cacd 4
+apps/evolution/plugins/strategies/clawevolve/strategy.py
+  s_b9280bbbcfeae0::t_0d20bbd4a79fbf 8
+apps/evolverun/clawweb-ais-base/README.md
+  s_b9280bbbcfeae0::t_a7a081ebf5424d 89-98
+apps/evolverun/clawweb-ais-base/clawweb_ais_base/config.py
+  s_b9280bbbcfeae0::t_b3672557980807 33-45,81-83
+apps/evolverun/clawweb-ais-base/clawweb_ais_base/packages.py
+  s_b9280bbbcfeae0::t_6a539487eaf05a 10,136,141
+apps/evolverun/clawweb-ais-base/clawweb_ais_base/runner.py
+  s_b9280bbbcfeae0::t_f8515ea5578646 26,314-316,324,328-338,385-387
+apps/evolverun/clawweb-ais-base/tests/test_gray_recovery.py
+  s_b9280bbbcfeae0::t_764d4dc36c7e4a 1-87
+apps/evolverun/clawweb-ais-base/tests/test_runtime_llm.py
+  s_b9280bbbcfeae0::t_14c24c7d967e55 71
+apps/evolverun/clawweb-skills/clawevolve-skills/README.md
+  s_b9280bbbcfeae0::t_cd7f9cc904a694 7-8,31
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-recovery-handbook/common/message-delivery/handbook.md
+  s_b9280bbbcfeae0::t_72b487338059f1 65-82
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/SKILL.md
+  s_b9280bbbcfeae0::t_f08332b7dda607 6,8,12,18-21,24,26-28,34-35,38-40
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/references/clawevolve-recovery-handbook/SKILL.md
+  s_b9280bbbcfeae0::t_e88874b5d5f871 1-6
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/scripts/run.sh
+  s_b9280bbbcfeae0::t_30c058f7795bc2 3,5
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/scripts/runtime_repair/base_entry.py
+  s_b9280bbbcfeae0::t_e78bbcd0e003be 1,5-12,14
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/scripts/runtime_repair/mcp_server.py
+  s_b9280bbbcfeae0::t_ea20befedc00fa 1-34
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/scripts/runtime_repair/protocol.py
+  s_b9280bbbcfeae0::t_5af588fe36a74b 1-144
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/scripts/runtime_repair/runner.py
+  s_b9280bbbcfeae0::t_3507d7c23b1e3b 1-143
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/scripts/runtime_repair/workspace.py
+  s_b9280bbbcfeae0::t_4a8430b566c8ba 1-35
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/tests/test_runtime_repair.py
+  s_b9280bbbcfeae0::t_0cdc1af1067e09 1-2,4-7,9-108,110-157,161-163,178-372
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/execution.py
+  s_b9280bbbcfeae0::t_08b81f2aa623c7 1,4,7,10,13
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/handbook.py
+  s_b9280bbbcfeae0::t_569f3d99460440 7,21
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/mcp_server.py
+  s_b9280bbbcfeae0::t_5b52439694bae7 1,3-4,6-12,36-42,45-53,56-62,67-73,76-77
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/runner.py
+  s_b9280bbbcfeae0::t_d29252632142cf 8-9,11,14,17-18,138,144-147,152-177,179-180,182-215,217-247,249-272,277-280,283-286,288,291-298,300-360,362-427
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/workspace.py
+  s_b9280bbbcfeae0::t_f61f313eabe267 3,28,30,32,53
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/references/ocb-context/README.md
+  s_b9280bbbcfeae0::t_c96941929d5b42 5,72,86
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/references/runtime-capabilities.md
+  s_b9280bbbcfeae0::t_ed5c65b389c8a8 3,20,30,51,59,71
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/references/tool-contract.md
+  s_b9280bbbcfeae0::t_4660f6b7d9927e 1,3,7,15-18,24,47,68,74,88
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/__init__.py
+  s_b9280bbbcfeae0::t_25911be3286c8c 1
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/catalog.py
+  s_b9280bbbcfeae0::t_1010cf9b88dce0 1-25
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/clawweb.py
+  s_b9280bbbcfeae0::t_6fbe3fae15b5f2 10-11,67,75
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/execution.py
+  s_b9280bbbcfeae0::t_1f470f0f4a2f49 1,4-85
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/openclaw_adapter.py
+  s_b9280bbbcfeae0::t_7d1a275a4fffbb 1
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/session_files.py
+  s_b9280bbbcfeae0::t_9bf1daaa4ac585 21,90
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/stage_runner.py
+  s_b9280bbbcfeae0::t_942f988d2d3026 1-147
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/tool_bridge.py
+  s_b9280bbbcfeae0::t_fdd452ca348a15 1,3,9-34,36-70,74-144,146-189,191-237,239-242,246,248,250,253
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/tool_schemas.py
+  s_b9280bbbcfeae0::t_69fc8d79a40fd4 6,45
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/tool_validation.py
+  s_b9280bbbcfeae0::t_23e45fcd6ed864 103,152,155-156,159
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/workspace.py
+  s_b9280bbbcfeae0::t_94e67373bd0a0d 33-34
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/tests/test_base_openclaw_state.py
+  s_b9280bbbcfeae0::t_e948eb88a67ee8 29
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/tests/test_bootstrap_context_budget.py
+  s_b9280bbbcfeae0::t_664b035b165787 11,21
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/tests/test_clawweb.py
+  s_b9280bbbcfeae0::t_aa4a733ac31101 88
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/tests/test_cron_session_files.py
+  s_b9280bbbcfeae0::t_e1bf9fbee3c6fc 21,30,38,45,52,61
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/tests/test_openclaw_adapter.py
+  s_b9280bbbcfeae0::t_46304aa3ddf06d 19,23,79,477,813,841,857,1828,1841
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/tests/test_session_files.py
+  s_b9280bbbcfeae0::t_0980a86a7b88a5 24,34,36,46,49,65,68,108,117,128,141,143,146,148,158,161-170
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/tests/test_workspace.py
+  s_b9280bbbcfeae0::t_1acd1ac7c3e6c5 14,77,82-83,89,104-105
+apps/evolverun/clawweb-skills/pytest.ini
+  s_b9280bbbcfeae0::t_5121e05474db05 2-3
+apps/evolverun/clawweb-skills/scripts/package_clawweb_ais_skills.sh
+  s_b9280bbbcfeae0::t_c4ae54ba918056 5,59-67,79,82,86,91-97,100,113-121,124-126,153,155-160
+apps/evolverun/clawweb-skills/scripts/package_internal_clawevolve_skills.sh
+  s_b9280bbbcfeae0::t_09f96362820952 95
+apps/evolverun/clawweb-skills/tests/package_fixture.py
+  s_b9280bbbcfeae0::t_812bf1542733ac 1,5,7,10-11,13-26
+apps/evolverun/clawweb-skills/tests/test_base_entry.py
+  s_b9280bbbcfeae0::t_4b39e5f15b604a 8,139-142,145-150
+apps/evolverun/clawweb-skills/tests/test_release_version_contract.py
+  s_b9280bbbcfeae0::t_fce6557d7d9cf6 24,29,78
+apps/evolverun/clawweb-skills/tests/test_skill_packages.py
+  s_b9280bbbcfeae0::t_00b8f7274534d8 18,27-29,32-34,37-40,50,52,54,58-65,97,101,103-134
+apps/evolverun/clawweb/README.md
+  s_b9280bbbcfeae0::t_62271a9f21477b 8-12,60-61,68
+apps/evolverun/clawweb/docs/task-guard-api-logging.md
+  s_b9280bbbcfeae0::t_b72f9ba34ffcc8 5-11,20-58
+apps/evolverun/clawweb/docs/workflow-launch-host.md
+  s_b9280bbbcfeae0::t_7c96a5540640e6 1-150
+apps/evolverun/clawweb/docs/workflow-management-browser.md
+  s_b9280bbbcfeae0::t_d43cfa1c73dcf0 52-53
+apps/evolverun/clawweb/docs/workflow-overview-analytics.md
+  s_b9280bbbcfeae0::t_35562b9cea0808 17,28-32,47-66,88-93
+apps/evolverun/clawweb/docs/workflow-rollout-smoke.md
+  s_b9280bbbcfeae0::t_1a9a2020499bc0 1-65
+apps/evolverun/clawweb/internal/bootstrap/clawweb/package.json
+  s_b9280bbbcfeae0::t_01c9ea8a15e4b9 20
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/abnormal-runs-mount.test.ts
+  s_b9280bbbcfeae0::t_8f262f85a55209 98,103-107
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/app-config-browser.test.ts
+  s_b9280bbbcfeae0::t_58088a59830064 1-261
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/approval-cards.fixture.ts
+  s_b9280bbbcfeae0::t_d8b8e6bb8508bf 1-20
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/approval-ready-polling-composition.test.ts
+  s_b9280bbbcfeae0::t_8e29e3ad28edb0 1-265
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/approval-workbench-gateway.test.ts
+  s_b9280bbbcfeae0::t_3034d10996916e 4,7,9,14,59-81,92,107,126,135,167,243,286,293,305-307
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/clawevolve-gateway-auth.test.ts
+  s_b9280bbbcfeae0::t_0e03144801cdaf 13,44-46,121,125-134
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-notifications-composition.test.ts
+  s_b9280bbbcfeae0::t_082acc5a849b3b 183
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/notification-node-assembly.test.ts
+  s_b9280bbbcfeae0::t_392ebf76a4b72f 29
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/oc-trajectory-evidence.test.ts
+  s_b9280bbbcfeae0::t_23bdb5e97822a3 2
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/recovery-owner-callback.test.ts
+  s_b9280bbbcfeae0::t_0f74c3f5bfd9af 149-175
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-view-list-guard.test.ts
+  s_b9280bbbcfeae0::t_fd80bc5fc943d9 9,26-29,50,54,62,72-73,337,351-376,380,384-385,397,416-417,423-424,458,464,507
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/session-recovery-runtime.test.ts
+  s_b9280bbbcfeae0::t_717b8229271752 19-20,22,77-88,91-93,111,124-126,128,418-427
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/shutdown.test.ts
+  s_b9280bbbcfeae0::t_33708ef24366bf 115-116
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/simulator-rsi-auth.test.ts
+  s_b9280bbbcfeae0::t_999fc3bda755ba 95-97,108-112
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/static-frontend.test.ts
+  s_b9280bbbcfeae0::t_8d6e9a66f4ca50 8,37,42-43,45,71-72
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-browser-analytics.test.ts
+  s_b9280bbbcfeae0::t_7343379a2aabcf 13-14,17-23,27-30,79,82-84,88-93,95,98-100,108-126,161-301,314-316,326-328,336,346,367-389,392,394
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-launch-mount.test.ts
+  s_b9280bbbcfeae0::t_2cc2b18b998a51 1-359
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-management-browser.test.ts
+  s_b9280bbbcfeae0::t_f85516ebc391a9 149,172-174,596-597,603-604,633-636
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-rollout-authority.test.ts
+  s_b9280bbbcfeae0::t_1e0e67d1d07e72 1-304
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-rollout-control.test.ts
+  s_b9280bbbcfeae0::t_40b0f8c24a1029 1-171
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-rollout-fixture.ts
+  s_b9280bbbcfeae0::t_69205d0fc6b114 1-30
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-rollout-worker.test.ts
+  s_b9280bbbcfeae0::t_9de440583c41d9 1-138
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/app-config-browser.ts
+  s_b9280bbbcfeae0::t_5326fcc5651871 1-77
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/approval-workbench-mount.ts
+  s_b9280bbbcfeae0::t_9f72389c9b077f 27,46
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/approval-workbench-runtime.ts
+  s_b9280bbbcfeae0::t_35d450d3556652 20
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/body-parsers.ts
+  s_b9280bbbcfeae0::t_63702817295c20 23
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/clawevolve-module-loader.ts
+  s_b9280bbbcfeae0::t_7ce673e469d1d6 62
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  s_b9280bbbcfeae0::t_9550b601ac15a9 5-9,15,38-42,76,100,177,232,284,323,360-370,383,434,453-455,457,532,534,612-625,630,633,640-645,647-653,661-663,802-803,820-821,825-826,842,864-873,877,879,882-884
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/recovery-owner-callback.ts
+  s_b9280bbbcfeae0::t_96ba82f1f4956a 3,11,25-26,28-29,32-33,36,50,58-59,63-64,66,69
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/routes/internal/index.ts
+  s_b9280bbbcfeae0::t_f253de321f1844 59,65,121,128-136,170,174-180
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/routes/internal/langfuse-read-mount.test.ts
+  s_b9280bbbcfeae0::t_6fbf0e36214c06 1-168
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/routes/internal/langfuse-read-mount.ts
+  s_b9280bbbcfeae0::t_6946279be34de8 1-53
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-view-guard.ts
+  s_b9280bbbcfeae0::t_3dcc73a6c41d1e 21-22,67
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-view-list-guard.ts
+  s_b9280bbbcfeae0::t_9b2f582daef912 5,64-65,67-70,87,98,139
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-view-scan.ts
+  s_b9280bbbcfeae0::t_bd362ce2f3e854 2,4,9-11,56-59,62-63,71,79-108
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/session-recovery-runtime.ts
+  s_b9280bbbcfeae0::t_42cdc43d4290e1 3-4,6,16,29-36,39,41-43,46-47,99-122,128,132,136,139-142
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/simulator-rsi-auth.ts
+  s_b9280bbbcfeae0::t_567f47bd744580 9,14,27,32-37
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/static-frontend.ts
+  s_b9280bbbcfeae0::t_56a7448b48a44e 6,9,11-18
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-browser-reads.ts
+  s_b9280bbbcfeae0::t_439c5b899ad889 8-9,22-23,76,78,97-107
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-launch-mount.ts
+  s_b9280bbbcfeae0::t_dbc2fdee7edbb8 1-71
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-launch-registry.ts
+  s_b9280bbbcfeae0::t_aaa7bc5c6f4ef6 1-77
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-management-browser.ts
+  s_b9280bbbcfeae0::t_c94aa574c58a84 185-186,208-209,211
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-rollout-authority.ts
+  s_b9280bbbcfeae0::t_d8a8e3f607d712 1-276
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-rollout-control.ts
+  s_b9280bbbcfeae0::t_acddc5943a8671 1-223
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-rollout-worker.ts
+  s_b9280bbbcfeae0::t_87c671f56603b6 1-114
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/__tests__/app-config-logging.test.ts
+  s_b9280bbbcfeae0::t_0ebc77bbf247bf 1-185
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/__tests__/request-logger.test.ts
+  s_b9280bbbcfeae0::t_dac71ca5817fe3 418-481
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/__tests__/task-guard-api-logging.test.ts
+  s_b9280bbbcfeae0::t_b93141ad7f9c46 9,79,108-111,113-116,124-129,131-136,149-150,155,171-237,316,329-352,363-441,551-580
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/app-config-logging.ts
+  s_b9280bbbcfeae0::t_17fad2609f53a4 1-17
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/error-logger.ts
+  s_b9280bbbcfeae0::t_e1b122cf008a3f 2,4-15,34,39-52,82,104-106,115,117,135
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/request-logger.ts
+  s_b9280bbbcfeae0::t_a9ea8460b13b3b 9,11,179-182,265-280,307-336,348-355,375-382,392-395,439-440,454
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/task-guard-api-logging.ts
+  s_b9280bbbcfeae0::t_c3ef8ab6a0cf6b 1,6-20,28,43,72-78,86-109
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/app-config-approval-polling.test.ts
+  s_b9280bbbcfeae0::t_dd5c30c514662b 1-272
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/app-config-security.test.ts
+  s_b9280bbbcfeae0::t_2c5f3871c7b35a 22
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/auth-body-read-timeout.test.ts
+  s_b9280bbbcfeae0::t_4fcefc1bd3f727 1-89
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/auth-executable-login.test.ts
+  s_b9280bbbcfeae0::t_7f8e71834fe7f1 134-187
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/auth-pack-script.test.ts
+  s_b9280bbbcfeae0::t_1089a72400aee3 6,197-220
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/auth.test.ts
+  s_b9280bbbcfeae0::t_3a9130f74f2a38 72-326
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/internal-approval-card-recovery.test.ts
+  s_b9280bbbcfeae0::t_f8e1a2dfbeacea 267
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/internal-langfuse-read.test.ts
+  s_b9280bbbcfeae0::t_3528a70024e858 1-48,51-68,70-80,82-84,86-286
+apps/evolverun/clawweb/internal/modules/archive/server/routes/app-config-policy.ts
+  s_b9280bbbcfeae0::t_8b5f6bfae0cc7c 1-38
+apps/evolverun/clawweb/internal/modules/archive/server/routes/app-config.ts
+  s_b9280bbbcfeae0::t_423952f1a91570 5,8-9,12-48,60-66,75-77,82,86,96-97,111,120-121,123-127,135,145-171,192-193
+apps/evolverun/clawweb/internal/modules/archive/server/routes/auth.ts
+  s_b9280bbbcfeae0::t_219de9d5600a9d 36-115,237-253,274,277,285-289,313,316,322-324,326-327,329-331,369-373,393-398,414-415,479-484,494-511,605-625,628-629,647-665
+apps/evolverun/clawweb/internal/modules/archive/server/routes/internal/app-config.ts
+  s_b9280bbbcfeae0::t_2d95cd9bbf4702 10,15,21,38
+apps/evolverun/clawweb/internal/modules/archive/server/routes/internal/approval-cards.ts
+  s_b9280bbbcfeae0::t_9d78bfa0ef9064 4,14-17,88
+apps/evolverun/clawweb/internal/modules/archive/server/routes/internal/langfuse-read.ts
+  s_b9280bbbcfeae0::t_1f2cb558e8c18c 1-143
+apps/evolverun/clawweb/internal/modules/archive/server/routes/langfuse.ts
+  s_b9280bbbcfeae0::t_a0836b71fded69 287-375
+apps/evolverun/clawweb/internal/modules/archive/shared/app-config-key.ts
+  s_b9280bbbcfeae0::t_089762a0d88ffe 1-7
+apps/evolverun/clawweb/internal/modules/archive/src/components/AppConfigPanel.tsx
+  s_b9280bbbcfeae0::t_458c1a5dc3461f 10,15,21,31-41,56,74-81,97-137,186-191,218-242,246,249-261,266,285
+apps/evolverun/clawweb/internal/modules/archive/src/components/__tests__/AppConfigPanel.integration.test.tsx
+  s_b9280bbbcfeae0::t_4b62c3120d6d66 26-170
+apps/evolverun/clawweb/internal/modules/archive/src/components/__tests__/AppConfigPanel.test.tsx
+  s_b9280bbbcfeae0::t_1665befd669bc6 15,19,90,110,119,143-144,146,149,161-162,175-270,466
+apps/evolverun/clawweb/internal/modules/archive/src/components/app-config/AppConfigEditor.tsx
+  s_b9280bbbcfeae0::t_a66ba608d70a8e 3,69-71
+apps/evolverun/clawweb/internal/modules/archive/src/components/app-config/README.md
+  s_b9280bbbcfeae0::t_31bdb64832cfff 13,17-21,25-51,83-88,93-94
+apps/evolverun/clawweb/internal/modules/archive/src/components/app-config/deleteApprovalPollingAlias.ts
+  s_b9280bbbcfeae0::t_004f86c13c543b 1-6
+apps/evolverun/clawweb/internal/modules/archive/src/components/app-config/utils.ts
+  s_b9280bbbcfeae0::t_e3d833d9cc13c3 3,11-16
+apps/evolverun/clawweb/internal/modules/tclog/server/routes/__tests__/openapi-trace-detail.test.ts
+  s_b9280bbbcfeae0::t_4b87c5325ff62e 23,43,52,265-295
+apps/evolverun/clawweb/internal/modules/tclog/server/routes/__tests__/tclog-query-attribution.test.ts
+  s_b9280bbbcfeae0::t_51884de70741af 1-141
+apps/evolverun/clawweb/internal/modules/tclog/server/routes/openapi.ts
+  s_b9280bbbcfeae0::t_f9940a3a3dacb0 607,617-623
+apps/evolverun/clawweb/internal/modules/tclog/server/routes/tclog.ts
+  s_b9280bbbcfeae0::t_e3403337829ed3 1453-1459,1472-1485,1487-1548,1551,1554-1555,1558-1559,1561-1564,1570-1586
+apps/evolverun/clawweb/package-lock.json
+  s_b9280bbbcfeae0::t_653972527f7c00 244,412,9182-9187
+apps/evolverun/clawweb/scripts/sql/workflow-launch-processes.mysql.sql
+  s_b9280bbbcfeae0::t_52d2e423769274 1-39
+apps/evolverun/clawweb/scripts/sql/workflow-launch-processes.sqlite.sql
+  s_b9280bbbcfeae0::t_00bad39b7acee1 1-31
+apps/evolverun/clawweb/scripts/sql/workflow-rollout-intents.mysql.sql
+  s_b9280bbbcfeae0::t_6202211b3e9c1a 1-13
+apps/evolverun/clawweb/scripts/sql/workflow-rollout-intents.sqlite.sql
+  s_b9280bbbcfeae0::t_3f028ddc6cb460 1-10
+apps/evolverun/clawweb/scripts/tests/workflow-launch-rolling.mjs
+  s_b9280bbbcfeae0::t_215caf55078012 1-473
+apps/evolverun/clawweb/scripts/tests/workflow-rollout-mysql.mjs
+  s_b9280bbbcfeae0::t_2bc8979c0909b3 1-367
+apps/frontend-nextgen/docs/agent-coding/README.md
+  s_b9280bbbcfeae0::t_28d1f3e62d08d4 144-145,155,196-208
+apps/frontend-nextgen/docs/agent-coding/bot-management-restart.md
+  s_b9280bbbcfeae0::t_59abb9261ae22e 38-40,47-52,100
+apps/frontend-nextgen/docs/agent-coding/legacy-interface-inventory.md
+  s_b9280bbbcfeae0::t_ac1e9a5584cf89 182-191
+apps/frontend-nextgen/docs/agent-coding/restart-config-sync-spec.md
+  s_b9280bbbcfeae0::t_be9d82d8cf2a27 10,12-13
+apps/frontend-nextgen/package.json
+  s_b9280bbbcfeae0::t_ff76f75ed51ad6 71,89
+apps/frontend-nextgen/scripts/public-tests.list
+  s_b9280bbbcfeae0::t_a27ecefd9dbd97 541-560
+apps/frontend-nextgen/src/extensions/internal.ts
+  s_b9280bbbcfeae0::t_6181fda802d381 27,38,59,593-602,630
+apps/frontend-nextgen/src/internal/agentCoding/codingArchiveSummary.ts
+  s_b9280bbbcfeae0::t_dd98786c358ae4 1-139
+apps/frontend-nextgen/src/internal/agentCoding/codingDeviceTarget.ts
+  s_b9280bbbcfeae0::t_7205648f1c56fe 1-17
+apps/frontend-nextgen/src/internal/agentCoding/codingSessionStatusProvider.ts
+  s_b9280bbbcfeae0::t_714086316ace94 1,120
+apps/frontend-nextgen/src/internal/agentCoding/prepareCodingBotRestart.ts
+  s_b9280bbbcfeae0::t_2d4765e855e47f 13,24,46,53,61,75-77,100,103-104,110,115-129
+apps/frontend-nextgen/src/internal/agentCoding/restartTemplateConfig.ts
+  s_b9280bbbcfeae0::t_d3e36c3cfd972f 55-62,64,66-102,172-174,176-183,251,259-269,276,279,284
+apps/frontend-nextgen/src/internal/agentCoding/restartTemplateTypes.ts
+  s_b9280bbbcfeae0::t_ef88717533b69b 17
+apps/frontend-nextgen/src/internal/market/constants.ts
+  s_b9280bbbcfeae0::t_1a78bb278e7ef4 19-34
+apps/frontend-nextgen/src/internal/notify/notifyService.ts
+  s_b9280bbbcfeae0::t_9384fd70671b77 16,26,55,60,80-83,93,96
+apps/frontend-nextgen/test/components/BotWorkshop/CapabilityPickerModal.search.test.tsx
+  s_b9280bbbcfeae0::t_05414667caae7f 141-199
+apps/frontend-nextgen/test/components/BotWorkshop/CapabilityPickerModal.test.tsx
+  s_b9280bbbcfeae0::t_98e3de7ab87edb 5,167,170,272-410
+apps/frontend-nextgen/test/components/BotWorkshop/CapabilitySetManager.test.tsx
+  s_b9280bbbcfeae0::t_e0bbe66f95a1e7 8-13,259-292
+apps/frontend-nextgen/test/components/BotWorkshop/CliMarketPicker.test.tsx
+  s_b9280bbbcfeae0::t_a50bd9d6861b93 1-166
+apps/frontend-nextgen/test/hooks/useBotEditor.test.tsx
+  s_b9280bbbcfeae0::t_e8946a7bedd0d5 8,15-17,19,41,47-71,99-174
+apps/frontend-nextgen/test/hooks/useBotEditorCandidates.test.tsx
+  s_b9280bbbcfeae0::t_9386660cd3b1cf 1-90
+apps/frontend-nextgen/test/internal/agentCoding/codingArchiveSummary.test.ts
+  s_b9280bbbcfeae0::t_86b619046eb941 1-131
+apps/frontend-nextgen/test/internal/agentCoding/prepareCodingBotRestart.test.ts
+  s_b9280bbbcfeae0::t_46fb4a533b5688 17,180,198,211,225-228,236,280-315
+apps/frontend-nextgen/test/internal/agentCoding/restartConfigSync.test.ts
+  s_b9280bbbcfeae0::t_0c9f91c9899531 168-224
+apps/frontend-nextgen/test/internal/agentCoding/restartTemplateConfig.test.ts
+  s_b9280bbbcfeae0::t_3c1f2bcc742cfd 176-267,287
+apps/frontend-nextgen/test/internal/market/pickerPortalUrl.test.ts
+  s_b9280bbbcfeae0::t_c5f4916a05196a 1-17
+apps/frontend-nextgen/test/pages/Workspace/hooks/useBotSkills.test.tsx
+  s_b9280bbbcfeae0::t_a85ec1a0f85727 5,7,11,24,40-94
+apps/frontend-nextgen/test/services/backendApi/bots/botEditorController.test.ts
+  s_b9280bbbcfeae0::t_0e5d44117bef36 160-173,240-248,289,291,299-306,340-421
+apps/frontend-nextgen/test/services/botWorkshop/botEditorService.test.ts
+  s_b9280bbbcfeae0::t_425a9a5e6cf16a 18-20,180,196,219-224,227-248,250-252,258-278,311-312,330,333,353,374-385,424-425,427,458,460-461,486,494-498,500-511,562-637
+apps/frontend/src/pages/Cron/TaskEditModal.tsx
+  s_b9280bbbcfeae0::t_e87a84708064bd 2019
+apps/frontend/src/pages/Market/SkillMarket/SkillCreatePage.tsx
+  s_b9280bbbcfeae0::t_58899595d27d1d 80,82
+apps/frontend/src/pages/Market/SkillMarket/SkillDetailPage.tsx
+  s_b9280bbbcfeae0::t_09eb3de79b940d 536,538
+apps/frontend/src/pages/Market/SkillMarket/SkillMarketComponents.tsx
+  s_b9280bbbcfeae0::t_814ff69eae6d3c 268-273,331,335-337,348-351,354-356,361-404,671-673,722-724,856,859-861
+apps/frontend/src/pages/Market/SkillMarket/SkillMarketListPage.tsx
+  s_b9280bbbcfeae0::t_40e4dab43b9d5d 140,142
+apps/frontend/src/pages/Market/SkillMarket/__tests__/AddToSkillSetModal.test.tsx
+  s_b9280bbbcfeae0::t_07ecc6f42d4043 1-226
+autocoding/AGENTS.md
+  s_b9280bbbcfeae0::t_42d891863d85ff 15
+autocoding/README.md
+  s_b9280bbbcfeae0::t_dcd54ab145b65b 20,33-35,158
+autocoding/scripts/installer/manifest.json
+  s_b9280bbbcfeae0::t_099190890c5d50 30
+autocoding/skills/teamclaw-dima-labeling/SKILL.md
+  s_b9280bbbcfeae0::t_730d621ec98d21 1-97
+autocoding/skills/teamclaw-dima-labeling/assets/config.json
+  s_b9280bbbcfeae0::t_b61a0a2f1e12bc 1-14
+autocoding/skills/teamclaw-dima-labeling/assets/teamclaw-developers.txt
+  s_b9280bbbcfeae0::t_6e3ad55eee07fc 1-72
+autocoding/skills/teamclaw-dima-labeling/references/artifacts.md
+  s_b9280bbbcfeae0::t_379b633acd0b92 1-26
+autocoding/skills/teamclaw-dima-labeling/references/clarity.md
+  s_b9280bbbcfeae0::t_8ed2e63a4dfd21 3,33
+autocoding/skills/teamclaw-dima-labeling/references/classification.md
+  s_b9280bbbcfeae0::t_5f984c4e184e7d 49,51,55,72
+autocoding/skills/teamclaw-dima-labeling/references/code-evidence.md
+  s_b9280bbbcfeae0::t_9ddb9b42fec67c 16-20,24-27,31,39,51
+autocoding/skills/teamclaw-dima-labeling/references/complexity.md
+  s_b9280bbbcfeae0::t_40c33bde51f0b2 5,11-12,25-26,42-43,60-61,63,76
+autocoding/skills/teamclaw-dima-labeling/references/preview.md
+  s_b9280bbbcfeae0::t_18e3821634bf19 1,3,5-22
+autocoding/skills/teamclaw-dima-labeling/scripts/artifact.py
+  s_b9280bbbcfeae0::t_2bcd2a434429c2 1-255
+autocoding/skills/teamclaw-dima-labeling/scripts/dima_common.py
+  s_b9280bbbcfeae0::t_6f7c12014830c7 1-322
+autocoding/skills/teamclaw-dima-labeling/scripts/dima_labels.py
+  s_b9280bbbcfeae0::t_7c51b5114d4f8e 2,6-14,20-23,35,41-42,44-49,52-59,61-77,79-101,106-107,110-113,115,117,119,123,125-145,147-150,152-156,164,170-173,176,178-205,208-213,215-218,220-223,225-238,240-320,325-348,350-372,374-399
+autocoding/skills/teamclaw-dima-labeling/scripts/dima_ownership.py
+  s_b9280bbbcfeae0::t_1e704aabe5f33d 1-209
+autocoding/skills/teamclaw-dima-labeling/scripts/dima_tag_ownership.sh
+  s_b9280bbbcfeae0::t_46cbe898867b36 1-5
+autocoding/skills/teamclaw-dima-labeling/tests/test_artifact.py
+  s_b9280bbbcfeae0::t_e967ff7ef4e9d6 1-120
+autocoding/skills/teamclaw-dima-labeling/tests/test_dima_labels.py
+  s_b9280bbbcfeae0::t_7fdc90ac0487e6 1-631
+autocoding/skills/teamclaw-pr-handoff-patrol/SKILL.md
+  s_b9280bbbcfeae0::t_c104ee9191c61b 22,97-101,104-113
+autocoding/skills/teamclaw-pr-handoff-patrol/assets/pr-comment-template.md
+  s_b9280bbbcfeae0::t_b846a5c78776ac 13-15
+autocoding/skills/teamclaw-pr-handoff-patrol/assets/reviewer-dispatch-template.md
+  s_b9280bbbcfeae0::t_ecf7948bb1bd44 25
+autocoding/skills/teamclaw-pr-handoff-patrol/assets/scheduled-patrol-prompt.md
+  s_b9280bbbcfeae0::t_0b1384a712edd8 11,13-14,23-24,27,30-35
+autocoding/skills/teamclaw-pr-handoff-patrol/assets/verifier-files.json
+  s_b9280bbbcfeae0::t_df646bf1e81b4b 18-23,33,45-46
+autocoding/skills/teamclaw-pr-handoff-patrol/references/dima-writeback.md
+  s_b9280bbbcfeae0::t_abae1e9ce45a5c 24,34-58
+autocoding/skills/teamclaw-pr-handoff-patrol/references/merge-input-facts.md
+  s_b9280bbbcfeae0::t_240fcc86185bba 31
+autocoding/skills/teamclaw-pr-handoff-patrol/references/merge-verification-handoff.md
+  s_b9280bbbcfeae0::t_25591a4d947707 14-23
+autocoding/skills/teamclaw-pr-handoff-patrol/references/reviewer-contract.md
+  s_b9280bbbcfeae0::t_f76f3a2c969678 40-42
+autocoding/skills/teamclaw-pr-handoff-patrol/references/unified-comment.md
+  s_b9280bbbcfeae0::t_6aa6735abc4e2f 21-23,38-39,68,72,75-77,106-107
+autocoding/skills/teamclaw-pr-handoff-patrol/references/verifier-integration.md
+  s_b9280bbbcfeae0::t_eac3d3520655c4 5-6,9,11,13,17,42-59,61-62
+autocoding/skills/teamclaw-pr-handoff-patrol/references/vm-funnel.md
+  s_b9280bbbcfeae0::t_1b085f1c0d24ca 1,3-25,60,62,66,78,149
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/collect_merge_facts.py
+  s_b9280bbbcfeae0::t_36406444f9dae0 12-14,52-64,72-114,116,121-125,139-140,150-158,170-172,175,184-187,190-196,214,226-228,232,242-243,245-246,248-249,259-260,268,276
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/cr_fetch.py
+  s_b9280bbbcfeae0::t_0ea4926d9160d1 2,4,13,17-19,22-24,31-34,36-37,41-47
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/dima_labels.py
+  s_b9280bbbcfeae0::t_0affdf2bb5f5d6 63,66,78,87-92,95,130-134,178-182,187-188,217-219
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/handoff_material.py
+  s_b9280bbbcfeae0::t_c0d389be161596 16
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/hold_backfill.py
+  s_b9280bbbcfeae0::t_22cdb23b4eda37 105-114,192-194,207-209,211,225,247-257,262-263,270-284,290,292-297,302,306-309,316,324-336
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/merge_consumer.py
+  s_b9280bbbcfeae0::t_13325c4b41f050 9,13-14,31-37,105-107,109,150-152,163-168,171,175
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/resolve_verification_base.py
+  s_b9280bbbcfeae0::t_13e93e7b274f51 1-113
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/test_post_review_writeback.py
+  s_b9280bbbcfeae0::t_f4606511c3e6dc 1-66
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/test_verifier_integration.py
+  s_b9280bbbcfeae0::t_729187b522568c 94,236-240,245,252,354,360-361,367-369,391-392,400,402-492
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/unified_review.py
+  s_b9280bbbcfeae0::t_f2368d464225f4 53-61,63-66,111-113
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verification_adapter.py
+  s_b9280bbbcfeae0::t_871c1aa081b857 18-19,22-26,30,142-143,158-159,170-171,176-177,185,187-189,195,203,206,221-222,227,232-234,236,240-241,245,247-256,277-304,314,318,329-330,352-355,357-362
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verification_receipts.py
+  s_b9280bbbcfeae0::t_897bac509ce095 1-13,15,18-21,24-27,30-34,36-40,42-43,45-235,237-289
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verification_reuse.py
+  s_b9280bbbcfeae0::t_1fdc316f82cc7c 1-94
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verification_worker.py
+  s_b9280bbbcfeae0::t_098040d9a11a7d 2,19-26,29
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/blast_radius.py
+  s_b9280bbbcfeae0::t_c351e644aab3cb 31-32,126-136,140
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/full_stack.py
+  s_b9280bbbcfeae0::t_13f504544d07b3 1,3-4,6,8,10,13-16,19-21,24-27,29-38,40-42,45-51,55-241,243-246,248-249,251-254,256,258-259,261-273
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/local_light.py
+  s_b9280bbbcfeae0::t_48781aaeb1656d 75-135,146,305-308,325
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/policy.py
+  s_b9280bbbcfeae0::t_72bd5c0bfe635a 6,38-102,142-152,176-181,198-199,209-210
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/post_review_comments.py
+  s_b9280bbbcfeae0::t_db9d8716fe0365 1-7,9-10,12-16,18-21,24-26,29-55,58-64,67-71,74-83,86-88,91-92,95-97,100-101,104-105,108-109,112-114,117-119,122-184,186-204,206-207,209-212,214-245,247,250-259,262-263,266-344
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/red_green.py
+  s_b9280bbbcfeae0::t_22bd9b6f2edf5d 155
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/remote_vm_funnel.py
+  s_b9280bbbcfeae0::t_c9dbc0a9169885 3,9,25-35,56,68-69,94-95,112-113,127-135,189,206-240,292,295-296,305-306,309-316,318,322,327,329,335,337,342,344-384,402-405,411-424,427,431,473-477,483-486,490-491,500,505,508,523,526,531-540,549-550,552,556,558-574,579,589
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/report.py
+  s_b9280bbbcfeae0::t_d812af205dcd25 103-105,178-180
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/simulator_e2e.py
+  s_b9280bbbcfeae0::t_357b4913ec6c62 125-148,179
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/unified_comment.py
+  s_b9280bbbcfeae0::t_d8b0f21cca5017 106-127,129-132,190,210
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/vm_environment.py
+  s_b9280bbbcfeae0::t_e9a315508634b0 1,66,68-69,72-90,97-140
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/vm_images.py
+  s_b9280bbbcfeae0::t_359224c7acc62d 53,58-60,86-87
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/vm_runtime.py
+  s_b9280bbbcfeae0::t_7631a1ed138875 8,11,32-34,61-67,96-108,120-122,129-134,139-144,146-149,151-156,163-164,185-186,188
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/vm_tests.py
+  s_b9280bbbcfeae0::t_23c4a2fae9b658 33-45,402-409,411-414,435-437,463-473,493,521-523
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_backfill_fallback.py
+  s_b9280bbbcfeae0::t_7b826a2a25980d 19,23,61-83
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_blast_radius.py
+  s_b9280bbbcfeae0::t_700a7f6ae7c8c5 53,56-61,66-69,234-260
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_collect_merge_facts.py
+  s_b9280bbbcfeae0::t_4e609aeaaa82e8 44-45,56,85-86,97
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_convergence.py
+  s_b9280bbbcfeae0::t_cd37908903389e 8,86-92,98-104,106-110,118-119,124-125
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_light_routing.py
+  s_b9280bbbcfeae0::t_196b76d90f3f23 1-113
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_merge_consumer.py
+  s_b9280bbbcfeae0::t_66188f0dcb8469 108,144,158-159,161,240,289,303,338-386
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_patrol_target.py
+  s_b9280bbbcfeae0::t_936394df447730 1-48
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_post_review_comments.py
+  s_b9280bbbcfeae0::t_a5a2dd323850c9 1-231
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_qr_seal.py
+  s_b9280bbbcfeae0::t_d293e62c80ad14 1-163
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_qr_stack.py
+  s_b9280bbbcfeae0::t_941c1330fcc421 1-279
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_resolve_verification_base.py
+  s_b9280bbbcfeae0::t_23e257d66addcb 1-120
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_scope_tiering.py
+  s_b9280bbbcfeae0::t_c5258a16afd44e 1-157
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_stage2_unblock.py
+  s_b9280bbbcfeae0::t_1baec7785ad004 1-91
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_v12_policy.py
+  s_b9280bbbcfeae0::t_8040c3c3d4a408 51-90
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_v12_transport.py
+  s_b9280bbbcfeae0::t_71d9f38fd7a4e8 119
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_verification_receipts.py
+  s_b9280bbbcfeae0::t_aed19fbdeffcdd 1-179
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_verification_reuse.py
+  s_b9280bbbcfeae0::t_439511c5eed416 1-218
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_vm_apply.py
+  s_b9280bbbcfeae0::t_7441255b5030e4 132-151
+autocoding/skills/teamclaw-verifier/SKILL.md
+  s_b9280bbbcfeae0::t_cadea262038f76 16,40-44,47-55
+autocoding/skills/teamclaw-verifier/assets/verifier-files.json
+  s_b9280bbbcfeae0::t_f09fd27465c606 11,24-34
+autocoding/skills/teamclaw-verifier/references/contract.md
+  s_b9280bbbcfeae0::t_cfc9c4fcb42f91 20
+autocoding/skills/teamclaw-verifier/references/merge-input-facts.md
+  s_b9280bbbcfeae0::t_ac8516276b19ca 31
+autocoding/skills/teamclaw-verifier/references/tiering.md
+  s_b9280bbbcfeae0::t_84abd273395b74 27-33
+autocoding/skills/teamclaw-verifier/references/unified-comment.md
+  s_b9280bbbcfeae0::t_85329f37f2edb5 21-23
+autocoding/skills/teamclaw-verifier/references/vm-funnel.md
+  s_b9280bbbcfeae0::t_0765beac35bf75 1,3-25,60,62,66,78,105,115,149
+autocoding/skills/teamclaw-verifier/scripts/collect_merge_facts.py
+  s_b9280bbbcfeae0::t_6e0ecad2b115f8 12-14,52-64,72-114,116,121-125,139-140,150-158,170-172,175,184-187,190-196,214,226-228,232,242-243,245-246,248-249,259-260,268,276
+autocoding/skills/teamclaw-verifier/scripts/hold_backfill.py
+  s_b9280bbbcfeae0::t_67ca11789dded6 105-114,192-194,207-209,211,225,247-257,262-263,270-284,290,292-297,302,306-309,316,324-336
+autocoding/skills/teamclaw-verifier/scripts/merge_consumer.py
+  s_b9280bbbcfeae0::t_45838760029b4c 9,13-14,31-37,105-107,109,150-152,163-168,171,175
+autocoding/skills/teamclaw-verifier/scripts/remote_vm_funnel.py
+  s_b9280bbbcfeae0::t_e529a77d63d49b 1-16
+autocoding/skills/teamclaw-verifier/scripts/resolve_verification_base.py
+  s_b9280bbbcfeae0::t_6d26b12278937e 1-113
+autocoding/skills/teamclaw-verifier/scripts/verification_adapter.py
+  s_b9280bbbcfeae0::t_610c0f83c4e0cd 1-371
+autocoding/skills/teamclaw-verifier/scripts/verification_receipts.py
+  s_b9280bbbcfeae0::t_46d638b8d24779 1-289
+autocoding/skills/teamclaw-verifier/scripts/verification_reuse.py
+  s_b9280bbbcfeae0::t_5878dd86354b36 1-94
+autocoding/skills/teamclaw-verifier/scripts/verification_worker.py
+  s_b9280bbbcfeae0::t_a81e4ed7d06519 1-8,10-25,28-30
+autocoding/skills/teamclaw-verifier/scripts/verifier/blast_radius.py
+  s_b9280bbbcfeae0::t_a116bd13a66d86 31-32,126-136,140
+autocoding/skills/teamclaw-verifier/scripts/verifier/full_stack.py
+  s_b9280bbbcfeae0::t_92241ebf1125f2 1-52,55-58,60-103,105-273
+autocoding/skills/teamclaw-verifier/scripts/verifier/local_light.py
+  s_b9280bbbcfeae0::t_c72f0538a09489 75-135,146,305-308,325
+autocoding/skills/teamclaw-verifier/scripts/verifier/policy.py
+  s_b9280bbbcfeae0::t_9b316541b07978 6,38-102,142-152,176-181,198-199,209-210
+autocoding/skills/teamclaw-verifier/scripts/verifier/post_review_comments.py
+  s_b9280bbbcfeae0::t_aac6344f7cd7c1 1-4,6-7,9-134,136-336,338-344
+autocoding/skills/teamclaw-verifier/scripts/verifier/red_green.py
+  s_b9280bbbcfeae0::t_b1736b154efdea 155
+autocoding/skills/teamclaw-verifier/scripts/verifier/remote_vm_funnel.py
+  s_b9280bbbcfeae0::t_c8eaaefbdada49 3,9,25-35,56,68-69,94-95,112-113,127-135,189,206-240,292,295-296,305-306,309-316,318,322,327,329,335,337,342,344-384,402-405,411-424,427,431,473-477,483-486,490-491,500,505,508,523,526,531-540,549-550,552,556,558-574,579,589
+autocoding/skills/teamclaw-verifier/scripts/verifier/report.py
+  s_b9280bbbcfeae0::t_470c39a82aa688 103-105,178-180
+autocoding/skills/teamclaw-verifier/scripts/verifier/simulator_e2e.py
+  s_b9280bbbcfeae0::t_7b6570c1b972c7 125-148,179
+autocoding/skills/teamclaw-verifier/scripts/verifier/unified_comment.py
+  s_b9280bbbcfeae0::t_e4a034aa578fad 106-127,129-132,190,210
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_environment.py
+  s_b9280bbbcfeae0::t_303382d541b4ee 1,66,68-69,72-90,97-140
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_images.py
+  s_b9280bbbcfeae0::t_1789c59cc9fa14 53,58-60,86-87
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_runtime.py
+  s_b9280bbbcfeae0::t_4fe7d44f322f47 8,11,32-34,61-67,96-108,120-122,129-134,139-144,146-149,151-156,163-164,185-186,188
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_tests.py
+  s_b9280bbbcfeae0::t_e3e9d734fd9d3d 33-45,402-409,411-414,435-437,463-473,493,521-523
+autocoding/skills/teamclaw-verifier/tests/test_backfill_fallback.py
+  s_b9280bbbcfeae0::t_eaba41e6a6f11b 19,23,61-83
+autocoding/skills/teamclaw-verifier/tests/test_blast_radius.py
+  s_b9280bbbcfeae0::t_a96990fa12942c 53,56-61,66-69,234-260
+autocoding/skills/teamclaw-verifier/tests/test_collect_merge_facts.py
+  s_b9280bbbcfeae0::t_aa06475f1693b0 44-45,56,85-86,97
+autocoding/skills/teamclaw-verifier/tests/test_convergence.py
+  s_b9280bbbcfeae0::t_75324cdbe91282 8,86-92,98-104,106-110,118-119,124-125
+autocoding/skills/teamclaw-verifier/tests/test_merge_consumer.py
+  s_b9280bbbcfeae0::t_f9190e4767d97b 108,144,158-159,161,240,289,303,338-386
+autocoding/skills/teamclaw-verifier/tests/test_post_review_comments.py
+  s_b9280bbbcfeae0::t_80ba96426885a4 1-231
+autocoding/skills/teamclaw-verifier/tests/test_qr_seal.py
+  s_b9280bbbcfeae0::t_4b3c914ddac262 1-163
+autocoding/skills/teamclaw-verifier/tests/test_scope_tiering.py
+  s_b9280bbbcfeae0::t_e8770f6cb70c29 1-157
+autocoding/skills/teamclaw-verifier/tests/test_stage2_unblock.py
+  s_b9280bbbcfeae0::t_2031c185126ac5 1-91
+autocoding/skills/teamclaw-verifier/tests/test_v12_transport.py
+  s_b9280bbbcfeae0::t_bfc05af9fdafee 119
+autocoding/skills/teamclaw-verifier/tests/test_vm_apply.py
+  s_b9280bbbcfeae0::t_070ceff34018f0 132-151
+autocoding/tests/test_stage_skills_standalone.py
+  s_b9280bbbcfeae0::t_9360feef686698 28
+autocoding/tools/verifier-dashboard/cron_run.sh
+  s_b9280bbbcfeae0::t_859941d666ed3f 1-8
+autocoding/tools/verifier-dashboard/dashboard.py
+  s_b9280bbbcfeae0::t_b2472e8c51bd4b 1-23,27-100,102-151,153-184,186-195,197-215,217-223,225-236,238-240,242-245,247-251,253-278,281-312,315-347,350-414,416-430,432-433,435-444,446-470,472-494,498-516
+autocoding/tools/verifier-dashboard/page.html
+  s_b9280bbbcfeae0::t_6053ee4ccd373a 1-281
+autocoding/tools/verifier-dashboard/sources.py
+  s_b9280bbbcfeae0::t_550f7a369f6119 1-251
+autocoding/tools/verifier-dashboard/sync_cron.sh
+  s_b9280bbbcfeae0::t_e2fd50d33ad486 1-5
+autocoding/tools/verifier-dashboard/sync_to_oss.py
+  s_b9280bbbcfeae0::t_2b97d2f5607b2f 1-82
+autocoding/tools/verifier-dashboard/tests/test_sync.py
+  s_b9280bbbcfeae0::t_2b9d5683fd60e7 1-88
+autocoding/tools/verifier-dashboard/tests/test_verifier_dashboard.py
+  s_b9280bbbcfeae0::t_1fd960166c0a1a 1-2,4-10,12-64,66-71,73,75,78,81,84-90,92-93,95,97-105,107-114,116-129,131-140,142-147,149-158
+engine/bootloader/confs/deepseek_harness/settings.yaml
+  s_b9280bbbcfeae0::t_3fe7ffd7c44b4d 44,54,84,88
+engine/bootloader/confs/openclaw/openclaw.json
+  s_b9280bbbcfeae0::t_1e5dfb9b33fa30 285,334
+engine/bootloader/tests/test_openclaw_model_policy.py
+  s_b9280bbbcfeae0::t_73c44de4eecb95 160,167-170
+offline/clawinsight/llm_as_judge/README.md
+  s_b9280bbbcfeae0::t_9197d7e3aefad0 28-40
+offline/clawinsight/llm_as_judge/application/pipeline.py
+  s_b9280bbbcfeae0::t_1deb570ed184c6 187-191,194-218,294,312-321,748
+offline/clawinsight/llm_as_judge/application/pipeline_contracts.py
+  s_b9280bbbcfeae0::t_8ca376daaa77bb 123-126
+offline/clawinsight/llm_as_judge/cli/run_judge.py
+  s_b9280bbbcfeae0::t_384aecfc9011e1 336-338
+offline/clawinsight/llm_as_judge/docs/09-llm-invocation-architecture.md
+  s_b9280bbbcfeae0::t_46e5077689957c 7-70,162-164,203-205,209-211,219-220,530,546-547
+offline/clawinsight/llm_as_judge/infrastructure/llm/adaptive_limiter.py
+  s_b9280bbbcfeae0::t_00cc3cc554fcd4 147,471-483,839-840
+offline/clawinsight/llm_as_judge/infrastructure/llm/client.py
+  s_b9280bbbcfeae0::t_bb21354e7c9405 74-76
+offline/clawinsight/llm_as_judge/infrastructure/llm/limiter_config.py
+  s_b9280bbbcfeae0::t_028314816e8aeb 91-92
+offline/clawinsight/llm_as_judge/infrastructure/llm/replay.py
+  s_b9280bbbcfeae0::t_5fabda1dc6d5c5 1-112
+offline/clawinsight/llm_as_judge/infrastructure/llm/scheduler.py
+  s_b9280bbbcfeae0::t_9896d5dfa44ea6 62-69,200-203,210-211,243-244,252,255-262,264,267-268,272-276,295-304,307-308,312,315-316,324-328,331,336,344-351,386-387,410,420,438-444,446-447,488-489
+offline/clawinsight/llm_as_judge/infrastructure/llm/scheduler_core.py
+  s_b9280bbbcfeae0::t_e298e5173d7ed1 69,77,98,110-111,114-115,199-200,209,483,707-708
+offline/clawinsight/llm_as_judge/infrastructure/metrics/llm_metrics_window.py
+  s_b9280bbbcfeae0::t_a56ac064bd49fd 117,138
+offline/clawinsight/llm_as_judge/main/main_bot_judge.py
+  s_b9280bbbcfeae0::t_6dc92ade48bc90 29-31,202-238,259-260,267,271-273,283-307
+offline/clawinsight/llm_as_judge/main/tests/test_1214_production.py
+  s_b9280bbbcfeae0::t_4c639bbfa6623b 1-189
+offline/clawinsight/llm_as_judge/main/tests/test_1214_replay.py
+  s_b9280bbbcfeae0::t_9bf1aa835e4e60 1-4,6-77,79-111,113-131,133-185,187-227
+simulator/AGENTS.md
+  s_b9280bbbcfeae0::t_ee76576ac4abb0 862-864,867-887,1019
+simulator/build-inputs.json
+  s_b9280bbbcfeae0::t_05b10b2bc85b50 46,56-57,92,106-107,252,263-265,294,301-302
+simulator/docs/bcs-e2e.md
+  s_b9280bbbcfeae0::t_83717b65c3088e 346-367
+simulator/justfile
+  s_b9280bbbcfeae0::t_0ada5f8a82c3cc 347-365
+simulator/modules/backend/config/application-local-k8s.yaml
+  s_b9280bbbcfeae0::t_09869f6e0bffc7 248,354-355
+simulator/modules/backend/docker/Dockerfile
+  s_b9280bbbcfeae0::t_568f7ceba9e4e3 167-168,177
+simulator/modules/backend/manifest/pod.yaml
+  s_b9280bbbcfeae0::t_916b1b55427a52 88-93
+simulator/modules/bcs/docker/Dockerfile
+  s_b9280bbbcfeae0::t_c3194abbd5c8d0 182-187,214-215
+simulator/modules/bcs/manifest/pod.yaml
+  s_b9280bbbcfeae0::t_5334897f4b3dd4 65-70
+simulator/modules/dev-auth/README.md
+  s_b9280bbbcfeae0::t_9b4975f0a0f624 1-104
+simulator/modules/dev-auth/tests/sdk-probe/.gitignore
+  s_b9280bbbcfeae0::t_9ee8b66221176a 1-2
+simulator/modules/dev-auth/tests/sdk-probe/Cargo.toml
+  s_b9280bbbcfeae0::t_e1dea521968b36 1-9
+simulator/modules/dev-auth/tests/sdk-probe/src/main.rs
+  s_b9280bbbcfeae0::t_236448eff8bc28 1-52
+simulator/modules/dev-auth/tests/test_dev_auth.py
+  s_b9280bbbcfeae0::t_dabfde400e6680 1,3-4,6-10,13-20,22-24,27-32,35-39,41-45,48-62,64-65,67-73,75-104,107-117,119-124,126-142,144-145,147-150,152-173,175-181,183-206,208-222,224-238,240-265,267,269,271-307,309-314,316-347
+simulator/modules/gateway/docker/Dockerfile
+  s_b9280bbbcfeae0::t_6a7f3ba10f441c 86-90,104-105,125
+simulator/modules/gateway/manifest/pod.yaml
+  s_b9280bbbcfeae0::t_86e96e9710968b 53-58
+simulator/modules/gateway/overlay/dev_login.py
+  s_b9280bbbcfeae0::t_2318a1a202954b 1-43,45-54
+simulator/modules/mock-services/README.md
+  s_b9280bbbcfeae0::t_d19ab5c8035ec2 5-6
+simulator/modules/mock-services/docker/Dockerfile
+  s_b9280bbbcfeae0::t_1fbe681cb1a62c 23-24,27-28
+simulator/modules/mock-services/manifest/pod.yaml
+  s_b9280bbbcfeae0::t_e6aead76dc026c 62-69
+simulator/modules/mock-services/mock_services/core/http.py
+  s_b9280bbbcfeae0::t_85a24756e1d606 22,69-72,141-142
+simulator/modules/mock-services/mock_services/main.py
+  s_b9280bbbcfeae0::t_58ff6a40f4eccf 72-75,77,86
+simulator/modules/mock-services/mock_services/services/buservice.py
+  s_b9280bbbcfeae0::t_6bd0f1d2b83e3b 1,3,6,9-13,15,18-19,22-39,41-57,59-75,77-89,91-94,96-103,105-127,129-132,134-135,137-144,146-167,169-171,173-231
+simulator/modules/mock-services/simulator_dev_auth_guard.py
+  s_b9280bbbcfeae0::t_20f3c7abfc31de 1-21
+simulator/modules/storage/README.md
+  s_b9280bbbcfeae0::t_b7bda6ced804f6 24-25,29
+simulator/modules/storage/kustomization.yaml
+  s_b9280bbbcfeae0::t_55ecd2922df6d8 24-25
+simulator/modules/storage/sql/agentclawdb-structure.sql
+  s_b9280bbbcfeae0::t_0ab12e84dae7fc 4766,13319-13423
+simulator/modules/storage/sql/baas-seed.sql
+  s_b9280bbbcfeae0::t_c0b119474e889f 41-49
+simulator/modules/storage/sql/migrations/003_2026-12-17_simulator_tasks.sql
+  s_b9280bbbcfeae0::t_2ebaefbe41efa5 1-104
+simulator/modules/storage/sql/migrations/004_2026-12-17_bcs_checkpoint.sql
+  s_b9280bbbcfeae0::t_84b62accd8e005 1-2
+simulator/scripts/backend-e2e/README.md
+  s_b9280bbbcfeae0::t_e2c8e442dcd350 1-56
+simulator/scripts/backend-e2e/avernet_simulator_fixtures.py
+  s_b9280bbbcfeae0::t_5c2ae0e8c97835 1-228
+simulator/scripts/backend-e2e/catalog.sh
+  s_b9280bbbcfeae0::t_03f64dfe3b970b 1-44
+simulator/scripts/backend-e2e/data-init.md
+  s_b9280bbbcfeae0::t_e7e3ce72c602cc 1-11
+simulator/scripts/backend-e2e/init.sh
+  s_b9280bbbcfeae0::t_18a326da4b9a51 1-21
+simulator/scripts/backend-e2e/project.sh
+  s_b9280bbbcfeae0::t_ebd21d087f418c 1-26
+simulator/scripts/backend-e2e/quality-check.md
+  s_b9280bbbcfeae0::t_e4c3a16b56f314 1-5
+simulator/scripts/backend-e2e/simulator_bootstrap.py
+  s_b9280bbbcfeae0::t_b31498eecd4a41 1,4-33,35-69,71-80,82-95,97-105,109-111
+simulator/scripts/backend-e2e/test_bootstrap.py
+  s_b9280bbbcfeae0::t_343e351fafffaf 1,3-39,42-160
+simulator/scripts/backend-e2e/test_fixtures.py
+  s_b9280bbbcfeae0::t_d96aa8b6fae454 1-112
+simulator/scripts/bcs-e2e/bcs-e2e-run.sh
+  s_b9280bbbcfeae0::t_66df15685927bf 751-752
+simulator/scripts/bcs-e2e/bcs_e2e_bootstrap.sh
+  s_b9280bbbcfeae0::t_74aa65cb0a69b2 49-50,111,113,117-128,149-180,197-198
+simulator/scripts/bcs-e2e/bcs_e2e_env.sh
+  s_b9280bbbcfeae0::t_7febae096963db 281-286
+simulator/scripts/bcs-e2e/bcs_e2e_fixture.py
+  s_b9280bbbcfeae0::t_77bf561b6aae12 7,15,17-18,73-85,96-97
+simulator/scripts/help.sh
+  s_b9280bbbcfeae0::t_f5b2bbc44fe939 269-270
+simulator/scripts/tests/test-cluster-scripts.sh
+  s_b9280bbbcfeae0::t_af1bb8ebda32b2 3335-3362,5136
+simulator/scripts/tests/test_bcs_e2e_data.py
+  s_b9280bbbcfeae0::t_ce0834dd68a48f 17-20,30-31,37-39
+simulator/scripts/tests/test_bcs_e2e_profile.py
+  s_b9280bbbcfeae0::t_f871101e7af5c1 1-39
+simulator/scripts/tests/test_db_provider.py
+  s_b9280bbbcfeae0::t_87db5edeffebae 246-257
+simulator/scripts/tests/validate_managed_cli_schema.py
+  s_b9280bbbcfeae0::t_56d20f17056625 30-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "92dfb786698d088a23f4b67a2d01f4b99f9db485",
+  "prompts": {},
+  "sessions": {
+    "s_b9280bbbcfeae0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a286b6-635e-71b3-b79d-1e61b2f5765e",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    },
+    "s_d23d2dd74fff18": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a13a79-4a70-7a40-84da-33a34fa4f69f",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

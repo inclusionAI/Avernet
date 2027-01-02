@@ -1,0 +1,14 @@
+apps/frontend-nextgen/test/pages/Lab/TodoDetail.test.tsx
+  h_bb3ca6fb13c5df 636-638
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "6c29b17856ee3e1894d6855e505e0e70ef80c6bb",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

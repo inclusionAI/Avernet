@@ -1,0 +1,56 @@
+src/ecb/ecb/infrastructure/task_benchmark/config.py
+  s_885ffb973587a3::t_9184defad23fb2 15-52,117,263-265
+  s_885ffb973587a3::t_5a99d8617a8f6e 14
+src/ecb/tests/infrastructure/task_benchmark/test_execution_adapter.py
+  s_885ffb973587a3::t_1adc43a2c80bcc 6
+  s_885ffb973587a3::t_a46dea79af3ea9 2,69-70
+  s_885ffb973587a3::t_2a1e1e0740ca4c 49-68,71-85
+  s_885ffb973587a3::t_df072e5bb686c8 1
+src/ecb/ecb/application/task_benchmark/online_service.py
+  s_885ffb973587a3::t_7e4d3cd6b82e0f 699,5619-5621
+  s_885ffb973587a3::t_08cbe08f52bbf7 673,701-702,710,747
+  s_885ffb973587a3::t_dfc089048c4c78 6998-7006
+  s_885ffb973587a3::t_575f68c2d4e811 6644,6656,7845,7919
+  s_885ffb973587a3::t_c650eb923378e5 5704,5818-5819,7743,7797-7800,8326,8377-8378,8394
+  s_885ffb973587a3::t_a3638e91929157 930,951,977,1002,1044,1064
+  s_885ffb973587a3::t_0da6df23a3e544 12,5617-5618,5622-5641
+  s_885ffb973587a3::t_c61ad62522bf20 5587-5597
+  s_885ffb973587a3::t_b69f2de1ae304d 159-162,1625,1643,1662,1674-1679,1693,5642-5656,5662,5674-5676,5678,5687
+  s_885ffb973587a3::t_db7dbfabd01afb 698,700,703-709
+src/ecb/ecb/interfaces/task_benchmark/online_schemas.py
+  s_885ffb973587a3::t_160d2e8ce26165 519
+  s_885ffb973587a3::t_b69f2de1ae304d 64-66
+src/ecb/ecb/servers/web/task_benchmark_wiring.py
+  s_885ffb973587a3::t_160d2e8ce26165 19-22,50-73,105-112
+src/ecb/tests/application/task_benchmark/test_wave_batch.py
+  s_885ffb973587a3::t_bbe8fd43e78bc6 2018-2028
+src/ecb/ecb/interfaces/task_benchmark/online_router.py
+  s_885ffb973587a3::t_b69f2de1ae304d 140,923
+  s_885ffb973587a3::t_2bbe7540f12fcc 1048-1071
+src/ecb/tests/infrastructure/task_benchmark/test_config.py
+  s_885ffb973587a3::t_dcbe497f26cd46 134-146
+src/ecb/tests/interfaces/task_benchmark/test_online_router.py
+  s_885ffb973587a3::t_2d555ab8447ad6 28-86
+src/ecb/ecb/infrastructure/task_benchmark/odc_client.py
+  s_885ffb973587a3::t_c61ad62522bf20 591-608
+src/ecb/ecb/configs/application.yaml
+  s_885ffb973587a3::t_39bfbd01d71691 211-219
+src/ecb/ecb/infrastructure/task_benchmark/execution_adapter.py
+  s_885ffb973587a3::t_e504d651361e52 307-342
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "b1387892fc52f765d9b8a0c2953a0a4cf62547eb",
+  "prompts": {},
+  "sessions": {
+    "s_885ffb973587a3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a17742-1085-7833-94e1-041d70172b63",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

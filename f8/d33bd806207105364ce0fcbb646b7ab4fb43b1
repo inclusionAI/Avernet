@@ -1,0 +1,56 @@
+apps/bcs/crates/services/bcs-dist-store/tests/common/mod.rs
+  s_ed6cebb4d57ab2::t_87368bbdaf7aa3 34-35,356-365
+apps/bcs/crates/services/bcs-dist-store/src/task_feed/README.md
+  s_ed6cebb4d57ab2::t_5f18e16405e1d6 95-119,131-136
+  s_ed6cebb4d57ab2::t_5edee71534f817 120-121
+apps/bcs/crates/services/bcs-dist-store/tests/task_feed/blocking.rs
+  s_ed6cebb4d57ab2::t_87368bbdaf7aa3 1-65,102-121,142-192
+  s_ed6cebb4d57ab2::t_6c916f9806895c 66-101
+  s_ed6cebb4d57ab2::t_48148f1fbccc31 122-141
+apps/bcs/crates/services/bcs-dist-store/tests/stream_output_reader.rs
+  s_ed6cebb4d57ab2::t_48148f1fbccc31 79-84,116-118
+apps/bcs/crates/services/bcs-dist-store/tests/task_feed.rs
+  s_ed6cebb4d57ab2::t_87368bbdaf7aa3 8-9,603-606,670-673
+apps/bcs/crates/services/bcs-dist-store/src/task_feed/follow_budget.rs
+  s_ed6cebb4d57ab2::t_d71714f0c9c5d1 1-98
+apps/bcs/crates/services/bcs-dist-store/src/task_feed/append.rs
+  s_ed6cebb4d57ab2::t_d71714f0c9c5d1 220,222
+  s_ed6cebb4d57ab2::t_48148f1fbccc31 221
+apps/bcs/crates/services/bcs-dist-store/src/task_feed/storage.rs
+  s_ed6cebb4d57ab2::t_d71714f0c9c5d1 197-227,235,246,253-262
+apps/bcs/README.md
+  s_ed6cebb4d57ab2::t_5f18e16405e1d6 37
+apps/bcs/crates/services/bcs-dist-store/src/task_feed/follow.rs
+  s_ed6cebb4d57ab2::t_d71714f0c9c5d1 38,69-71,117,122,124-126
+apps/bcs/crates/services/bcs-dist-store/src/task_feed/mod.rs
+  s_ed6cebb4d57ab2::t_d71714f0c9c5d1 6-7,88-90,93-94,131-133,138-152
+  s_ed6cebb4d57ab2::t_ff62ff5b9f2161 153
+apps/bcs/crates/application/bcs-app-dist-gateway/tests/gateway/hops.rs
+  s_ed6cebb4d57ab2::t_d8b861149fd54d 41,46
+  s_ed6cebb4d57ab2::t_87368bbdaf7aa3 42-45,54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f8d33bd806207105364ce0fcbb646b7ab4fb43b1",
+  "prompts": {},
+  "sessions": {
+    "s_ed6cebb4d57ab2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28d2c-c2c6-75b2-8ec8-2fa50465ec27",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_48148f1fbccc31": 2,
+    "t_5edee71534f817": 2,
+    "t_5f18e16405e1d6": 2,
+    "t_6c916f9806895c": 2,
+    "t_87368bbdaf7aa3": 2,
+    "t_d71714f0c9c5d1": 2,
+    "t_d8b861149fd54d": 2
+  }
+}

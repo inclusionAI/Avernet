@@ -1,0 +1,29 @@
+apps/backend/tests/community/core/skill_center/test_per_domain_skill_reconcile_degradation.py
+  s_1fe5ccc26e96ec::t_83c39d0ce90fd1 243-311
+  s_1fe5ccc26e96ec::t_d3a7b4cb8e064f 318
+  s_1fe5ccc26e96ec::t_59a261d2a550af 766-822
+apps/backend/src/agentclaw/community/core/skill_center/services/runtime_projections/per_domain.py
+  s_1fe5ccc26e96ec::t_52c8b1ae3cec5f 237-239,242-252,255-263,266-268
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "86e7cdc65596f33362f738bdb645325daa7242cc",
+  "prompts": {},
+  "sessions": {
+    "s_1fe5ccc26e96ec": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f04672bd-9cf1-426c-b122-4e68ef5a96ce",
+        "model": "GLM-5.2"
+      },
+      "human_author": "r19-bot <r19-bot@local>"
+    }
+  },
+  "trace_turns": {
+    "t_52c8b1ae3cec5f": 1,
+    "t_59a261d2a550af": 1,
+    "t_83c39d0ce90fd1": 1,
+    "t_d3a7b4cb8e064f": 1
+  }
+}

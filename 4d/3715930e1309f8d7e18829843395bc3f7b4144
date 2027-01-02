@@ -1,0 +1,64 @@
+apps/backend/tests/community/core/agentswarm/test_wire_e2e.py
+  s_aa83b179051f39::t_020207e1f3f587 31-33,37,39-45,68-108,111-115,224-229,316
+  s_aa83b179051f39::t_266dc51d03327c 330,336,341,346,361,366,377,385,392,400,434,449,458,468,470,480,491,524,533
+apps/backend/tests/e2e/test_swarm_definitions.py
+  s_aa83b179051f39::t_c3e0987d4d9fa4 10-29,46-47,54,105-106,109
+  s_aa83b179051f39::t_3be4ea43cfdf9c 1,4-9
+apps/backend/tests/community/endpoints/test_agentswarm_definition_endpoints.py
+  s_aa83b179051f39::t_43b2c1ee606c6b 15-18,21,23-25,34-38,105-147,151-152,170,224,257,290,366,412,436
+apps/backend/tests/community/adapters/http/agentswarm/test_auth_principal_gate.py
+  s_aa83b179051f39::t_0ecad2feb83964 1-200
+  s_aa83b179051f39::t_e3f5541ac7f3b7 201-203
+apps/backend/tests/community/adapters/http/agentswarm/test_authorization_surface.py
+  s_aa83b179051f39::t_0d3a654bfc58e1 31-33,122,571,650
+apps/backend/tests/community/adapters/http/agentswarm/conftest.py
+  s_aa83b179051f39::t_535be890b1c43a 1-76
+apps/backend/src/agentclaw/community/adapters/http/agentswarm/router.py
+  s_aa83b179051f39::t_c40dc27f0e3bd7 125
+  s_aa83b179051f39::t_993230f3d19130 3-11,16-19
+  s_4d40fa54b723b4::t_d35f431ea8ce47 296,320,341,348,358,362,366,370,374,380,389,396,408,412,422,430,432,437,440,450,453,461,481,496,502,505,507,517,588,792,797,804,812,817,827,830,846,849,859,862,894,900,909,918,926,931,941,945,949
+  s_aa83b179051f39::t_a6f2a565bf9be2 108-111
+  s_aa83b179051f39::t_a2986a4bbc898c 133-136
+apps/backend/tests/community/adapters/http/agentswarm/test_identity_source_http.py
+  s_aa83b179051f39::t_bf9794dae76170 17,19,29-79,125,132,203,209
+apps/backend/tests/community/adapters/http/agentswarm/test_http_adapter.py
+  s_aa83b179051f39::t_2f242273293393 29-32,195,199,204,795,800,805-807,812-814,817-823
+apps/backend/tests/community/adapters/http/agentswarm/test_definition_routes.py
+  s_aa83b179051f39::t_0df32803b4648e 26-28,110,115
+apps/backend/tests/community/adapters/http/agentswarm/test_bot_ref_roster.py
+  s_aa83b179051f39::t_99fed504c4f8c1 47-49,156
+apps/backend/tests/community/core/agentswarm/repository/audit/test_authz_audit.py
+  s_aa83b179051f39::t_c9a4612de067d5 40-42,303,306,310,315,320,332,342,353,363,374,384,396,406,411
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4d3715930e1309f8d7e18829843395bc3f7b4144",
+  "prompts": {},
+  "sessions": {
+    "s_4d40fa54b723b4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6c48a3fc-f552-41be-a978-95738e048a41",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    },
+    "s_aa83b179051f39": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cabbc0b5-660f-4a7b-adfc-070e5e54c2d9",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0ecad2feb83964": 1,
+    "t_535be890b1c43a": 1,
+    "t_993230f3d19130": 1,
+    "t_a2986a4bbc898c": 1,
+    "t_a6f2a565bf9be2": 1,
+    "t_c40dc27f0e3bd7": 1
+  }
+}

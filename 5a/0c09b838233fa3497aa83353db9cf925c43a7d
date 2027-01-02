@@ -1,0 +1,18 @@
+apps/evolverun/clawweb/public/shared/server/db.ts
+  h_bb3ca6fb13c5df 220-224
+apps/evolverun/clawweb/public/shared/server/schema-guardian-rsi.ts
+  h_bb3ca6fb13c5df 172
+apps/evolverun/clawweb/public/shared/server/schema-types.ts
+  h_bb3ca6fb13c5df 19-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "5a0c09b838233fa3497aa83353db9cf925c43a7d",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

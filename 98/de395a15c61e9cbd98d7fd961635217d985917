@@ -1,0 +1,29 @@
+apps/frontend/src/components/Panels/__tests__/bootstrap.test.ts
+  s_bd562cc6f85fb9::t_5a6105da8d943d 1-36
+apps/frontend/src/components/Panels/bootstrap.ts
+  s_bd562cc6f85fb9::t_ca71039fce4138 11,52
+apps/frontend/src/components/Panels/__tests__/legacyWorkflowCards.test.ts
+  s_bd562cc6f85fb9::t_d2e27e72f5a72e 1-78
+apps/frontend/src/components/Panels/legacyWorkflowCards.ts
+  s_bd562cc6f85fb9::t_ae1b43a668ddc1 1-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "98de395a15c61e9cbd98d7fd961635217d985917",
+  "prompts": {},
+  "sessions": {
+    "s_bd562cc6f85fb9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fe3-0d4b-7292-9e50-67d7fca512e5",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5a6105da8d943d": 46,
+    "t_ca71039fce4138": 46
+  }
+}

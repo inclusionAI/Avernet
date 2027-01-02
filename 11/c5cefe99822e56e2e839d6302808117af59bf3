@@ -1,0 +1,22 @@
+apps/baas/tests/unit/core/service/bot_run/test_bot_run_executor.py
+  s_87e9847fa4747f::t_763fdf9cad789d 1118-1176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "11c5cefe99822e56e2e839d6302808117af59bf3",
+  "prompts": {},
+  "sessions": {
+    "s_87e9847fa4747f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4a5becb5-23d6-40c1-aa27-cf69618a99dc",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_763fdf9cad789d": 1
+  }
+}

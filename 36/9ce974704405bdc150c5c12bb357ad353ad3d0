@@ -1,0 +1,31 @@
+apps/bcs/crates/services/bcs-collaboration-runtime/src/runtime/completion.rs
+  s_1a0d405dd108ab::t_8841db1d5e61ce 256-259
+apps/bcs/crates/services/bcs-collaboration-store/tests/mysql_store/definitions.rs
+  s_1a0d405dd108ab::t_24a1d985240221 50-89
+  s_1a0d405dd108ab::t_60185c5b5bf48f 49
+apps/bcs/crates/services/bcs-collaboration-store/src/sql_definition.rs
+  s_1a0d405dd108ab::t_d82f2e203848fb 362-367,371-372,377-399,446
+  s_1a0d405dd108ab::t_6c9c31540248d7 373-376
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/collaboration.rs
+  s_1a0d405dd108ab::t_17477e4c03adee 232-249
+apps/bcs/crates/services/bcs-collaboration-runtime/src/runtime/recovery.rs
+  s_1a0d405dd108ab::t_ffb693db6b597d 9-11
+apps/bcs/crates/services/bcs-collaboration-store/src/run_snapshot_cache.rs
+  s_1a0d405dd108ab::t_fb2bbb84178298 110-112,117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "369ce974704405bdc150c5c12bb357ad353ad3d0",
+  "prompts": {},
+  "sessions": {
+    "s_1a0d405dd108ab": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3351e412-1876-40f6-a570-19026a100f48",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    }
+  }
+}

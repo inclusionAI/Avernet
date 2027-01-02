@@ -1,0 +1,44 @@
+autocoding/skills/teamclaw-verifier/references/vm-funnel.md
+  s_944b7d03e60cf5::t_a35b8f955326a0 37,39,43,45
+autocoding/skills/teamclaw-verifier/tests/test_v12_vm.py
+  s_944b7d03e60cf5::t_f31d53d06bb9ed 45-46,59
+autocoding/skills/teamclaw-verifier/tests/test_review_fixes.py
+  s_944b7d03e60cf5::t_f31d53d06bb9ed 1-105
+autocoding/skills/teamclaw-verifier/references/contract.md
+  s_944b7d03e60cf5::t_a35b8f955326a0 36,38
+autocoding/skills/teamclaw-verifier/scripts/verifier/blast_radius.py
+  s_944b7d03e60cf5::t_89192650d1e547 310-311,314-316
+autocoding/skills/teamclaw-verifier/scripts/verifier/remote_vm_funnel.py
+  s_944b7d03e60cf5::t_80b5aa67ad18fd 181,200,202-217
+autocoding/skills/teamclaw-verifier/scripts/verifier/report.py
+  s_944b7d03e60cf5::t_40e695a57169d9 8-17,107
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_images.py
+  s_944b7d03e60cf5::t_7302914cd9023c 105-115,118-131
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_tests.py
+  s_944b7d03e60cf5::t_d0208be5da50ca 9-10,46,50-65,96-101,105-107,109,131-144,153-163,179
+autocoding/skills/teamclaw-verifier/tests/test_v12_transport.py
+  s_944b7d03e60cf5::t_bdd210ae5bbe64 95,103-114,117-148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "26b660dd5407117725660e4170ac31b2f049abe0",
+  "prompts": {},
+  "sessions": {
+    "s_944b7d03e60cf5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2658e-fda3-7633-8195-7f1df541e731",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_10992d9ceb9215": 1,
+    "t_a35b8f955326a0": 1,
+    "t_f31d53d06bb9ed": 1,
+    "t_f3fc6ceafc3a47": 1,
+    "t_f60c4895a0ce51": 1
+  }
+}

@@ -1,0 +1,24 @@
+simulator/AGENTS.md
+  h_a129abc57ede46 183
+simulator/docs/colima-k3s.md
+  h_a129abc57ede46 44
+simulator/justfile
+  h_a129abc57ede46 105-107
+simulator/scripts/cluster/native-k3s.sh
+  h_a129abc57ede46 228-293,370-377,433
+simulator/scripts/help.sh
+  h_a129abc57ede46 279
+simulator/scripts/tests/test_native_k3s.py
+  h_a129abc57ede46 98-108,172-206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "6d20853ef8962c51f783fa597add4d927644f1bb",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

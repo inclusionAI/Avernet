@@ -1,0 +1,26 @@
+apps/evolverun/clawweb/public/app/clawweb/server/public-bootstrap.ts
+  s_5858b2b1fcf6c6::t_1bad979e579d31 529-536,542-547
+  s_5858b2b1fcf6c6::t_aca8cd17c7508e 384-403
+  s_5858b2b1fcf6c6::t_aa80f28c72d451 404-405
+  s_5858b2b1fcf6c6::t_9cb328d8564b3c 526-528,548-549
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/public-insight-principal.test.ts
+  s_5858b2b1fcf6c6::t_cb93b706ca558c 674-677
+  s_5858b2b1fcf6c6::t_2f21e08d642edc 639-654,669,682-690,693,695-698
+  s_5858b2b1fcf6c6::t_ef29fc7ffbff53 635
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "39eb2a182b3365b633d0afd9ad4373b1dcdc74c3",
+  "prompts": {},
+  "sessions": {
+    "s_5858b2b1fcf6c6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1c51104e-044d-4c9b-8e38-1708c0c5ff2e",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    }
+  }
+}

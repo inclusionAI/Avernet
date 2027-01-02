@@ -1,0 +1,16 @@
+.github/workflows/singlebox-coverage.yml
+  h_9d7cfd405752f5 113-115
+singlebox/ci/tests/test_singlebox_coverage_workflow.py
+  h_9d7cfd405752f5 63-71,73,84-87,107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "128869ef642a6e7f7b206752ea8a9ac76db73bf9",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

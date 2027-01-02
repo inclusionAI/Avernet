@@ -1,0 +1,25 @@
+apps/bcs-internal/configs/bcs-config.toml
+  s_178d917498defc::t_fc757256b04de0 48-63
+apps/bcs-internal/README.md
+  s_178d917498defc::t_d3c8f2996933d2 13-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "24b00444cb501001b7de82a577133cf6f3b3b16c",
+  "prompts": {},
+  "sessions": {
+    "s_178d917498defc": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "c91f58b9-3a72-4db8-80f1-e2f29e91f177",
+        "model": "glink/GLM-5.3:glink_domestic"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_d3c8f2996933d2": 3,
+    "t_fc757256b04de0": 3
+  }
+}

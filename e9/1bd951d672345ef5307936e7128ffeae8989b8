@@ -1,0 +1,23 @@
+apps/bcs/scripts/e2e-test/e2e.sh
+  s_155a3db811967d::t_2e3d468b1f265b 108
+apps/bcs/scripts/e2e-test/log_rotation_story.py
+  s_155a3db811967d::t_62e56a6517ff22 1-163
+apps/bcs/scripts/e2e-test/log_rotation_story.sh
+  s_155a3db811967d::t_bb83db7281498b 1-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e91bd951d672345ef5307936e7128ffeae8989b8",
+  "prompts": {},
+  "sessions": {
+    "s_155a3db811967d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a216a8-a18f-7290-a635-da819381e74a",
+        "model": "GLM-5.3"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

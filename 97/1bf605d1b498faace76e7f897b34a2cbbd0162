@@ -1,0 +1,98 @@
+autocoding/skills/teamclaw-verifier/tests/test_policy.py
+  s_83b2e56badabce::t_a503202c7655cf 18,90
+autocoding/skills/teamclaw-verifier/scripts/verifier/red_green.py
+  s_83b2e56badabce::t_f5ab9db3283a3e 3,22-44,53,79-83,85-92,99,113-114
+autocoding/skills/teamclaw-verifier/SKILL.md
+  s_83b2e56badabce::t_212d9e0950df73 6,11-12,15
+autocoding/skills/teamclaw-verifier/scripts/verifier.py
+  s_83b2e56badabce::t_8e6b8f0312a6ff 37-38,65-76,78-81
+autocoding/skills/teamclaw-verifier/tests/test_cli_and_standalone.py
+  s_83b2e56badabce::t_bb4b605d18b3ea 68-85
+  s_83b2e56badabce::t_a503202c7655cf 38-41,52,55,57,59
+autocoding/skills/teamclaw-verifier/scripts/verifier/diff_audit.py
+  s_83b2e56badabce::t_7ca7fbd7a1337d 44,46-59,63-64,66,104-107,112,123-124,128-133,136-137,141-153,158-161,163
+  s_ae49b3cca52f00::t_ec949117882808 165
+autocoding/skills/teamclaw-verifier/references/contract.md
+  s_83b2e56badabce::t_212d9e0950df73 1,3,7,9-11,13-17,29,35-36
+autocoding/skills/teamclaw-verifier/tests/test_v11_contract_report.py
+  s_83b2e56badabce::t_d35f70bddb670b 1-59
+autocoding/skills/teamclaw-verifier/tests/test_diff_audit.py
+  s_83b2e56badabce::t_a503202c7655cf 26
+autocoding/skills/teamclaw-verifier/scripts/verifier/policy.py
+  s_83b2e56badabce::t_8e6b8f0312a6ff 4-6,11-12,24-25,27-29,35-42,56-57,60-62,106-107,111-113,115-119,154-158
+  s_83b2e56badabce::t_427e43847b3a8d 144
+autocoding/skills/teamclaw-verifier/tests/test_v11_diff_scope.py
+  s_83b2e56badabce::t_b5f45e398110f9 1-119
+  s_ae49b3cca52f00::t_e9c32dcb8fd60a 120-124
+autocoding/skills/teamclaw-verifier/scripts/verifier/report.py
+  s_83b2e56badabce::t_427e43847b3a8d 1-14,18-19,21-25,27,29-57
+  s_ae49b3cca52f00::t_efd8e3a18cf274 58-60
+autocoding/skills/teamclaw-verifier/assets/evidence.example.json
+  s_83b2e56badabce::t_a503202c7655cf 15-17,40-46,55-64,102-103,105-115
+autocoding/skills/teamclaw-pr-debate/scripts/verification_verdict.py
+  s_83b2e56badabce::t_7bdde2f468b770 3,12-16
+autocoding/skills/teamclaw-pr-debate/tests/test_verifier_finish.py
+  s_83b2e56badabce::t_bb4b605d18b3ea 39-54
+autocoding/skills/teamclaw-verifier/scripts/verifier/e2e_audit.py
+  s_83b2e56badabce::t_2fa711bb8cd1c9 1-2,5,7,9-107,109-114,116-118,122-156,158-169,172,175-185,187-191
+  s_83b2e56badabce::t_2893745a5ffaa2 119-121
+  s_83b2e56badabce::t_14061ddf3512b1 157,170-171,173-174,186
+autocoding/skills/teamclaw-implement/tests/test_verifier_delivery.py
+  s_83b2e56badabce::t_bb4b605d18b3ea 33-47
+autocoding/skills/teamclaw-verifier/tests/conftest.py
+  s_83b2e56badabce::t_a503202c7655cf 15,23
+autocoding/skills/teamclaw-verifier/tests/test_v11_red_green.py
+  s_83b2e56badabce::t_a503202c7655cf 1-115
+autocoding/skills/teamclaw-verifier/scripts/verifier/coverage_audit.py
+  s_83b2e56badabce::t_8e6b8f0312a6ff 112-113
+autocoding/skills/teamclaw-verifier/references/tiering.md
+  s_83b2e56badabce::t_212d9e0950df73 1,7-8,10-11,14,19-20,22-25,29,32-33
+autocoding/skills/teamclaw-implement/scripts/verification_verdict.py
+  s_83b2e56badabce::t_7bdde2f468b770 3,12-16
+autocoding/skills/teamclaw-verifier/tests/test_v11_e2e.py
+  s_83b2e56badabce::t_bb4b605d18b3ea 141-156
+  s_83b2e56badabce::t_d35f70bddb670b 1-140
+  s_83b2e56badabce::t_f018c2f64c4b94 157-159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "971bf605d1b498faace76e7f897b34a2cbbd0162",
+  "prompts": {},
+  "sessions": {
+    "s_83b2e56badabce": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a263fb-6e0d-7092-b193-d7a4a92164f6",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "s_ae49b3cca52f00": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2640c-516f-7893-9606-45ad1d86054f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_14061ddf3512b1": 1,
+    "t_212d9e0950df73": 1,
+    "t_2893745a5ffaa2": 1,
+    "t_2fa711bb8cd1c9": 1,
+    "t_427e43847b3a8d": 1,
+    "t_7bdde2f468b770": 1,
+    "t_7ca7fbd7a1337d": 1,
+    "t_859c97dd258e25": 1,
+    "t_8e6b8f0312a6ff": 1,
+    "t_a503202c7655cf": 1,
+    "t_b5f45e398110f9": 1,
+    "t_bb4b605d18b3ea": 1,
+    "t_d31d9bc03c3eb8": 1,
+    "t_d35f70bddb670b": 1,
+    "t_e995ea6cd3a125": 1,
+    "t_f5ab9db3283a3e": 1
+  }
+}

@@ -1,0 +1,19 @@
+apps/frontend-nextgen/scripts/public-tests.list
+  s_11dc7822d62c7b::t_a8f38ca8c4cfcc 229
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5ac377863cf278295d39fde7cd5f06d4e128ff80",
+  "prompts": {},
+  "sessions": {
+    "s_11dc7822d62c7b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fd3-6d04-7043-865d-216292e01bfd",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

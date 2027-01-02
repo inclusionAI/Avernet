@@ -1,0 +1,25 @@
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/blast_radius.py
+  s_8b90cedbe771af::t_f4576af6d24a97 31-32,126-136,140
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_blast_radius.py
+  s_8b90cedbe771af::t_301bb33ea3a8fc 53,56-61,66-69,234-260
+autocoding/skills/teamclaw-verifier/scripts/verifier/blast_radius.py
+  s_8b90cedbe771af::t_a7b5513ae4000d 31-32,126-136,140
+autocoding/skills/teamclaw-verifier/tests/test_blast_radius.py
+  s_8b90cedbe771af::t_272a707ff10f02 53,56-61,66-69,234-260
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f6530fd96e1a45fcdef7e15b0a2c038c848c811b",
+  "prompts": {},
+  "sessions": {
+    "s_8b90cedbe771af": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28411-4b5f-7ac0-a6a8-510ee562e951",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

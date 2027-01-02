@@ -1,0 +1,134 @@
+apps/frontend-nextgen/test/components/BotWorkshop/BotTable.test.tsx
+  s_8eab816f0821f1::t_0a4ef13a099d22 823
+apps/frontend-nextgen/test/hooks/useBotWorkshop.test.tsx
+  s_8eab816f0821f1::t_d756231734e4f1 60
+apps/frontend-nextgen/scripts/public-tests.list
+  s_650397f2dbbdf1::t_22c0b1ec9941c6 420
+  s_7949a6d999a21d::t_5af11300404835 235
+apps/frontend-nextgen/src/internal/market/hooks/useMarketClis.ts
+  s_9e00427ccf826d::t_82a840a241ebdf 1-4,6,8-10,12,15-21,23-26,28,30-33,36,38-55,57-130,133-136,138-140,142,145
+apps/frontend-nextgen/src/internal/market/components/CliMarketPanel.tsx
+  s_9e00427ccf826d::t_b14ff8d111567a 1-2,14,17-18,20,24-25,29-38,43-49,55-57,59-60,62-66,74-78,81,84,87,91-92,95-101,103,106-110,112-135,137,142,152-158,160-165,167,169,171,173,180-198
+  s_9e00427ccf826d::t_72f640cafb5abb 54
+  s_9e00427ccf826d::t_f3b728aceafd25 41
+  s_9e00427ccf826d::t_ad5b122e4acfb6 102
+  s_9e00427ccf826d::t_66ddaf72196e1f 39-40,42,50-53,58,61,67-73
+apps/frontend-nextgen/src/internal/market/components/MarketPage.tsx
+  s_9e00427ccf826d::t_c0819b82ace9c1 331
+  s_9e00427ccf826d::t_98fef68963d297 278
+  s_9e00427ccf826d::t_fad45f38d6bd5b 210-211,221-223
+  s_9e00427ccf826d::t_b8b5966e5f656a 284-302
+  s_9e00427ccf826d::t_160866d0a6c9c0 3
+  s_9e00427ccf826d::t_a52fe2d6ceb8cc 224
+apps/frontend-nextgen/test/internal/market/components/CliMarket.test.tsx
+  s_9e00427ccf826d::t_1131c6223aee92 110
+  s_9e00427ccf826d::t_dda88084b98d99 153,176,187-189,197
+apps/frontend-nextgen/src/internal/market/components/CliDetailPage.tsx
+  s_9e00427ccf826d::t_bce3550911ee8d 195
+  s_9e00427ccf826d::t_d280b5f6a17ed5 7-9,24-64,90-109,114,125-174,176-194,196,199-201,204-205,207,214-249,293-296,305-308
+apps/frontend-nextgen/test/internal/market/components/MarketPage.gate.test.tsx
+  s_9e00427ccf826d::t_797d8797342193 67-68
+  s_9e00427ccf826d::t_5e6769dcfc5b00 38-39
+  s_9e00427ccf826d::t_ffa95b9304cb53 101-104
+  s_9e00427ccf826d::t_f2f64d701f6426 294-305
+  s_9e00427ccf826d::t_3649a877d1df7f 284,290-291
+  s_9e00427ccf826d::t_8b4c061147527f 293
+apps/frontend-nextgen/src/internal/market/components/MarketHero.tsx
+  s_9e00427ccf826d::t_e53b9bed2e2ca2 23-24,35
+  s_9e00427ccf826d::t_9a1e144fb19597 13
+  s_9e00427ccf826d::t_1b99d4f122b3e9 98-100
+apps/frontend-nextgen/src/internal/market/components/AddToCapabilitySetModal.tsx
+  s_9e00427ccf826d::t_deb8deaee0ab7a 214-217
+  s_9e00427ccf826d::t_db798c76438be2 445
+  s_9e00427ccf826d::t_2d34614c15212e 451,460
+  s_9e00427ccf826d::t_1ac8b5ae3cff92 20
+  s_9e00427ccf826d::t_9b7739dffcd39d 227-228,233
+  s_9e00427ccf826d::t_28d51369637e91 293
+apps/frontend-nextgen/src/internal/market/components/MarketTargetPicker.tsx
+  s_9e00427ccf826d::t_36a8219992bf52 1-7,11,32-33,53-79,82,84-139,157,162-183,186,188-213,216-217,223,247,262-299
+  s_9e00427ccf826d::t_575f126ecfbb74 80-81
+  s_9e00427ccf826d::t_6cd63ccbf7a630 83
+apps/frontend-nextgen/src/internal/market/components/McpMarketPanel.tsx
+  s_9e00427ccf826d::t_6e8b6b17156cc9 3
+  s_9e00427ccf826d::t_dd944d1f432575 107-108
+apps/frontend-nextgen/test/internal/market/components/McpMarketPanel.test.tsx
+  s_9e00427ccf826d::t_4451afdad1c066 63-64
+engine/docker/arca-openclaw/opt/bin/entrypoint.sh
+  h_109ba21d0fda5e 286,298-300,304-308,311-312,319
+engine/docker/arca-openclaw/tests/test_pool_native_entrypoint.py
+  h_109ba21d0fda5e 17,20,42-46,66,104-108,116-120,123-162
+apps/frontend-nextgen/scripts/test-assemble-public-tests.sh
+  s_7949a6d999a21d::t_29d3e9e006fd6c 19,21-28,39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d7f9e3ff3b1689e39b6d4aafe2192445069c73e3",
+  "prompts": {},
+  "humans": {
+    "h_109ba21d0fda5e": {
+      "author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "h_3141242c39a938": {
+      "author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_650397f2dbbdf1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_650397f2dbbdf1",
+        "model": "unknown"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_7949a6d999a21d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2490c-c87a-7f11-a20e-7b73f3181936",
+        "model": "GPT-6.2-SOL"
+      },
+      "human_author": "fudp <dapeng.fdp@antgroup.com>"
+    },
+    "s_8eab816f0821f1": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "4aa8a4fe-7f0f-4dfb-8789-dbea62ffe8f0",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_9e00427ccf826d": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "0fa33e4a-f85c-4d39-897c-1ac62bfc6ad9",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_af50791f9058bb": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "a58ba1f5-bef8-46e1-b884-62d475dc8902",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_e23b1aff6b7ee5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4fa07d13-6143-4f98-aaab-310acd482634",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "chunk.cj <chunk.cj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0a4ef13a099d22": 6,
+    "t_20150fdcccfaab": 2,
+    "t_6d760d881b8ebc": 2,
+    "t_7ef602e9b7ab80": 2,
+    "t_d756231734e4f1": 6,
+    "t_fed0d9af7f4d95": 2
+  }
+}

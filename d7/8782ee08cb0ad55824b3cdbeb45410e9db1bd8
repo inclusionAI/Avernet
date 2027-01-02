@@ -1,0 +1,236 @@
+apps/evolverun/clawweb/README.md
+  h_bb3ca6fb13c5df 23
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/public-run-recovery.test.ts
+  h_bb3ca6fb13c5df 1-148
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/run-recovery-launch-origin.test.ts
+  h_bb3ca6fb13c5df 1-146
+apps/evolverun/clawweb/public/app/clawweb/server/public-bootstrap.ts
+  h_bb3ca6fb13c5df 1,114,143-144,371,405,425,434
+apps/evolverun/clawweb/public/app/clawweb/server/run-recovery-runtime.ts
+  h_bb3ca6fb13c5df 1-59
+apps/evolverun/clawweb/public/modules/clawevolve/server/services/__tests__/baas-intervention.test.ts
+  h_bb3ca6fb13c5df 464-478
+apps/evolverun/clawweb/public/modules/clawevolve/server/services/baas-intervention.ts
+  h_bb3ca6fb13c5df 49-50,296-297
+apps/evolverun/clawweb/public/modules/workflow/docs/run-recovery.md
+  h_bb3ca6fb13c5df 1-140
+apps/evolverun/clawweb/public/modules/workflow/server/contracts/run-subworkflows.ts
+  h_bb3ca6fb13c5df 14
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/pack-operation-migration.test.ts
+  h_bb3ca6fb13c5df 84
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/retry-checkpoint.fixture.ts
+  h_bb3ca6fb13c5df 20
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/retry-epoch.test.ts
+  h_bb3ca6fb13c5df 16-17
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/run-recovery-batch-repository.test.ts
+  h_bb3ca6fb13c5df 1-185
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/run-subworkflows-lineage.test.ts
+  h_bb3ca6fb13c5df 15,20,30,32,34,56,61
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/timeout-write.fixture.ts
+  h_bb3ca6fb13c5df 24-26
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/event-repository.ts
+  h_bb3ca6fb13c5df 6,106-107
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/flow-run-repository.ts
+  h_bb3ca6fb13c5df 4,9,32-38,57,75-76,281-284,292-305,452,456-458,463-465,494,497-504,658-659,661-669
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/flow-run-retry-checkpoint.ts
+  h_bb3ca6fb13c5df 3,73,77,88-95,105-112,117-119
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/node-execution-repository.ts
+  h_bb3ca6fb13c5df 160,162-175,178-183
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/run-recovery-batch-repository.ts
+  h_bb3ca6fb13c5df 1-161
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/run-recovery-retry-admission.ts
+  h_bb3ca6fb13c5df 1-49
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/run-subworkflows-repository.ts
+  h_bb3ca6fb13c5df 18,85
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/console-format-safety.test.ts
+  h_bb3ca6fb13c5df 13,38,41,148,160-161,164-166,170-189
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/fanout-public-operations.test.ts
+  h_bb3ca6fb13c5df 11-12,17,27,29,50-52,54-56,59,61-62,65,70,94,100-105,133-135
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/rerun-lifecycle-stage.test.ts
+  h_bb3ca6fb13c5df 10-21,24-26,30-41,48-49,54-59,63-71,76,81-85,88-101,104-107,109-112,114-115,117-126,128-132,135-140,143-146,149-154,157-163,166-169,172-183,187-192,195-199,202-209,212-220,223-232,235-246,249-256
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/run-execution-record.test.ts
+  h_bb3ca6fb13c5df 368-379
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/run-recovery-batches.test.ts
+  h_bb3ca6fb13c5df 1-89
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/recovery-retry.test.ts
+  h_bb3ca6fb13c5df 1-93
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/retry-resume.test.ts
+  h_bb3ca6fb13c5df 22
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/recovery-retry.ts
+  h_bb3ca6fb13c5df 1-29
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/runs.ts
+  h_bb3ca6fb13c5df 15,65,281-283,688-691
+apps/evolverun/clawweb/public/modules/workflow/server/routes/run-baas-routes.ts
+  h_bb3ca6fb13c5df 4,7,11-14,46-54,58-59,317-320,323-325,328-343,345-363,366-390,392-393,395-396,398-399
+apps/evolverun/clawweb/public/modules/workflow/server/routes/run-recovery-batches.ts
+  h_bb3ca6fb13c5df 1-52
+apps/evolverun/clawweb/public/modules/workflow/server/routes/run-recovery-security.ts
+  h_bb3ca6fb13c5df 1-47
+apps/evolverun/clawweb/public/modules/workflow/server/routes/runs.ts
+  h_bb3ca6fb13c5df 2,87-88,114,340-342
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/rerun-command.test.ts
+  h_bb3ca6fb13c5df 1-144
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/run-recovery-action.test.ts
+  h_bb3ca6fb13c5df 1-125
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/run-recovery-batch.test.ts
+  h_bb3ca6fb13c5df 1-228
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/run-recovery-provenance.test.ts
+  h_bb3ca6fb13c5df 1-54
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/run-subworkflows.test.ts
+  h_bb3ca6fb13c5df 62
+apps/evolverun/clawweb/public/modules/workflow/server/services/rerun-command.ts
+  h_bb3ca6fb13c5df 4,8-9,55,72-255
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-read-http.ts
+  h_bb3ca6fb13c5df 284-286
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-recovery-action.ts
+  h_bb3ca6fb13c5df 1-166
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-recovery-batch/policy.ts
+  h_bb3ca6fb13c5df 1-40
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-recovery-batch/service.ts
+  h_bb3ca6fb13c5df 1-258
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-recovery-batch/source.ts
+  h_bb3ca6fb13c5df 1-138
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-recovery-batch/types.ts
+  h_bb3ca6fb13c5df 1-73
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-recovery-provenance.ts
+  h_bb3ca6fb13c5df 1-135
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-subworkflows-http.ts
+  h_bb3ca6fb13c5df 41
+apps/evolverun/clawweb/public/modules/workflow/web/api/run-recovery.ts
+  h_bb3ca6fb13c5df 1-84
+apps/evolverun/clawweb/public/modules/workflow/web/components/RunSummaryHeader.tsx
+  h_bb3ca6fb13c5df 1-2,5,10-12,15,17,27-33,43,50,52-77,98-99,153,157-169,257-295
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/RunDetailReadOnly.test.tsx
+  h_bb3ca6fb13c5df 10
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/RunMarkers.integration.test.tsx
+  h_bb3ca6fb13c5df 28-29
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/RunSummaryHeaderLaunch.test.tsx
+  h_bb3ca6fb13c5df 13-15,100
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/RunSummaryHeaderRecovery.test.tsx
+  h_bb3ca6fb13c5df 1-203
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/primitives.tsx
+  h_bb3ca6fb13c5df 30,65-67
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-recovery/RecoveryBatchView.tsx
+  h_bb3ca6fb13c5df 1-100
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-recovery/RecoveryScopeForm.tsx
+  h_bb3ca6fb13c5df 1-68
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-recovery/RunRecoveryDialog.tsx
+  h_bb3ca6fb13c5df 1-206
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-recovery/RunRecoveryEntry.tsx
+  h_bb3ca6fb13c5df 1-41
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-recovery/__tests__/RunRecovery.test.tsx
+  h_bb3ca6fb13c5df 1-308
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/OverviewTab.tsx
+  h_bb3ca6fb13c5df 1,5,20,91,120,122-123,204,208,263-273,552,569
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/AnalysisProgress.test.tsx
+  h_bb3ca6fb13c5df 5-6
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/CallbackCompensationOverview.test.tsx
+  h_bb3ca6fb13c5df 1,9,18-21,68,82,88,92-94,99
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/OverviewTabLayout.test.tsx
+  h_bb3ca6fb13c5df 1-3,6,14,24,36-42,108-149
+apps/evolverun/clawweb/public/modules/workflow/web/hooks/useRunRecovery.ts
+  h_bb3ca6fb13c5df 1-64
+apps/evolverun/clawweb/public/modules/workflow/web/hooks/useSingleRunRecovery.ts
+  h_bb3ca6fb13c5df 1-130
+apps/evolverun/clawweb/public/modules/workflow/web/pages/RunDetail.tsx
+  h_bb3ca6fb13c5df 241
+apps/evolverun/clawweb/public/modules/workflow/web/pages/WorkflowRuns.tsx
+  h_bb3ca6fb13c5df 1,4,513,534-535,643,647,668-678
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/WorkflowRunsPurpose.test.tsx
+  h_bb3ca6fb13c5df 1-2,5,9,23-31,33,55-108
+apps/evolverun/clawweb/public/modules/workflow/web/types/run-recovery.ts
+  h_bb3ca6fb13c5df 1-37
+apps/evolverun/clawweb/public/shared/README.md
+  h_bb3ca6fb13c5df 9,20-23
+apps/evolverun/clawweb/public/shared/docs/database-initialization.md
+  h_bb3ca6fb13c5df 10-54
+apps/evolverun/clawweb/public/shared/scripts/sql/migrate_v162_run_recovery_batch_mysql.sql
+  h_bb3ca6fb13c5df 1-17
+apps/evolverun/clawweb/public/shared/scripts/sql/migrate_v163_run_recovery_launch_origin_mysql.sql
+  h_bb3ca6fb13c5df 1-3
+apps/evolverun/clawweb/public/shared/server/__tests__/approval-consumption-migration.test.ts
+  h_bb3ca6fb13c5df 34-35
+apps/evolverun/clawweb/public/shared/server/__tests__/approval-input-snapshot-migration.test.ts
+  h_bb3ca6fb13c5df 13,17,69,91
+apps/evolverun/clawweb/public/shared/server/__tests__/callback-compensation-migration.test.ts
+  h_bb3ca6fb13c5df 98,122,127,177
+apps/evolverun/clawweb/public/shared/server/__tests__/database-init.test.ts
+  h_bb3ca6fb13c5df 38
+apps/evolverun/clawweb/public/shared/server/__tests__/managed-migrations.test.ts
+  h_bb3ca6fb13c5df 9,72,183,207-208,225-226,343,361,466
+apps/evolverun/clawweb/public/shared/server/__tests__/run-recovery-batch-migration.test.ts
+  h_bb3ca6fb13c5df 1-76
+apps/evolverun/clawweb/public/shared/server/__tests__/schema-aistudio-train.test.ts
+  h_bb3ca6fb13c5df 7,44-45,79-80
+apps/evolverun/clawweb/public/shared/server/db/migrations-registry.ts
+  h_bb3ca6fb13c5df 8,13-17,37-41
+apps/evolverun/clawweb/public/shared/server/schema-run-recovery-batch.ts
+  h_bb3ca6fb13c5df 1-67
+apps/evolverun/taskguard/docs/flow-timeout-closeout.md
+  h_bb3ca6fb13c5df 104-113
+apps/evolverun/taskguard/src/command-parser.ts
+  h_bb3ca6fb13c5df 4,307-308,316
+apps/evolverun/taskguard/src/controller.ts
+  h_bb3ca6fb13c5df 5-6,2713-2715,6351-6354,6360,7757,7759-7763,7766-7767,7775,7785,7812-7813
+apps/evolverun/taskguard/src/db/api-client.ts
+  h_bb3ca6fb13c5df 256,262,271,274,296-303,307,337
+apps/evolverun/taskguard/src/db/api-client/types.ts
+  h_bb3ca6fb13c5df 100-101,103
+apps/evolverun/taskguard/src/db/api-repositories/flow-run-api-repository.ts
+  h_bb3ca6fb13c5df 7,13-14,41,223-233
+apps/evolverun/taskguard/src/db/migrations/launch-origin.ts
+  h_bb3ca6fb13c5df 1-33
+apps/evolverun/taskguard/src/db/migrator.ts
+  h_bb3ca6fb13c5df 9,100-101
+apps/evolverun/taskguard/src/db/repositories/flow-run-lifecycle.ts
+  h_bb3ca6fb13c5df 5,35,37,40-43
+apps/evolverun/taskguard/src/db/repositories/flow-run-repository.ts
+  h_bb3ca6fb13c5df 2,12,16,53-58,120,125-126,148,151-158,264-267,318,322,340,346,386,390
+apps/evolverun/taskguard/src/db/repositories/launch-origin.ts
+  h_bb3ca6fb13c5df 1-29
+apps/evolverun/taskguard/src/db/repositories/recovery-retry-admission.ts
+  h_bb3ca6fb13c5df 1-80
+apps/evolverun/taskguard/src/db/repositories/retry-checkpoint.ts
+  h_bb3ca6fb13c5df 2,18-28
+apps/evolverun/taskguard/src/db/repositories/types.ts
+  h_bb3ca6fb13c5df 9,134-135
+apps/evolverun/taskguard/src/db/schema.ts
+  h_bb3ca6fb13c5df 2,896
+apps/evolverun/taskguard/src/db/sqlite-database.ts
+  h_bb3ca6fb13c5df 7,13,25-26,32-34,36-42,44-60,71-74,78-114,118-135,139-145,147
+apps/evolverun/taskguard/src/recovery/manual-retry.ts
+  h_bb3ca6fb13c5df 5,9,14-19
+apps/evolverun/taskguard/src/recovery/retry-request.ts
+  h_bb3ca6fb13c5df 1-55
+apps/evolverun/taskguard/src/recovery/strict-retry.ts
+  h_bb3ca6fb13c5df 1-26
+apps/evolverun/taskguard/src/types.ts
+  h_bb3ca6fb13c5df 2,1882
+apps/evolverun/taskguard/tests/approval-card-persistence.test.ts
+  h_bb3ca6fb13c5df 463,478-479
+apps/evolverun/taskguard/tests/closeout-repositories-http.test.ts
+  h_bb3ca6fb13c5df 3,10,12,17,25-26,31-81
+apps/evolverun/taskguard/tests/closeout-repositories-sqlite.test.ts
+  h_bb3ca6fb13c5df 30-32,185
+apps/evolverun/taskguard/tests/db/approval-card-snapshot-migration.test.ts
+  h_bb3ca6fb13c5df 8,26,55-56,99-101,109-111,267,276
+apps/evolverun/taskguard/tests/db/launch-origin.test.ts
+  h_bb3ca6fb13c5df 1-116
+apps/evolverun/taskguard/tests/db/sqlite-database.test.ts
+  h_bb3ca6fb13c5df 1-89
+apps/evolverun/taskguard/tests/recovery-retry-admission.test.ts
+  h_bb3ca6fb13c5df 1-153
+apps/evolverun/taskguard/tests/recovery-retry-command.test.ts
+  h_bb3ca6fb13c5df 1-155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d78782ee08cb0ad55824b3cdbeb45410e9db1bd8",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

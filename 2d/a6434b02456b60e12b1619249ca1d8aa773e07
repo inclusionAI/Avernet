@@ -1,0 +1,19 @@
+apps/backend/tests/community/repository/skill_center/test_default_skill_allowlist.py
+  s_d5183b28b8e68e::t_19d7784fe9ec9f 289-312
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2da6434b02456b60e12b1619249ca1d8aa773e07",
+  "prompts": {},
+  "sessions": {
+    "s_d5183b28b8e68e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25534-667f-7f70-8a4c-3e88bf5f0018",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

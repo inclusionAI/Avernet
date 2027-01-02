@@ -1,0 +1,36 @@
+apps/evolverun/clawweb/README.md
+  h_bb3ca6fb13c5df 23
+apps/evolverun/clawweb/public/modules/workflow/docs/abnormal-runs-contract.md
+  h_bb3ca6fb13c5df 4-8,12-33,37-71,73,81-88
+apps/evolverun/clawweb/public/modules/workflow/server/contracts/abnormal-runs.ts
+  h_bb3ca6fb13c5df 2,11-13
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/abnormal-run-repository.test.ts
+  h_bb3ca6fb13c5df 2,6,12-17,30-31,41,50,136,199-200,234,237,253-259,262,279,284-496,502-533
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/abnormal-run-repository.ts
+  h_bb3ca6fb13c5df 3,9-15,17,19-22,25-35,41-44,54-59,105-112,118,121-134,140,150-236,239-240,244-267,279-285
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/abnormal-runs.test.ts
+  h_bb3ca6fb13c5df 2,8,19-22,86,105,121-179
+apps/evolverun/clawweb/public/modules/workflow/server/routes/abnormal-runs.ts
+  h_bb3ca6fb13c5df 4-7,23-29,32,34-35,38-41,47-54,68-72,77-79,84-86,97,99-101,104-105
+apps/evolverun/clawweb/public/modules/workflow/server/services/abnormal-run-service.ts
+  h_bb3ca6fb13c5df 1,7-11
+apps/evolverun/clawweb/public/modules/workflow/shared/abnormal-runs.ts
+  h_bb3ca6fb13c5df 1-14,18-22,34-50,56
+apps/evolverun/clawweb/public/modules/workflow/web/api/abnormal-runs.ts
+  h_bb3ca6fb13c5df 2,5-14,16,19-23
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/AbnormalRunsPanel.tsx
+  h_bb3ca6fb13c5df 1,3-7,13,16-23,27-28,32-49,59-66,68-92,95-96,106-158,160-161,166,172-184,199,201,206,212-228,238,242,253-257,261,270,273,277-279,285
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/OverviewTabAbnormalRuns.test.tsx
+  h_bb3ca6fb13c5df 47-54,133,149-347,364,367,374,380,402-408,428-433
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "81b0ee0e5bb09c6aab29b4ec0d0a8a30ce620aeb",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

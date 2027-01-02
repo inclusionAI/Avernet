@@ -1,0 +1,46 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/insight.ts
+  s_6c6e28e20586d8::t_d1296d743dde1d 1014,1018,1024,1035
+  s_6c6e28e20586d8::t_d514f72be42e19 1384
+  s_6c6e28e20586d8::t_23e350efd932a5 1047
+  s_6c6e28e20586d8::t_78df9b6f4f3a8b 214,219
+  s_6c6e28e20586d8::t_be24febaaa844f 76-80,82-86,88-92,99,106-128,131
+  s_6c6e28e20586d8::t_712e69599c67e4 81
+  s_6c6e28e20586d8::t_341b4314b95f30 53-64
+  s_6c6e28e20586d8::t_d3d02b5fb4ed7d 5
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/__tests__/insight.test.ts
+  s_6c6e28e20586d8::t_e3e0bd78b90dbe 1637-1640,1642
+  s_6c6e28e20586d8::t_77c60913fbe624 87-90,94-112,119-184,187-188,208-211
+  s_6c6e28e20586d8::t_5eb5f421c2a925 1583-1587,1591-1611,1622-1636,1641,1643-1675
+  s_6c6e28e20586d8::t_7a085a7e15fa9d 212
+  s_6c6e28e20586d8::t_84e3604f40a56b 1676
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "562241545d6598b7fa3fa8e23c50fee0dcb711ea",
+  "prompts": {},
+  "sessions": {
+    "s_6c6e28e20586d8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c48e6238-2921-4546-a320-f2ec2294e7a2",
+        "model": "GLM-5.2"
+      },
+      "human_author": "r19-bot <r19-bot@local>"
+    }
+  },
+  "trace_turns": {
+    "t_23e350efd932a5": 1,
+    "t_341b4314b95f30": 1,
+    "t_5eb5f421c2a925": 1,
+    "t_712e69599c67e4": 1,
+    "t_77c60913fbe624": 1,
+    "t_78df9b6f4f3a8b": 1,
+    "t_be24febaaa844f": 1,
+    "t_d1296d743dde1d": 1,
+    "t_d3d02b5fb4ed7d": 1,
+    "t_d514f72be42e19": 1,
+    "t_e3e0bd78b90dbe": 1,
+    "t_ef0b52502288ba": 1
+  }
+}

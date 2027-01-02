@@ -1,0 +1,28 @@
+apps/bcs/crates/plugin-api/bcs-db-api/src/lib.rs
+  s_66c36a915baa06::t_6304780776d4c8 104-111,115-117
+  s_66c36a915baa06::t_325227901f9850 288-336,1076
+  s_66c36a915baa06::t_38aa8e190f2691 1077-1093
+  s_66c36a915baa06::t_6703875c949c75 147-174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1275b8f97ac6f5c788de15a5aa037d22fcdf1962",
+  "prompts": {},
+  "sessions": {
+    "s_66c36a915baa06": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a3e4b2e1-09ee-4cf4-b82f-98c64daf306b",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_325227901f9850": 1,
+    "t_38aa8e190f2691": 1,
+    "t_6304780776d4c8": 1,
+    "t_6703875c949c75": 1
+  }
+}

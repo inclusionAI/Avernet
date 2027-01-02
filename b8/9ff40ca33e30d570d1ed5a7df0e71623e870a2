@@ -1,0 +1,34 @@
+apps/bcs/scripts/e2e-test/agentpass_subbots_story.py
+  h_79ce6ccbd9fd24 15-16,23-26,107
+apps/bcs/scripts/e2e-test/caller_config_storage_story.py
+  h_79ce6ccbd9fd24 23,32-35,217,219-220
+apps/bcs/scripts/e2e-test/caller_execution_story.py
+  h_79ce6ccbd9fd24 18,28-29,32-33,460-469,473-475,480-481
+apps/bcs/scripts/e2e-test/custom_binding_story.py
+  h_79ce6ccbd9fd24 9,14-19,102-109,113-114,116-117
+apps/bcs/scripts/e2e-test/delivery_fault_isolation_story.py
+  h_79ce6ccbd9fd24 24,33-36,216-218
+apps/bcs/scripts/e2e-test/fixtures/print-config-default.json
+  h_79ce6ccbd9fd24 1-377
+apps/bcs/scripts/e2e-test/fuse_cards_story.py
+  h_79ce6ccbd9fd24 18,28-31,316,325-328,376-377,381
+apps/bcs/scripts/e2e-test/session_owner_story.py
+  h_79ce6ccbd9fd24 9-10,16-19,34
+apps/bcs/scripts/e2e-test/task_cache_story.py
+  h_79ce6ccbd9fd24 9,14-18,41-48,53,55-56
+apps/bcs/scripts/test_local_auth_launchers.py
+  h_79ce6ccbd9fd24 1-55,57-200,211-316,319-324,326-368
+singlebox/compat/bailian/e2e.py
+  h_79ce6ccbd9fd24 10,17-20,113,118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b89ff40ca33e30d570d1ed5a7df0e71623e870a2",
+  "prompts": {},
+  "humans": {
+    "h_79ce6ccbd9fd24": {
+      "author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}

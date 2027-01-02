@@ -1,0 +1,62 @@
+apps/bcs/crates/services/bcs-bot/tests/agent_code_column_lookup.rs
+  s_fd1dc2ff44584c::t_3267cdf581e35e 323-326,328,333,336-365,376-382
+apps/bcs/specs/2026-09-22-bot-self-lookup/spec.md
+  s_fd1dc2ff44584c::t_9ad9844bb8266d 39-50,94-96,101-103
+apps/bcs/crates/services/bcs-bot-store/tests/conformance_agent_registration.rs
+  s_fd1dc2ff44584c::t_a3f88aba7a76e6 200-221,223-227,230-259,268,274-282,292-294,296-303,305-315,318-338,342-368,386-389
+apps/bcs/docs/agent-code-column-lookup-rollout.md
+  s_fd1dc2ff44584c::t_658f971c3552fa 31-54,82-87,116-118,165-166
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/bot_repo_port.rs
+  s_fd1dc2ff44584c::t_0af985e2b856d1 103
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/actor_ops.rs
+  s_fd1dc2ff44584c::t_ac799807fcf1d4 122-178
+apps/bcs/crates/bootstrap/bcs/src/server/ws_dispatch.rs
+  s_fd1dc2ff44584c::t_c15873e168fa53 206-444
+apps/bcs/crates/tools/bcs-admin/src/migrate_mysql_chain_tests.rs
+  s_fd1dc2ff44584c::t_75e994b0e00b12 240
+  s_fd1dc2ff44584c::t_50747fe807a6d7 459-548,564,578-585,587,592-600,602-628,638-648,651-652,655-662,664,669-853
+  s_4c7688e94ab93f::t_71a978a8c93f9f 854
+apps/bcs/crates/bootstrap/bcs/tests/e2e_ensure_agent_code_preservation.rs
+  s_fd1dc2ff44584c::t_f0434bfa2a67c1 551-555
+  s_fd1dc2ff44584c::t_24a1f03abd860a 308-320,322
+apps/bcs/crates/services/bcs-bot-store/CONTEXT.md
+  s_fd1dc2ff44584c::t_43330eaf1edfbf 29-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "200c4612f9c359c29a28eba1b407dbbacc9a1e86",
+  "prompts": {},
+  "sessions": {
+    "s_4c7688e94ab93f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c480-4b2c-7213-b143-f34249b38828",
+        "model": "DeepSeek-V4.1-Flash-1214"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    },
+    "s_fd1dc2ff44584c": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "1523c6b1-17dd-4c02-b481-5aa86691e828",
+        "model": "gemini-4-neon-high"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0af985e2b856d1": 1,
+    "t_24a1f03abd860a": 1,
+    "t_3267cdf581e35e": 1,
+    "t_43330eaf1edfbf": 1,
+    "t_50747fe807a6d7": 1,
+    "t_658f971c3552fa": 1,
+    "t_75e994b0e00b12": 1,
+    "t_9ad9844bb8266d": 1,
+    "t_a3f88aba7a76e6": 1,
+    "t_ac799807fcf1d4": 1,
+    "t_c15873e168fa53": 1,
+    "t_f0434bfa2a67c1": 1
+  }
+}

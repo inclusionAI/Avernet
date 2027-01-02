@@ -1,0 +1,31 @@
+apps/bcs-internal/crates/plugins/bcs-sofa-services/src/agent_card_management/provider_registration.rs
+  s_eb6bd30f028bec::t_7b0532eab283c9 55,91,117-121,161-163,174-176
+apps/bcs-internal/crates/plugins/bcs-sofa-services/tests/a2a/catalog_labels.rs
+  s_eb6bd30f028bec::t_db30d0650eea11 202-234
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/requirements/typed-agent-catalog-label-management/spec.md
+  s_eb6bd30f028bec::t_758220e28ec98c 46-63
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/validation.md
+  s_eb6bd30f028bec::t_4c050474bca09a 481-488
+apps/bcs-internal/tests/catalog_labels/preparation.rs
+  s_eb6bd30f028bec::t_5060e25beb4d1a 159,172,210,277-301
+apps/gateway/configs/schemas/bcn.openapi.json
+  s_eb6bd30f028bec::t_18d86140f26d36 1
+apps/gateway/tests/unit/scripts/test_bcn_catalog_labels.py
+  s_eb6bd30f028bec::t_073a63047fda02 1-108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "46939dc3a725d9fb57b15ad30b45c33e1fa8daf4",
+  "prompts": {},
+  "sessions": {
+    "s_eb6bd30f028bec": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f293-4675-7482-9279-64ba3e6e1384",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "仰望 <lifang.shen@antgroup.com>"
+    }
+  }
+}

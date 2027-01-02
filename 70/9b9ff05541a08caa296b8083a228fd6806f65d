@@ -1,0 +1,14 @@
+apps/bcs-internal/Cargo.lock
+  h_8cf115709f234f 2735
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "709b9ff05541a08caa296b8083a228fd6806f65d",
+  "prompts": {},
+  "humans": {
+    "h_8cf115709f234f": {
+      "author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}

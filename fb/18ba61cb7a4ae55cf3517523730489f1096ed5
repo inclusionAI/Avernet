@@ -1,0 +1,41 @@
+apps/backend/tests/community/core/skill_center/services/test_skill_batch_sync_service.py
+  s_620050b82c0d2a::t_eeb879e6328f8f 13
+  s_620050b82c0d2a::t_2175ec0678210d 129-147
+  s_620050b82c0d2a::t_e1f01a103212f6 263-280
+apps/backend/tests/community/core/skill_center/services/test_skill_publish_service.py
+  s_620050b82c0d2a::t_ab7dae9a250f58 252-274
+  s_620050b82c0d2a::t_4c92f08ee7ac76 22
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_publish_service.py
+  s_620050b82c0d2a::t_61f3b4717487a7 113
+  s_620050b82c0d2a::t_617e7bf4482d92 27
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_batch_sync_service.py
+  s_620050b82c0d2a::t_09f5f58ef8114a 24
+  s_620050b82c0d2a::t_7aa159119cd570 499
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fb18ba61cb7a4ae55cf3517523730489f1096ed5",
+  "prompts": {},
+  "sessions": {
+    "s_620050b82c0d2a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0f5c2fbd-e52f-4348-9c1b-77ef0892605b",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_09f5f58ef8114a": 1,
+    "t_2175ec0678210d": 1,
+    "t_4c92f08ee7ac76": 1,
+    "t_617e7bf4482d92": 1,
+    "t_61f3b4717487a7": 1,
+    "t_7aa159119cd570": 1,
+    "t_ab7dae9a250f58": 1,
+    "t_e1f01a103212f6": 1,
+    "t_eeb879e6328f8f": 1
+  }
+}

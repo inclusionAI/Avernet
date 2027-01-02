@@ -1,0 +1,40 @@
+src/mobile/android/app/src/main/AndroidManifest.xml
+  h_f0e9a87bc3eaea 23-24
+src/mobile/lib/main.dart
+  h_f0e9a87bc3eaea 16,101-102
+src/mobile/lib/pages/message_list_page.dart
+  h_f0e9a87bc3eaea 1,18-20,88-92
+src/mobile/lib/services/bot_chat_service.dart
+  h_f0e9a87bc3eaea 14,24,4345-4355,4422-4427,4690-4700
+src/mobile/lib/services/push_register_service.dart
+  h_f0e9a87bc3eaea 1-121
+src/mobile/lib/services/system_notification_service.dart
+  h_f0e9a87bc3eaea 1-239
+src/mobile/lib/services/teclaw_service.dart
+  h_f0e9a87bc3eaea 21-22,1113-1121
+src/mobile/lib/utils/deep_link.dart
+  h_f0e9a87bc3eaea 1-141
+src/mobile/lib/utils/deep_link_navigator.dart
+  h_f0e9a87bc3eaea 1-95
+src/mobile/lib/utils/notification_policy.dart
+  h_f0e9a87bc3eaea 1-46
+src/mobile/pubspec.lock
+  h_f0e9a87bc3eaea 387
+src/mobile/pubspec.yaml
+  h_f0e9a87bc3eaea 78-79
+src/mobile/test/utils/deep_link_test.dart
+  h_f0e9a87bc3eaea 1-67
+src/mobile/test/utils/notification_policy_test.dart
+  h_f0e9a87bc3eaea 1-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6c14578001d4cca2d267286c4a02f97aec645a28",
+  "prompts": {},
+  "humans": {
+    "h_f0e9a87bc3eaea": {
+      "author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}

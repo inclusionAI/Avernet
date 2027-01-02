@@ -1,0 +1,67 @@
+src/ecb/ecb/infrastructure/task_benchmark/task_monitor/fact_store.py
+  s_a5b1c64091353d::t_2a1e21713358c7 148,160-163,169-170,173-176,224,237-238,259-262,271,277-279
+src/ecb/tests/infrastructure/task_benchmark/task_monitor/test_task_monitor_fact_store.py
+  s_a5b1c64091353d::t_5b9d4baff03a41 2,88-89,101-102,106,110-111,122,169-170,193,208-221,249-251,265
+  s_a5b1c64091353d::t_92c5ddf205a83b 100
+src/ecb/tests/application/task_benchmark/task_monitor/test_task_monitor_service.py
+  s_a5b1c64091353d::t_92c5ddf205a83b 118-121,197
+  s_a5b1c64091353d::t_f3e7e44edba6c8 92,143,146,153-155,167,193,195,306,309,341
+src/ecb/ecb/infrastructure/task_benchmark/task_monitor/source.py
+  s_a5b1c64091353d::t_16b2ab0f8233ef 6,132-133,239-240,245-263
+  s_a5b1c64091353d::t_d0f43f25393622 264
+src/ecb/ecb/domain/task_benchmark/task_monitor/models.py
+  s_a5b1c64091353d::t_16b2ab0f8233ef 65-66,74-76,88-99
+src/ecb/ecb/application/task_benchmark/task_monitor/service.py
+  s_a5b1c64091353d::t_f14d8d1a6e4ef1 139-147,174,176-181,187,207
+  s_a5b1c64091353d::t_fce0df3a617743 274
+  s_a5b1c64091353d::t_9f8dfb5ff7f594 228-229
+  s_a5b1c64091353d::t_c3f9048d3dbb23 221
+  s_a5b1c64091353d::t_c1b3d97e180827 26,131-136,154,201-203,206,212-220,222-227,230-273,275-279
+  s_a5b1c64091353d::t_238b6dfd1784fb 280
+src/ecb/tests/infrastructure/task_benchmark/task_monitor/test_task_monitor_source.py
+  s_a5b1c64091353d::t_2511ae931a1bb1 73,130,135-136,147,200-202
+  s_a5b1c64091353d::t_75bf2732a9369a 353-357,359-367
+  s_a5b1c64091353d::t_ec06685450be5c 1,358
+src/ecb/ecb/infrastructure/database/migrations/V037__task_monitor_task_view_details.sql
+  s_a5b1c64091353d::t_f0148b888a66df 1-2,5-10,15,18-20,24-25,28-34
+  s_a5b1c64091353d::t_e5ab64749a04ca 11-14
+  s_a5b1c64091353d::t_878756a84a80e8 16-17,21-23,26-27
+  s_a5b1c64091353d::t_a5927bbb2b26b9 3-4
+src/ecb/docs/task_benchmark/TASK_MONITOR.md
+  s_a5b1c64091353d::t_e5ab64749a04ca 10-11,16-18,28,35,73,102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c1b3b4940c0dd15a26c47588e1be828afabb9bb4",
+  "prompts": {},
+  "sessions": {
+    "s_a5b1c64091353d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e88-ab6d-72d2-b012-1475d61b6e6b",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_16b2ab0f8233ef": 76,
+    "t_2511ae931a1bb1": 76,
+    "t_2a1e21713358c7": 76,
+    "t_5b9d4baff03a41": 76,
+    "t_75bf2732a9369a": 76,
+    "t_878756a84a80e8": 76,
+    "t_92c5ddf205a83b": 76,
+    "t_9f8dfb5ff7f594": 76,
+    "t_a5927bbb2b26b9": 76,
+    "t_c1b3d97e180827": 76,
+    "t_c3f9048d3dbb23": 76,
+    "t_e5ab64749a04ca": 76,
+    "t_ec06685450be5c": 76,
+    "t_f0148b888a66df": 76,
+    "t_f14d8d1a6e4ef1": 76,
+    "t_f3e7e44edba6c8": 76,
+    "t_fce0df3a617743": 76
+  }
+}

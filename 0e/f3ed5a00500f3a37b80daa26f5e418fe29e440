@@ -1,0 +1,21 @@
+apps/backend/tests/community/adapters/http/openapi_v1/test_conversation_caller_recovery.py
+  s_abdb1570177d4b::t_54b6a3c2ff2620 1-150
+apps/backend/tests/community/core/expert_chat/services/test_conversation_caller_recovery.py
+  s_abdb1570177d4b::t_a7f779957e77e5 78-148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "0ef3ed5a00500f3a37b80daa26f5e418fe29e440",
+  "prompts": {},
+  "sessions": {
+    "s_abdb1570177d4b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0b282-ff28-7120-9bb4-93105473a49e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  }
+}

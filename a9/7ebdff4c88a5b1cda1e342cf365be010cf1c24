@@ -1,0 +1,76 @@
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_mount_bridge.py
+  h_7a798d84ef6599 436,442,489,493,499-504,521
+apps/backend/tests/corp/plugins/prod/test_rsi_mount_bridge.py
+  h_7a798d84ef6599 337,349-350,357-369,540
+apps/bcs-internal/bcn-configs/agent-card-template-dev.toml
+  h_7a798d84ef6599 1-3
+apps/bcs-internal/bcn-configs/agent-card-template-gray.toml
+  h_7a798d84ef6599 1-3
+apps/bcs-internal/bcn-configs/agent-card-template-local.toml
+  h_7a798d84ef6599 1-3
+apps/bcs-internal/bcn-configs/agent-card-template-pre.toml
+  h_7a798d84ef6599 1-3
+apps/bcs-internal/bcn-configs/agent-card-template-prod.toml
+  h_7a798d84ef6599 1-3
+apps/bcs-internal/configs/agent-card-template-dev.toml
+  h_7a798d84ef6599 1-3
+apps/bcs-internal/configs/agent-card-template-gray.toml
+  h_7a798d84ef6599 1-3
+apps/bcs-internal/configs/agent-card-template-local.toml
+  h_7a798d84ef6599 1-3
+apps/bcs-internal/configs/agent-card-template-pre.toml
+  h_7a798d84ef6599 1-3
+apps/bcs-internal/configs/agent-card-template-prod.toml
+  h_7a798d84ef6599 1-3
+apps/bcs-internal/configs/bcs-config.toml
+  h_7a798d84ef6599 362
+apps/bcs-internal/crates/bootstrap/bcs-internal/tests/agentcard_profile_config.rs
+  h_7a798d84ef6599 1-79
+apps/bcs-internal/docs/flows/README.md
+  h_7a798d84ef6599 19-20
+apps/bcs-internal/docs/flows/agentcard-profile-generation.md
+  h_7a798d84ef6599 1-82
+apps/bcs-internal/tests/test_sofa_rpc_packaging.py
+  h_7a798d84ef6599 329-357
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/SKILL.md
+  h_7a798d84ef6599 20-21
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/scripts/runtime_repair/protocol.py
+  h_7a798d84ef6599 51-56
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/tests/test_runtime_repair.py
+  h_7a798d84ef6599 14,340-372
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/tool_bridge.py
+  h_7a798d84ef6599 13,94-95,98-107,150-152
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/tool_schemas.py
+  h_7a798d84ef6599 6
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/tool_validation.py
+  h_7a798d84ef6599 103,152,155-156,159
+apps/evolverun/clawweb/README.md
+  h_7a798d84ef6599 61
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/approval-cards.fixture.ts
+  h_7a798d84ef6599 1-20
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/approval-ready-polling-composition.test.ts
+  h_7a798d84ef6599 15,21,96,100,107-108,119,130-135,137-138,140,142-143,145-159,164-177,186-187,191,193,197-200,207,209-215,217,224-238,240-250
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/approval-workbench-gateway.test.ts
+  h_7a798d84ef6599 4,7,9,14,59-81,107,126,135,167,243
+apps/evolverun/clawweb/internal/modules/archive/src/components/AppConfigPanel.tsx
+  h_7a798d84ef6599 234-236
+apps/evolverun/clawweb/internal/modules/archive/src/components/__tests__/AppConfigPanel.integration.test.tsx
+  h_7a798d84ef6599 26,68-70,74
+apps/evolverun/clawweb/internal/modules/archive/src/components/__tests__/AppConfigPanel.test.tsx
+  h_7a798d84ef6599 182-183
+apps/evolverun/clawweb/internal/modules/archive/src/components/app-config/README.md
+  h_7a798d84ef6599 30-33,39-40,46-50,87-88
+submodules/avernet
+  h_7a798d84ef6599 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "a97ebdff4c88a5b1cda1e342cf365be010cf1c24",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

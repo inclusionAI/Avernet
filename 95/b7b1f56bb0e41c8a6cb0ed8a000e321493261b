@@ -1,0 +1,27 @@
+singlebox/modules/backend.sh
+  s_d7631449f99e68::t_89d4e04dee4072 212-217
+singlebox/ci/tests/test_backend_readiness_budget.py
+  s_d7631449f99e68::t_4c97103cc1cfaf 1-73
+singlebox/ci/singlebox_coverage.sh
+  s_d7631449f99e68::t_89d4e04dee4072 381
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "95b7b1f56bb0e41c8a6cb0ed8a000e321493261b",
+  "prompts": {},
+  "sessions": {
+    "s_d7631449f99e68": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a277c6-8a78-7d00-bcde-804b03b4d6ae",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4c97103cc1cfaf": 1,
+    "t_89d4e04dee4072": 1
+  }
+}

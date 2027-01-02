@@ -1,0 +1,24 @@
+apps/bcs/crates/bootstrap/bcs/tests/provider_downlink/fixed_loop_live.rs
+  s_3c97c2f93bc105::t_ed9a2e12006e1d 285-286
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "d68884304bdc4fc64edd625132b83a7b33c0bf12",
+  "prompts": {},
+  "sessions": {
+    "s_3c97c2f93bc105": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a61a-b6e3-7d00-b511-9a3bfaf55f43",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_a74113dba8e84c": 47,
+    "t_a80f07e4ff48d8": 48,
+    "t_ed9a2e12006e1d": 48
+  }
+}

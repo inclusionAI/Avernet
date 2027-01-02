@@ -1,0 +1,18 @@
+apps/evolverun/clawweb/docs/workflow-management-browser.md
+  h_bb3ca6fb13c5df 52-53
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-management-browser.test.ts
+  h_bb3ca6fb13c5df 149,172-174,596-597,603-604,633-636
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-management-browser.ts
+  h_bb3ca6fb13c5df 185-186,208-209,211
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "21bbfcf15187abd8f344b540618b7cfc3e2320f5",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

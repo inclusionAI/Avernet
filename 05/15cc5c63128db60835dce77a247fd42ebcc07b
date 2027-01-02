@@ -1,0 +1,32 @@
+CLAUDE.md
+  s_0e932d42a129e6::t_e1125e6f31df11 1,3,5,7,9,11,13,15
+CONTEXT-MAP.md
+  s_0e932d42a129e6::t_846685bdfd998b 73-77
+scripts/check_agent_docs.py
+  s_0e932d42a129e6::t_e1125e6f31df11 15-17,22,47-56,90-92
+  s_0e932d42a129e6::t_9c4383a2331f91 19-20,60
+  s_0e932d42a129e6::t_30f6a02516de28 1-14,18,21,23-46,57-59,61-89,93-122
+docs/arch/ci.enforce.md
+  s_0e932d42a129e6::t_e1125e6f31df11 298-306
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0515cc5c63128db60835dce77a247fd42ebcc07b",
+  "prompts": {},
+  "sessions": {
+    "s_0e932d42a129e6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2512d-5714-7e73-94d1-f351f38ba331",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_846685bdfd998b": 1,
+    "t_9c4383a2331f91": 1,
+    "t_e1125e6f31df11": 1
+  }
+}

@@ -1,0 +1,14 @@
+submodules/avernet
+  h_79ce6ccbd9fd24 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b8d13eb63c9786729c47b893d89bd7b5150c2c57",
+  "prompts": {},
+  "humans": {
+    "h_79ce6ccbd9fd24": {
+      "author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}

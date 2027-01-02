@@ -1,0 +1,14 @@
+apps/backend/tests/e2e/test_platform_governance_golden.py
+  h_9d7cfd405752f5 1-472
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "f362ab1b9fa0177cf2ef2df208116b843c8481b0",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

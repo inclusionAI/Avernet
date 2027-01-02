@@ -1,0 +1,32 @@
+apps/bcs/crates/bootstrap/bcs/tests/e2e_ensure_agent_code_preservation.rs
+  s_5f70a341172263::t_7f127378d3436d 753-765,767-803
+  s_5f70a341172263::t_e70355baf3307c 766
+apps/bcs/crates/services/bcs-bot-store/src/a2a.rs
+  s_5f70a341172263::t_8a10514675a407 306-313,319
+apps/bcs/crates/services/bcs-bot-store/CONTEXT.md
+  s_5f70a341172263::t_04197c3ac9c6c6 34-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "a1db848d2c36bdff7ad87907dc2c14dac522a958",
+  "prompts": {},
+  "sessions": {
+    "s_5f70a341172263": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c70b-d708-7051-81b6-6c6da8092e37",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_04197c3ac9c6c6": 1,
+    "t_0cdc53d8409976": 1,
+    "t_7f127378d3436d": 1,
+    "t_8a10514675a407": 1,
+    "t_e70355baf3307c": 1,
+    "t_ff88ccb54aef6a": 1
+  }
+}

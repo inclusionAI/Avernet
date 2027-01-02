@@ -1,0 +1,54 @@
+apps/bcs/specs/2026-09-22-bot-self-lookup/spec.md
+  s_0f82a3dd1d597e::t_019a12d9f8b2e9 36-43,86-88,93-94
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/registry_storage.rs
+  s_0f82a3dd1d597e::t_8ea33f8d3d1531 369-373,384,388-389,391,396
+apps/bcs/crates/services/bcs-bot-store/CONTEXT.md
+  s_0f82a3dd1d597e::t_9af92091350333 19-30,118-121
+apps/bcs/crates/tools/bcs-admin/src/migrate_mysql_chain_tests.rs
+  s_0f82a3dd1d597e::t_99da88e8edd61b 548-550
+  s_0f82a3dd1d597e::t_161178cdb27581 239,458-547
+apps/bcs/crates/services/bcs-bot-store/tests/conformance_agent_registration.rs
+  s_0f82a3dd1d597e::t_f01bafdbe257fa 284
+  s_0f82a3dd1d597e::t_0ae620681f3704 94-95,97,107,140-141,143,164
+  s_9c55522e5d8bec::t_d02fafb27fb9a9 179-180
+  s_0f82a3dd1d597e::t_f1e6f8aed72542 90-92,96,98,108-114,120,130-139,142,144-163,165-178
+apps/bcs/docs/agent-code-column-lookup-rollout.md
+  s_0f82a3dd1d597e::t_e9a93490ec943b 1-149
+apps/bcs/crates/services/bcs-bot-store/tests/common/bot_provider.rs
+  s_0f82a3dd1d597e::t_f454298a47df1c 7,10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "bd7f9a60e0066ae1b12847fef55145dac0b04250",
+  "prompts": {},
+  "sessions": {
+    "s_0f82a3dd1d597e": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "bc641c47-a49b-489d-942a-459851ac5ac3",
+        "model": "gemini-4-neon-high"
+      },
+      "human_author": null
+    },
+    "s_9c55522e5d8bec": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "19b9d57a-b3c5-4021-ae62-38ab1c77e4e6",
+        "model": "antchat/GLM-5.3-Flash"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_019a12d9f8b2e9": 1,
+    "t_0ae620681f3704": 1,
+    "t_161178cdb27581": 1,
+    "t_8ea33f8d3d1531": 1,
+    "t_9af92091350333": 1,
+    "t_e9a93490ec943b": 1,
+    "t_f01bafdbe257fa": 1,
+    "t_f1e6f8aed72542": 1,
+    "t_f454298a47df1c": 1
+  }
+}

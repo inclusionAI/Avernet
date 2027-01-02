@@ -1,0 +1,51 @@
+apps/bcs/crates/services/bcs-bot/src/core/bot_delivery.rs
+  s_9fec4d71b1738c::t_f4eebab29e79da 4,6,450-462,464-482
+apps/bcs/crates/service-api/bcs-service-api/CONTEXT.md
+  s_9fec4d71b1738c::t_b6af9a68800612 6-12
+apps/bcs/crates/service-api/bcs-service-api/src/core/registry.rs
+  s_9fec4d71b1738c::t_d3830ce1e64b42 8-14,364
+apps/bcs/scripts/e2e-test/a2a_chat_gateway_story.py
+  s_9fec4d71b1738c::t_7216a4ddecfa1e 10,182,189-196,204-210,221-223
+  s_9fec4d71b1738c::t_3b5fb86977d52d 176-177,183-188,197-203,214-217,219-220
+  s_9fec4d71b1738c::t_65052664123e7b 218
+  s_9fec4d71b1738c::t_2168d2ee03fd1b 3,72,174-175,178-180,224-227,247
+  s_9fec4d71b1738c::t_217f3c4d0e2a7f 169-173,211-213
+  s_9fec4d71b1738c::t_e9cd07ed4e4ce6 181
+apps/bcs/crates/services/bcs-bot/tests/provider_webhook_parts/a2a_abort.rs
+  s_9fec4d71b1738c::t_21f3895c53dda1 13,15,32,34-36,52-65
+apps/bcs/crates/services/bcs-bot/src/core/bot_core.rs
+  s_9fec4d71b1738c::t_d3830ce1e64b42 451
+apps/bcs/crates/services/bcs-bot/CONTEXT.md
+  s_9fec4d71b1738c::t_b6af9a68800612 18-23
+apps/bcs/scripts/e2e-test/README.md
+  s_9fec4d71b1738c::t_e664aff02181e9 18-22,25-29
+  s_9fec4d71b1738c::t_65052664123e7b 23-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e006f2dab643345c62514b16e5cb7abdc7118d75",
+  "prompts": {},
+  "sessions": {
+    "s_9fec4d71b1738c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278a5-6949-72d0-8ddf-a650841ba58c",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2168d2ee03fd1b": 20,
+    "t_217f3c4d0e2a7f": 20,
+    "t_21f3895c53dda1": 19,
+    "t_3b5fb86977d52d": 20,
+    "t_65052664123e7b": 20,
+    "t_7216a4ddecfa1e": 20,
+    "t_b6af9a68800612": 19,
+    "t_d3830ce1e64b42": 19,
+    "t_e664aff02181e9": 20,
+    "t_f4eebab29e79da": 19
+  }
+}

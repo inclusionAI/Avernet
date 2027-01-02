@@ -1,0 +1,23 @@
+apps/backend/specs/2026-12-04-context-collab-g2-harness/spec.md
+  s_7ad572231da476::t_843ffa9906033d 9-12
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md
+  s_7ad572231da476::t_8de4eef0f8cb08 305
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_collet_harness.py
+  s_7ad572231da476::t_b7019d6800ebe9 262-266,271-274
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "374eaf2a8454a6ec2e40de588066d5e0263b21c3",
+  "prompts": {},
+  "sessions": {
+    "s_7ad572231da476": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ac95-7863-7cb3-9915-84466c6e51dc",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  }
+}

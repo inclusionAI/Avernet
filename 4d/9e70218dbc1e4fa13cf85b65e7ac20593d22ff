@@ -1,0 +1,26 @@
+apps/evolverun/clawweb-ais-base/README.md
+  h_b601d8706f5d44 89-98
+apps/evolverun/clawweb-ais-base/clawweb_ais_base/config.py
+  h_b601d8706f5d44 33-45,81-83
+apps/evolverun/clawweb-ais-base/clawweb_ais_base/packages.py
+  h_b601d8706f5d44 10,136,141
+apps/evolverun/clawweb-ais-base/clawweb_ais_base/runner.py
+  h_b601d8706f5d44 26,314-316,324,328-338,385-387
+apps/evolverun/clawweb-ais-base/tests/test_gray_recovery.py
+  h_b601d8706f5d44 1-87
+apps/evolverun/clawweb-skills/scripts/package_clawweb_ais_skills.sh
+  h_b601d8706f5d44 5,59-67,79,96-102,160,162-167
+apps/evolverun/clawweb-skills/tests/test_skill_packages.py
+  h_b601d8706f5d44 98-125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "4d9e70218dbc1e4fa13cf85b65e7ac20593d22ff",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

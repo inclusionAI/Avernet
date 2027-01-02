@@ -1,0 +1,37 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/insight.ts
+  s_b51452f551b2ac::t_dc949915715663 1018-1025,1027
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/__tests__/insight.test.ts
+  s_b51452f551b2ac::t_b006b79f9570b2 161-164,168,180-185
+  s_b51452f551b2ac::t_3525754779761f 1689-1696,1698-1699,1701-1711,1713-1720,1722-1727,1729-1738,1740,1742-1743
+  s_b51452f551b2ac::t_f319cb1822757e 1697,1700,1712,1721,1728,1739,1741
+apps/evolverun/clawweb/public/app/clawweb/server/public-bootstrap.ts
+  s_b51452f551b2ac::t_28a029ac20d338 333-336
+  s_b51452f551b2ac::t_496a659399d104 154-167
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/public-insight-principal.test.ts
+  s_b51452f551b2ac::t_4c800ce09e64e2 1-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3b082b46626b213b38884b9e2881cfecc5ef741f",
+  "prompts": {},
+  "sessions": {
+    "s_b51452f551b2ac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9574e66f-696c-4f34-aab5-1eb720aacf9d",
+        "model": "GLM-5.2"
+      },
+      "human_author": "r19-bot <r19-bot@local>"
+    }
+  },
+  "trace_turns": {
+    "t_28a029ac20d338": 1,
+    "t_3525754779761f": 1,
+    "t_496a659399d104": 1,
+    "t_4c800ce09e64e2": 1,
+    "t_b006b79f9570b2": 1,
+    "t_dc949915715663": 1,
+    "t_f319cb1822757e": 1
+  }
+}

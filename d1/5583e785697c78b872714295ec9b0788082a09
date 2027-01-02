@@ -1,0 +1,71 @@
+apps/baas/docs/flows/rate-limit.md
+  s_6cb4c983e21c3a::t_a0a097cda28d23 128
+  s_6cb4c983e21c3a::t_b7ee30cacbc574 149
+  s_6cb4c983e21c3a::t_4acf324a379731 30-32
+  s_6cb4c983e21c3a::t_cc96e90ef088d8 46,48
+  s_6cb4c983e21c3a::t_718d3b249441ed 110-116
+apps/baas/docs/adr/0025-enterprise-message-rate-limiter-zcache.md
+  s_6cb4c983e21c3a::t_58b1c5b1149962 4
+apps/baas/docs/adr/README.md
+  s_6cb4c983e21c3a::t_9b032212d83007 59
+  s_6cb4c983e21c3a::t_c365c9954b636e 47-48
+apps/baas/docs/flows/README.md
+  s_6cb4c983e21c3a::t_ac6319e6b9b0c9 9
+apps/baas/docs/flows/message-result-polling.md
+  s_6cb4c983e21c3a::t_748b23e61bb21b 21-23,25-29
+apps/baas/docs/flows/eval-environment-routing.md
+  s_6cb4c983e21c3a::t_cf602223f16941 32
+  s_6cb4c983e21c3a::t_3961b4ff10204f 1-31,33-132,135-136
+  s_6cb4c983e21c3a::t_998872e2b4a4ac 133-134
+apps/baas/docs/flows/session-reads.md
+  s_6cb4c983e21c3a::t_e464f788e6e50a 40-41,46-48,50-52
+  s_6cb4c983e21c3a::t_a4f941d43e6e46 70
+  s_6cb4c983e21c3a::t_711012adefbc50 49
+apps/baas/docs/diagnostics/README.md
+  s_6cb4c983e21c3a::t_f6a98002968a63 15-17
+apps/baas/docs/adr/0026-zcache-tbase-ratelimiter-message-admission.md
+  s_6cb4c983e21c3a::t_14e85e5b7f67ad 1-103
+apps/baas/docs/flows/bot-binding-lookup.md
+  s_6cb4c983e21c3a::t_4aae18cce62bef 96
+  s_6cb4c983e21c3a::t_f3849fc1478187 20-24
+  s_6cb4c983e21c3a::t_0d6caf909d0f7e 83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "d15583e785697c78b872714295ec9b0788082a09",
+  "prompts": {},
+  "sessions": {
+    "s_6cb4c983e21c3a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "61298d73-353e-4252-8101-9b948b188ec1",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "Weijia Sun <29280241+FreddieSun@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0d6caf909d0f7e": 2,
+    "t_14e85e5b7f67ad": 2,
+    "t_3961b4ff10204f": 2,
+    "t_4aae18cce62bef": 2,
+    "t_4acf324a379731": 2,
+    "t_58b1c5b1149962": 2,
+    "t_711012adefbc50": 2,
+    "t_718d3b249441ed": 2,
+    "t_748b23e61bb21b": 2,
+    "t_998872e2b4a4ac": 2,
+    "t_9b032212d83007": 2,
+    "t_a0a097cda28d23": 2,
+    "t_a4f941d43e6e46": 2,
+    "t_ac6319e6b9b0c9": 2,
+    "t_b7ee30cacbc574": 2,
+    "t_c365c9954b636e": 2,
+    "t_cc96e90ef088d8": 2,
+    "t_cf602223f16941": 2,
+    "t_e464f788e6e50a": 2,
+    "t_f3849fc1478187": 2,
+    "t_f6a98002968a63": 2
+  }
+}

@@ -1,0 +1,22 @@
+apps/gateway/configs/schemas/bots.openapi.json
+  s_27ca6c4ca01485::t_121005b15c47ea 42459-42473,42484-42488,42490,42494-42498,42509-42514
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8bc6a959b8795be3312d2f1b03c9714ae693765d",
+  "prompts": {},
+  "sessions": {
+    "s_27ca6c4ca01485": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2562f-98b9-7970-bd7a-a31c15bb9f4d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_279d6e7938aa33": 2
+  }
+}

@@ -1,0 +1,14 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/evolution.py
+  h_7a798d84ef6599 244
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "da6e0d6dd6fbbbfb4505f46e31aaca107c8fb9d7",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

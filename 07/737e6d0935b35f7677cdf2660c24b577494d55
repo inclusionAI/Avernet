@@ -1,0 +1,264 @@
+apps/bcs/scripts/e2e-runner/README.md
+  h_63fb2d0a97db37 31-130
+apps/bcs/scripts/e2e-runner/authority-dual-migration-contract.json
+  h_63fb2d0a97db37 14,16
+apps/bcs/scripts/e2e-runner/authority-migration-contract.json
+  h_63fb2d0a97db37 500,502
+apps/bcs/scripts/e2e-runner/bcs_e2e/adapters.py
+  h_63fb2d0a97db37 22,350
+apps/bcs/scripts/e2e-runner/bcs_e2e/authority/contract.py
+  h_63fb2d0a97db37 44
+apps/bcs/scripts/e2e-runner/bcs_e2e/case_adapters.py
+  h_63fb2d0a97db37 3,30,64,71
+apps/bcs/scripts/e2e-runner/bcs_e2e/case_executor.py
+  h_63fb2d0a97db37 12,96-110,176
+apps/bcs/scripts/e2e-runner/bcs_e2e/case_rewrite.py
+  h_63fb2d0a97db37 3,119-141
+apps/bcs/scripts/e2e-runner/bcs_e2e/edge_friend_mutation_case.py
+  h_63fb2d0a97db37 20,29,201,204-205,212,218-221,238-239,241,260,264,294,304,315,331-347,349-353,397-404,408-419,421-428,437,439-440
+apps/bcs/scripts/e2e-runner/bcs_e2e/edge_friend_mutation_case_run.py
+  h_63fb2d0a97db37 12,20-36,249-443,453,499-507,510-511,513-516,518-522,524-525,545,551-555,557,566-571,573-577
+apps/bcs/scripts/e2e-runner/bcs_e2e/edge_permission_backlog/density_obligations.py
+  h_63fb2d0a97db37 45-46,627-628,637-640,644-646,828
+apps/bcs/scripts/e2e-runner/bcs_e2e/edge_read_case.py
+  h_63fb2d0a97db37 14,152-164,167-168,189,211,231,253,257,278,281,285
+apps/bcs/scripts/e2e-runner/bcs_e2e/edge_read_contract.py
+  h_63fb2d0a97db37 14,25-45,67-70,84-85,114
+apps/bcs/scripts/e2e-runner/bcs_e2e/edge_search_case.py
+  h_63fb2d0a97db37 13,280,302,305,309,478,500,503,508
+apps/bcs/scripts/e2e-runner/bcs_e2e/edge_search_contract.py
+  h_63fb2d0a97db37 22
+apps/bcs/scripts/e2e-runner/bcs_e2e/friend_cli_case_run.py
+  h_63fb2d0a97db37 8,118
+apps/bcs/scripts/e2e-runner/bcs_e2e/friend_cli_profile.py
+  h_63fb2d0a97db37 13-22,96-100
+apps/bcs/scripts/e2e-runner/bcs_e2e/friend_cli_runner.py
+  h_63fb2d0a97db37 13,65-66,68-69,71-73,75-82,118,125,137-140,163-164,170,182,185,219
+apps/bcs/scripts/e2e-runner/bcs_e2e/group_context_contract.py
+  h_63fb2d0a97db37 69
+apps/bcs/scripts/e2e-runner/bcs_e2e/local_caller_execution_contract.py
+  h_63fb2d0a97db37 31,36,39,68-70,73,78-79,145-146,148
+apps/bcs/scripts/e2e-runner/bcs_e2e/local_caller_execution_run.py
+  h_63fb2d0a97db37 149
+apps/bcs/scripts/e2e-runner/bcs_e2e/local_channel_public_contract.py
+  h_63fb2d0a97db37 7,186,217,236
+apps/bcs/scripts/e2e-runner/bcs_e2e/local_config.py
+  h_63fb2d0a97db37 112-114,116-118,181-187
+apps/bcs/scripts/e2e-runner/bcs_e2e/local_custom_collaboration_case.py
+  h_63fb2d0a97db37 34-67
+apps/bcs/scripts/e2e-runner/bcs_e2e/local_edge_backlog.py
+  h_63fb2d0a97db37 24,262-270,321-322,384,427-428,434-435,439-442,471-472,475,479,520,525,538,594,601-604,627-628,661,668-670,743-744,750,782-783,790-791,794-795,848,850-851
+apps/bcs/scripts/e2e-runner/bcs_e2e/local_edge_friend_fixture_admission.py
+  h_63fb2d0a97db37 144-150
+apps/bcs/scripts/e2e-runner/bcs_e2e/local_edge_friend_mutation_extras.py
+  h_63fb2d0a97db37 18,28,66,83-88,177-195,198,202,231,306-307,309,314,342-343,345-347,375-388
+apps/bcs/scripts/e2e-runner/bcs_e2e/local_event_contract.py
+  h_63fb2d0a97db37 40,50
+apps/bcs/scripts/e2e-runner/bcs_e2e/local_friend_cli_accept_contract.py
+  h_63fb2d0a97db37 9,177,187,197,207,217
+apps/bcs/scripts/e2e-runner/bcs_e2e/local_judge_contract.py
+  h_63fb2d0a97db37 13,17,38,48,50,57,65-70,73-76
+apps/bcs/scripts/e2e-runner/bcs_e2e/local_network_actor_status_contract.py
+  h_63fb2d0a97db37 6,163,168-169
+apps/bcs/scripts/e2e-runner/bcs_e2e/local_network_contract.py
+  h_63fb2d0a97db37 8,197,202-203,338,343-344,488,493-494,641,646-647,791,796-797,983,988-989
+apps/bcs/scripts/e2e-runner/bcs_e2e/local_network_register_contract.py
+  h_63fb2d0a97db37 24,229,234-235
+apps/bcs/scripts/e2e-runner/bcs_e2e/local_operator_cli_contract.py
+  h_63fb2d0a97db37 192
+apps/bcs/scripts/e2e-runner/bcs_e2e/local_provider_contract.py
+  h_63fb2d0a97db37 30,33,37,57
+apps/bcs/scripts/e2e-runner/bcs_e2e/local_provider_owner_run.py
+  h_63fb2d0a97db37 3,8-9,18-21,74-75,77-78,220-221
+apps/bcs/scripts/e2e-runner/bcs_e2e/local_structured_contract.py
+  h_63fb2d0a97db37 44,49,54
+apps/bcs/scripts/e2e-runner/bcs_e2e/local_structured_core_contract.py
+  h_63fb2d0a97db37 18,293,320,324,328
+apps/bcs/scripts/e2e-runner/bcs_e2e/local_structured_public_contract.py
+  h_63fb2d0a97db37 7,157,182,201
+apps/bcs/scripts/e2e-runner/bcs_e2e/operator_cli_runner.py
+  h_63fb2d0a97db37 150-154,157,169,431,435-436,473,488-489,512,515,591
+apps/bcs/scripts/e2e-runner/bcs_e2e/owned_edge_read_adapter.py
+  h_63fb2d0a97db37 23,51
+apps/bcs/scripts/e2e-runner/bcs_e2e/owned_local_case_adapter.py
+  h_63fb2d0a97db37 4,75,144,157-159,323,351-352,354-365,378-402
+apps/bcs/scripts/e2e-runner/bcs_e2e/provider_owner_contract.py
+  h_63fb2d0a97db37 3,16,19,22,24,47,70-75,79-90,103,295,305,309-313
+apps/bcs/scripts/e2e-runner/bcs_e2e/provider_owner_dual_case_run.py
+  h_63fb2d0a97db37 4,254-255,540-541
+apps/bcs/scripts/e2e-runner/bcs_e2e/provider_subbots/contract.py
+  h_63fb2d0a97db37 38,154
+apps/bcs/scripts/e2e-runner/bcs_e2e/provider_subbots/density.py
+  h_63fb2d0a97db37 71
+apps/bcs/scripts/e2e-runner/bcs_e2e/provider_subbots/provider-subbots-density-obligations.json
+  h_63fb2d0a97db37 1544,1571,1611,1638,1678,1705,1745,1772,1812,1839,1879,1906,1946,1973,2013,2040,2080,2107,2147,2174,2214,2241,2281,2308,2348,2375,2415,2442,2482,2509,2549,2576,2750,2777,2817,2844,2884,2911,2951,2978,3018,3045,3085,3112,3152,3179,3219,3246,3286,3313,3353,3380,3420,3447,3487,3514,3554,3581,3621,3648,3688,3715,3755,3782,4193,4220,4260,4287,4327,4354,4394,4421,4461,4488,4528,4555,4595,4622,4724,4751,4795,4822,4866,4893,4937,4964,5008,5035,5079,5106,5150,5177,5991,6018,6054,6081,6117,6144,6180,6207,6426,6453,6489,6516,6552,6579,6615,6642,6678,6705,6741,6768,6804,6831,6867,6894,6930,6957,6993,7020,7056,7083,7119,7146,7182,7209,7245,7272,7433,7460,7496,7523,7559,7586,7622,7649,7685,7712,7748,7775,7811,7838,7874,7901,7937,7964,8243,8270,8306,8333,8404-8405,8413-8414,8422-8423,8431,8440-8441,8449-8450,8458-8459,8467-8468,8476-8477,8485-8486,8494-8495,8503-8504,8512-8513,8521-8522,8530-8531,8571,8574-8575,8588-8589
+apps/bcs/scripts/e2e-runner/bcs_e2e/remote_edge_admission_adapter.py
+  h_63fb2d0a97db37 10,36
+apps/bcs/scripts/e2e-runner/bcs_e2e/remote_edge_friend_mutation_adapter.py
+  h_63fb2d0a97db37 11,37-38,69,143,195-199,201,212-215,221-225,267,270,320-322,665
+apps/bcs/scripts/e2e-runner/bcs_e2e/remote_friend_cli_accept_adapter.py
+  h_63fb2d0a97db37 6,38-40
+apps/bcs/scripts/e2e-runner/bcs_e2e/session_cli_collection.py
+  h_63fb2d0a97db37 19,448,504,534,541
+apps/bcs/scripts/e2e-runner/bcs_e2e/session_cli_contract.py
+  h_63fb2d0a97db37 18,293,333,352,359,442,467,478,483
+apps/bcs/scripts/e2e-runner/bcs_e2e/session_cli_shared.py
+  h_63fb2d0a97db37 8,278,317,338,345,795,814,846,872,879
+apps/bcs/scripts/e2e-runner/bcs_e2e/slow_judge/contract.py
+  h_63fb2d0a97db37 28,54,151,161,170
+apps/bcs/scripts/e2e-runner/bcs_e2e/slow_judge/dual_case_run.py
+  h_63fb2d0a97db37 5,10,686
+apps/bcs/scripts/e2e-runner/bcs_e2e/structured_density/contract.py
+  h_63fb2d0a97db37 28-29,65-81,88-113,119-121
+apps/bcs/scripts/e2e-runner/bcs_e2e/workspace_cli_runner.py
+  h_63fb2d0a97db37 13-14,395,398-408,410
+apps/bcs/scripts/e2e-runner/bcs_e2e/write_transport_friend.py
+  h_63fb2d0a97db37 4,7,20,442-660
+apps/bcs/scripts/e2e-runner/caller-execution-migration-contract.json
+  h_63fb2d0a97db37 3,12-13,34-35,45-46,56-57,67-68,78-79,89-90,100-101,111-112,122-123,133
+apps/bcs/scripts/e2e-runner/channel-cli-migration-contract.json
+  h_63fb2d0a97db37 3,6-8
+apps/bcs/scripts/e2e-runner/channel-http-migration-contract.json
+  h_63fb2d0a97db37 3,6
+apps/bcs/scripts/e2e-runner/collaboration-team-migration-contract.json
+  h_63fb2d0a97db37 3,6
+apps/bcs/scripts/e2e-runner/custom-collaboration-migration-contract.json
+  h_63fb2d0a97db37 70,72,81-82,91-92,101-102,111-112,121-122,131-132,141-142,151-152,161-162,171-172,181-182,191-192,201-202,211-212,221-222,231-232,241-242,251-252,261-262,271-272,281-282,291-292,301-302,311-312,321-322,331-332,341-342,351-352,361-362,371-372,381-382,391-392,401-403,411-412
+apps/bcs/scripts/e2e-runner/delivery-policy-migration-contract.json
+  h_63fb2d0a97db37 3,6
+apps/bcs/scripts/e2e-runner/dept-scope-friend-ext-migration-contract.json
+  h_63fb2d0a97db37 3-4,10,47,49,63,65,72,74,147-148,173-174,208-209,243-244,256,259-270,272-273,277-279,281-282,348-349,361,364-375,377-378,382-384,386-387,431,434-445,447-448,452-454,456-457,507-508,525-526,545-546,554-555,600-601,615,619-620,624,641-642,648,677-678,696-697,705-706,755-756,767,773,799,802,806
+apps/bcs/scripts/e2e-runner/direct-chat-migration-contract.json
+  h_63fb2d0a97db37 3,6,8
+apps/bcs/scripts/e2e-runner/edge-admission-migration-contract.json
+  h_63fb2d0a97db37 3,6
+apps/bcs/scripts/e2e-runner/edge-bot-search-migration-contract.json
+  h_63fb2d0a97db37 3,6
+apps/bcs/scripts/e2e-runner/edge-friend-connections-list-migration-contract.json
+  h_63fb2d0a97db37 3-7,10
+apps/bcs/scripts/e2e-runner/edge-friend-requests-list-migration-contract.json
+  h_63fb2d0a97db37 3-7,10
+apps/bcs/scripts/e2e-runner/fixed-loop-migration-contract.json
+  h_63fb2d0a97db37 3,8
+apps/bcs/scripts/e2e-runner/group-context-migration-contract.json
+  h_63fb2d0a97db37 3,6
+apps/bcs/scripts/e2e-runner/judge-migration-contract.json
+  h_63fb2d0a97db37 3,6-9,53-60
+apps/bcs/scripts/e2e-runner/migration-contracts.json
+  h_63fb2d0a97db37 2-9,11-400,402-403
+apps/bcs/scripts/e2e-runner/nested-fixed-loop-migration-contract.json
+  h_63fb2d0a97db37 3,19
+apps/bcs/scripts/e2e-runner/network-migration-contract.json
+  h_63fb2d0a97db37 3,6
+apps/bcs/scripts/e2e-runner/operator-cli-migration-contract.json
+  h_63fb2d0a97db37 3,6-10
+apps/bcs/scripts/e2e-runner/provider-migration-contract.json
+  h_63fb2d0a97db37 3,6,12,20,28,36,44,52,60,68,76,84,92,100,108,116,124,132,140,148,156,164,172,180,188,196,204,212,220,228,236,244,252,260
+apps/bcs/scripts/e2e-runner/provider-owner-isolation-migration-contract.json
+  h_63fb2d0a97db37 4,146,157,169,176,181,184,193,195-196,205,207-208,217,219-220,229,231-232,241,243-244,253,255-256,265,267-268,277,279-280,289,291-292,301,303-304,313,315-316,325,327-328,337,339-340,349,351-352,361,363-364,373,375-376,385,387-388,397,399-400,409,411-412,421,423-424,433,435-436,459,493,529-531
+apps/bcs/scripts/e2e-runner/provider-owner-migration-contract.json
+  h_63fb2d0a97db37 11,14,16-17,19,62,65,75-76,86-87,97-98,108-109,119-120,130-131,141-142,152-153,163-164,174-175,185-186,196-197,207-208,218-219,229-230,240-241,251-252,262-263,273-274,284-285,295-296,310
+apps/bcs/scripts/e2e-runner/provider-publishes-migration-contract.json
+  h_63fb2d0a97db37 13,15
+apps/bcs/scripts/e2e-runner/provider-subbots-migration-contract.json
+  h_63fb2d0a97db37 11-12,15,17-18,48-50,52-53,60-61,65,69,73,85-86,90,94,98,110-111,115,119,123,135,140,144,148,160-161,165,169,173,185-186,190,194,198,202,214-215,219,223,227,231,243-244,248,252,264-265,269,273,285-286,290,294,306-307,311,315,319,323,335-336,340,344,348,352,364-365,369,373,377,389-390,394,398,402,406,410,422-423,427,431-432,435,439,443
+apps/bcs/scripts/e2e-runner/result-queue-migration-contract.json
+  h_63fb2d0a97db37 3,19
+apps/bcs/scripts/e2e-runner/service-policy-dual-migration-contract.json
+  h_63fb2d0a97db37 148
+apps/bcs/scripts/e2e-runner/service-policy-migration-contract.json
+  h_63fb2d0a97db37 122
+apps/bcs/scripts/e2e-runner/session-migration-contract.json
+  h_63fb2d0a97db37 3,6-9
+apps/bcs/scripts/e2e-runner/session-owner-migration-contract.json
+  h_63fb2d0a97db37 133,135
+apps/bcs/scripts/e2e-runner/sessions-services-migration-contract.json
+  h_63fb2d0a97db37 3,6
+apps/bcs/scripts/e2e-runner/slow-judge-dual-migration-contract.json
+  h_63fb2d0a97db37 2-11,13-15,17-19,21-251,253-275,277-284,286-293,295-298,300-314,316-338,340-353,355-361,363-368,370-388,390-409
+apps/bcs/scripts/e2e-runner/structured-migration-contract.json
+  h_63fb2d0a97db37 3,6
+apps/bcs/scripts/e2e-runner/tc-friend-auth-sync-migration-contract.json
+  h_63fb2d0a97db37 3-4,10-11,40,42,48,56,120-121,146-147,159,162-173,175-176,180-182,184-185,229,232-243,245-246,250-252,254-255,299,302-313,315-316,320-322,324-325,340-341,416-417,433-435,440,450,459-460,464-467,485-486,495-496,499,541-542,553-554,559-560,565,583,591-592,599-600
+apps/bcs/scripts/e2e-runner/tests/test_case_adapters.py
+  h_63fb2d0a97db37 21,24
+apps/bcs/scripts/e2e-runner/tests/test_case_executor.py
+  h_63fb2d0a97db37 38,43-44,48,59,77-78
+apps/bcs/scripts/e2e-runner/tests/test_case_rewrite.py
+  h_63fb2d0a97db37 13,20,42-43,130-131
+apps/bcs/scripts/e2e-runner/tests/test_dual_provider_owner_isolation_case_run.py
+  h_63fb2d0a97db37 312,322-324
+apps/bcs/scripts/e2e-runner/tests/test_edge_friend_mutation_case_run.py
+  h_63fb2d0a97db37 137-162
+apps/bcs/scripts/e2e-runner/tests/test_edge_read_case.py
+  h_63fb2d0a97db37 59-86
+apps/bcs/scripts/e2e-runner/tests/test_edge_read_contracts.py
+  h_63fb2d0a97db37 4,61-78
+apps/bcs/scripts/e2e-runner/tests/test_edge_read_density.py
+  h_63fb2d0a97db37 24,39,338-345
+apps/bcs/scripts/e2e-runner/tests/test_friend_cli_case_run.py
+  h_63fb2d0a97db37 9-10,28-29,137-159
+apps/bcs/scripts/e2e-runner/tests/test_friend_cli_runner.py
+  h_63fb2d0a97db37 18,29-30,55-58,97-98,115-116,131-132,141,146-189,198
+apps/bcs/scripts/e2e-runner/tests/test_local_caller_execution.py
+  h_63fb2d0a97db37 27,63,67,173,197,213
+apps/bcs/scripts/e2e-runner/tests/test_local_config.py
+  h_63fb2d0a97db37 24-32
+apps/bcs/scripts/e2e-runner/tests/test_local_edge_backlog_contracts.py
+  h_63fb2d0a97db37 68-69,74,80,93,112,132,135-136,147-148,191,198,209-222,308
+apps/bcs/scripts/e2e-runner/tests/test_local_edge_friend_mutation_contract.py
+  h_63fb2d0a97db37 10,137-149,223-226,232,240
+apps/bcs/scripts/e2e-runner/tests/test_local_event_contract.py
+  h_63fb2d0a97db37 41
+apps/bcs/scripts/e2e-runner/tests/test_local_judge_contract.py
+  h_63fb2d0a97db37 14,16,18-19,21-22,29,31,33-37
+apps/bcs/scripts/e2e-runner/tests/test_local_provider_contract.py
+  h_63fb2d0a97db37 36
+apps/bcs/scripts/e2e-runner/tests/test_local_provider_owner_run.py
+  h_63fb2d0a97db37 47-48,50,177,191,237-238,249-252,258-259,281-290,373-378,380
+apps/bcs/scripts/e2e-runner/tests/test_local_slow_judge_run.py
+  h_63fb2d0a97db37 35-36,46-47
+apps/bcs/scripts/e2e-runner/tests/test_operator_cli_runner.py
+  h_63fb2d0a97db37 158,221-223,340,343,346,465,468,526,529,541,553,557,632,646,685
+apps/bcs/scripts/e2e-runner/tests/test_owned_local_case_adapter.py
+  h_63fb2d0a97db37 8,26-68,88-89
+apps/bcs/scripts/e2e-runner/tests/test_preprod_cli_stderr_diagnostics.py
+  h_63fb2d0a97db37 106,108-116
+apps/bcs/scripts/e2e-runner/tests/test_provider_owner_contract.py
+  h_63fb2d0a97db37 8,29,39,42,54,68,71,78,80,95-96,99-120,129-148,208-209,269-270
+apps/bcs/scripts/e2e-runner/tests/test_remote_edge_friend_mutation_adapter.py
+  h_63fb2d0a97db37 619-786
+apps/bcs/scripts/e2e-runner/tests/test_remote_friend_cli_accept_adapter.py
+  h_63fb2d0a97db37 14,158-167
+apps/bcs/scripts/e2e-runner/tests/test_remote_operator_cli_adapter.py
+  h_63fb2d0a97db37 216,277-279,952-953,959
+apps/bcs/scripts/e2e-runner/tests/test_session_cli_bot_groups.py
+  h_63fb2d0a97db37 79
+apps/bcs/scripts/e2e-runner/tests/test_session_cli_create_get.py
+  h_63fb2d0a97db37 86
+apps/bcs/scripts/e2e-runner/tests/test_session_cli_group_invite.py
+  h_63fb2d0a97db37 88
+apps/bcs/scripts/e2e-runner/tests/test_session_cli_invite_join.py
+  h_63fb2d0a97db37 100
+apps/bcs/scripts/e2e-runner/tests/test_session_cli_lifecycle.py
+  h_63fb2d0a97db37 143,258
+apps/bcs/scripts/e2e-runner/tests/test_session_cli_session_invite.py
+  h_63fb2d0a97db37 97
+apps/bcs/scripts/e2e-runner/tests/test_slow_judge_dual_case_run.py
+  h_63fb2d0a97db37 556,581,866,884,898
+apps/bcs/scripts/e2e-runner/tests/test_workspace_cli_runner.py
+  h_63fb2d0a97db37 188-201
+apps/bcs/scripts/e2e-runner/webhook-migration-contract.json
+  h_63fb2d0a97db37 3,6-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "07737e6d0935b35f7677cdf2660c24b577494d55",
+  "prompts": {},
+  "humans": {
+    "h_63fb2d0a97db37": {
+      "author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}

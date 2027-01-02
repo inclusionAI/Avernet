@@ -1,0 +1,25 @@
+autocoding/skills/teamclaw-cdo-patrol/SKILL.md
+  s_a3f220d5d6dca0::t_ab10811e7bd621 34,36,46,48
+autocoding/skills/teamclaw-cdo-patrol/assets/dima-template.md
+  s_a3f220d5d6dca0::t_0a2feed5643e61 3,15,17,31-47,56
+autocoding/skills/teamclaw-cdo-patrol/references/cdo-intake.md
+  s_a3f220d5d6dca0::t_c1e398ee8e3650 14,46,58
+autocoding/skills/teamclaw-cdo-patrol/references/cdo-tools.md
+  s_a3f220d5d6dca0::t_78db0b61ccb064 43,46-50,54-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "da63282a355ae3657521968057bceb202f33bdc1",
+  "prompts": {},
+  "sessions": {
+    "s_a3f220d5d6dca0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f1c8-43fc-7783-9d5a-c9851da3db35",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "菜籽 <caizi.xz@antgroup.com>"
+    }
+  }
+}

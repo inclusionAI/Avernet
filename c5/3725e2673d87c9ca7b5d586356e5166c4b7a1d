@@ -1,0 +1,199 @@
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatPanel.tsx
+  s_d60196d6c67c76::t_c58ef572a2468f 490,492,494-501
+  s_d60196d6c67c76::t_a43f6d23d99cdc 514-527
+  s_d60196d6c67c76::t_ab284b7e443772 174-179,181,188-189,534,550
+  s_d60196d6c67c76::t_36fc7c26428db6 41-42,44
+  s_d60196d6c67c76::t_e44b85927bd7e9 451-488
+  s_d60196d6c67c76::t_71776f77099f76 489,502-513
+  s_d60196d6c67c76::t_e5e3006bd0068d 45-47
+  s_d60196d6c67c76::t_4df0f474d3508d 171-173
+  s_d60196d6c67c76::t_d031afc307caa4 190-191
+  s_d60196d6c67c76::t_0a5203509996e7 528-533
+  s_d60196d6c67c76::t_a0b121c89e3673 535-537
+  s_d60196d6c67c76::t_4eca9a9eddc095 551-553
+  s_d60196d6c67c76::t_f8444c5720b40f 1,7,31,50,153-170,195-196,538-544,546,554-568
+apps/frontend-nextgen/src/components/ui/AlertDialog.tsx
+  s_7604a33d3bacbc::t_67541b756706f7 44
+apps/frontend-nextgen/test/pages/BotWorkshop/DebugChatStage.test.tsx
+  s_d60196d6c67c76::t_ed07a00a1f1c62 83
+  s_d60196d6c67c76::t_def63f89fca128 91-92
+apps/frontend-nextgen/test/pages/Workspace/hooks/useBotSessionFiles.test.tsx
+  s_7604a33d3bacbc::t_76cd1c8a2e83e8 11,16
+  s_7604a33d3bacbc::t_911b2233a79472 204-208,212-217,220-222,225-231,234-249,253-257,259-261
+  s_7604a33d3bacbc::t_a13da30648e2a5 21-23,250-252,258
+  s_7604a33d3bacbc::t_9c3c519e846c35 24
+  s_7604a33d3bacbc::t_58791a52fa15d5 209-211,218-219,223-224,232-233
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatFileFeatureScope.tsx
+  s_fda7080d9e2d03::t_2c16e61125a344 1-36
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatPanel.css
+  s_d60196d6c67c76::t_a530e525ac6f1c 1-17
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugUserMessage.tsx
+  s_d60196d6c67c76::t_f59b0193d21faa 3-6,9-16,30-33
+  s_d60196d6c67c76::t_e5bd56391c6158 34-36
+  s_d60196d6c67c76::t_f65c99626c3724 37-41
+apps/frontend-nextgen/test/pages/Workspace/hooks/useBotSessionFilesFeature.test.tsx
+  s_7604a33d3bacbc::t_3c98ecb7596a42 185-202,204-205
+  s_7604a33d3bacbc::t_d591818e172135 203
+apps/frontend-nextgen/test/components/BotWorkshop/DebugChatPanel.identity.test.tsx
+  s_d60196d6c67c76::t_bed5cc32dc15fa 75,97
+apps/frontend-nextgen/test/capabilities/userMessagePresentation.test.tsx
+  s_d60196d6c67c76::t_4475e8f611b466 6
+  s_d60196d6c67c76::t_343df592c74461 33,40-42
+apps/frontend-nextgen/test/components/BotWorkshop/DebugChatPanel.header.test.tsx
+  s_7604a33d3bacbc::t_463661048ec899 125-126
+  s_7604a33d3bacbc::t_09231f1ce890e6 151
+apps/frontend-nextgen/test/components/BotWorkshop/DebugChatPanel.sidePanel.test.tsx
+  s_d60196d6c67c76::t_8698954eb6d2a2 19,126-128,144,169,183-184
+  s_d60196d6c67c76::t_150dc2b2035bfb 187-189
+  s_d60196d6c67c76::t_72f46461fb748b 1-18,20-125,129-143,145-168,170-182,185-186,190-192,194
+  s_d60196d6c67c76::t_fa360f1e332144 193
+  s_d60196d6c67c76::t_cd5c2fa5771509 195-197
+  s_d60196d6c67c76::t_bdeb2ec4236d4f 198-236
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotSessionFilesFeature.tsx
+  s_7604a33d3bacbc::t_21bb6820f28eb0 49-51
+  s_7604a33d3bacbc::t_9d5d8c64d03167 188-189
+apps/frontend-nextgen/test/pages/Workspace/components/BotSessionFiles/BotSessionFilesRow.test.tsx
+  s_7604a33d3bacbc::t_86697b44692b7c 14
+  s_7604a33d3bacbc::t_3709f071c049f9 101-110
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotSessionFiles.ts
+  s_7604a33d3bacbc::t_a224d8f140dd88 100-117,120-135,138-145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "c53725e2673d87c9ca7b5d586356e5166c4b7a1d",
+  "prompts": {},
+  "sessions": {
+    "s_7604a33d3bacbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ffef89d3-ae47-47cf-8820-0411172c41a8",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_d60196d6c67c76": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2fe7614a-a479-46ab-8ab6-32608677e85c",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_fda7080d9e2d03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cbc48834-cacb-4a3c-89a1-5df8c32b0eb9",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_031d04ef642fd7": 15,
+    "t_063b794fc10fef": 3,
+    "t_08c5154d41614d": 18,
+    "t_08d4a3286b72c4": 3,
+    "t_08dec5ae70dad6": 15,
+    "t_09231f1ce890e6": 5,
+    "t_094c698a3c2837": 22,
+    "t_150dc2b2035bfb": 4,
+    "t_159535476bcbaf": 22,
+    "t_196f82c4bdbeff": 4,
+    "t_1ce68d32f6f5d8": 3,
+    "t_21898ded8a26d0": 3,
+    "t_21bb6820f28eb0": 5,
+    "t_28e59d9c705781": 4,
+    "t_2c16e61125a344": 3,
+    "t_3138fc4991bff7": 3,
+    "t_31c3749839e334": 22,
+    "t_31ffd6663f249c": 22,
+    "t_343df592c74461": 4,
+    "t_36fc7c26428db6": 4,
+    "t_3709f071c049f9": 5,
+    "t_3712bd7afd457a": 3,
+    "t_385b95e0f7377e": 4,
+    "t_3c98ecb7596a42": 5,
+    "t_4153b308b3ebe3": 4,
+    "t_43495e83d38b37": 5,
+    "t_4475e8f611b466": 4,
+    "t_44ec850487d2e2": 22,
+    "t_456546de66fc25": 5,
+    "t_456ba024daed1c": 3,
+    "t_463661048ec899": 5,
+    "t_49fba5f4345ab1": 3,
+    "t_4bd0ebdea75ad8": 3,
+    "t_4f7ff3345b93df": 3,
+    "t_58791a52fa15d5": 5,
+    "t_59ce606cc25ee9": 18,
+    "t_5b4a91682cda6c": 3,
+    "t_5cdd787b20d3cd": 3,
+    "t_613fdb48d4f7e6": 18,
+    "t_661eb480af5d0f": 3,
+    "t_668801cbb9ff17": 3,
+    "t_67541b756706f7": 5,
+    "t_6ab706f78e264b": 3,
+    "t_71776f77099f76": 4,
+    "t_72f46461fb748b": 4,
+    "t_73cca5b879d0aa": 4,
+    "t_76872fc3052070": 22,
+    "t_76cd1c8a2e83e8": 5,
+    "t_7b83bd02dc5cc2": 5,
+    "t_7ca18333842b42": 3,
+    "t_7cb48e1018d011": 22,
+    "t_7f59beb3902e38": 3,
+    "t_807ed6c3ee3dd0": 22,
+    "t_811fe1ddab2a6d": 3,
+    "t_82533b086ca5f7": 18,
+    "t_86697b44692b7c": 5,
+    "t_8698954eb6d2a2": 4,
+    "t_8c9c286af64133": 22,
+    "t_910ca7a672d41a": 22,
+    "t_911b2233a79472": 5,
+    "t_9250f6c19f3c56": 22,
+    "t_9338cc8f51b5b2": 3,
+    "t_944e32530e9fb0": 3,
+    "t_9960fd0cffef62": 3,
+    "t_9b34ce1a8d9812": 22,
+    "t_9c3c519e846c35": 5,
+    "t_9d5d8c64d03167": 5,
+    "t_a13da30648e2a5": 5,
+    "t_a140288bb08de8": 22,
+    "t_a224d8f140dd88": 5,
+    "t_a3459766fdf67a": 22,
+    "t_a43f6d23d99cdc": 4,
+    "t_a530e525ac6f1c": 18,
+    "t_a8afd4b9a1fde0": 15,
+    "t_ab284b7e443772": 4,
+    "t_ae5835e5377cd6": 22,
+    "t_af003c57af326f": 22,
+    "t_b00410985575ab": 3,
+    "t_b875b17247dc29": 4,
+    "t_bed5cc32dc15fa": 4,
+    "t_c02e8895c1ad19": 3,
+    "t_c281d909781dff": 5,
+    "t_c4c97bb5ee906d": 22,
+    "t_c58ef572a2468f": 4,
+    "t_c6df4b3e2d8dda": 3,
+    "t_c752d415799752": 18,
+    "t_c89f7b6a2b5c68": 22,
+    "t_cbabc394263d67": 3,
+    "t_cf2dab09caa6f1": 5,
+    "t_d080df93ff657c": 3,
+    "t_d591818e172135": 5,
+    "t_d7c61ae728e62b": 17,
+    "t_dcdade7b71de2f": 22,
+    "t_dd2dcabbde3b56": 22,
+    "t_e23a293cdc21b4": 15,
+    "t_e44b85927bd7e9": 4,
+    "t_e50ad93f2cb8a0": 22,
+    "t_e766135ced048f": 3,
+    "t_ebc6a7b99c74ae": 4,
+    "t_ec15ee570e1af1": 3,
+    "t_ed07a00a1f1c62": 4,
+    "t_f2316380877cba": 18,
+    "t_f59b0193d21faa": 4,
+    "t_f645065080f2ab": 18,
+    "t_fee77fa0cab105": 17
+  }
+}

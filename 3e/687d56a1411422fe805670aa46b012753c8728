@@ -1,0 +1,36 @@
+apps/evolverun/clawweb/public/app/clawweb/server/public-bootstrap.ts
+  h_bb3ca6fb13c5df 29,58,377,384-387
+apps/evolverun/clawweb/public/modules/workflow/server/index.ts
+  h_bb3ca6fb13c5df 2
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/compression-repository.test.ts
+  h_bb3ca6fb13c5df 1-398
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/compression-repository.ts
+  h_bb3ca6fb13c5df 1-810
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/compression.test.ts
+  h_bb3ca6fb13c5df 1-158
+apps/evolverun/clawweb/public/modules/workflow/server/routes/compression.ts
+  h_bb3ca6fb13c5df 1-166
+apps/evolverun/clawweb/public/modules/workflow/web/api/hooks.ts
+  h_bb3ca6fb13c5df 1-3,8-433
+apps/evolverun/clawweb/public/modules/workflow/web/components/CompressionPanel.tsx
+  h_bb3ca6fb13c5df 1-385
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/CompressionPanel.test.tsx
+  h_bb3ca6fb13c5df 1-383
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/OverviewTab.tsx
+  h_bb3ca6fb13c5df 9,30,569-579,581-596,625-628
+apps/evolverun/clawweb/public/modules/workflow/web/pages/Dashboard/index.tsx
+  h_bb3ca6fb13c5df 16,248-249
+apps/evolverun/clawweb/public/modules/workflow/web/pages/RunDetail.tsx
+  h_bb3ca6fb13c5df 22,29,351,400-403
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "3e687d56a1411422fe805670aa46b012753c8728",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

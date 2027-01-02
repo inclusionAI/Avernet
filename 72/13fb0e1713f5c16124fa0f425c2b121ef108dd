@@ -1,0 +1,51 @@
+apps/baas/src/secbaas/community/core/service/bot_run/_baas_service.py
+  s_17f3035b6ed0d1::t_6b0b5bb6441837 511-521
+apps/baas/tests/unit/core/service/bot_run/test_baas_service.py
+  s_17f3035b6ed0d1::t_c6808e3f9c3eeb 2824-2856
+apps/baas/tests/unit/core/service/bot_run/test_bot_run_executor.py
+  s_17f3035b6ed0d1::t_c38631594ff739 977-981,1015-1021,1024,1032-1034,1037-1049,1051-1055,1062,1089-1095,1105-1106,1108-1115
+apps/baas/src/secbaas/community/core/service/bot_run/_executor.py
+  s_17f3035b6ed0d1::t_65b507e6968124 618
+  s_17f3035b6ed0d1::t_5f5e7b469fc1ea 654
+  s_17f3035b6ed0d1::t_0dc043ab695f44 668
+  s_17f3035b6ed0d1::t_820261e68cadbf 696-697
+  s_17f3035b6ed0d1::t_e0f0bdb94b3df4 587
+  s_17f3035b6ed0d1::t_f6a26cd640af5a 459
+  s_17f3035b6ed0d1::t_f92ffacae4901a 454-458,460
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7213fb0e1713f5c16124fa0f425c2b121ef108dd",
+  "prompts": {},
+  "sessions": {
+    "s_17f3035b6ed0d1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e9ec5fd3-9038-4a35-a918-9c08d0c37e39",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_0dc043ab695f44": 1,
+    "t_0ea16bf3512709": 1,
+    "t_17b1ae6db475dc": 1,
+    "t_5f5e7b469fc1ea": 1,
+    "t_65b507e6968124": 1,
+    "t_6b0b5bb6441837": 1,
+    "t_722f4dbe15fc44": 1,
+    "t_820261e68cadbf": 1,
+    "t_9cb0d3e4fbb7bb": 1,
+    "t_a5a3ba37eece93": 1,
+    "t_b166392a91e7d0": 1,
+    "t_c38631594ff739": 1,
+    "t_c6808e3f9c3eeb": 1,
+    "t_cc0bacbb3588fa": 1,
+    "t_d4a0579cc0a522": 1,
+    "t_e0f0bdb94b3df4": 1,
+    "t_f6a26cd640af5a": 1,
+    "t_f92ffacae4901a": 1
+  }
+}

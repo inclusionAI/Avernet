@@ -1,0 +1,21 @@
+apps/baas/src/secbaas/enterprise/plugins/a2a/remote_client.py
+  s_2f2f732afd63b5::t_f69f5711fd87af 120-128
+  s_2f2f732afd63b5::t_c615ce6dc8c558 29,34-38
+  s_2f2f732afd63b5::t_36fa11e986f83b 39-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "dbf23c99530b23a7874ff947b9a5dd077b5c4f6a",
+  "prompts": {},
+  "sessions": {
+    "s_2f2f732afd63b5": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "442734cb-4ed3-4307-b496-d07a14073e0a",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

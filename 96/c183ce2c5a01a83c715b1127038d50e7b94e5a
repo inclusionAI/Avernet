@@ -1,0 +1,33 @@
+apps/backend/src/agentclaw/community/core/bot_management/passport_device_update.py
+  s_dba8d60578801d::t_af03ae4a33a655 30-34
+apps/backend/src/agentclaw/community/core/bot_management/services/bot_service.py
+  s_dba8d60578801d::t_2d460acbc3e188 24,2236-2237,2385-2389,4807-4808,4895,5322,5633
+apps/backend/src/agentclaw/community/core/devices/services/baas_publish_task_handlers.py
+  s_75f6c098b60728::t_37be8f79fac852 131,148-149,411,441,568,571-575,586,599,626-632
+apps/backend/tests/community/core/devices/services/test_baas_publish_task_handlers.py
+  s_75f6c098b60728::t_cef2ac2064dbcd 2638-2678
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "96c183ce2c5a01a83c715b1127038d50e7b94e5a",
+  "prompts": {},
+  "sessions": {
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_dba8d60578801d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232b4-5651-7a21-91d8-8c6500caf5b7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

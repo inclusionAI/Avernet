@@ -1,0 +1,33 @@
+apps/backend/src/agentclaw/community/core/caller_identity/README.md
+  s_57c187253032eb::t_42c29e92790d1d 40-44
+apps/backend/src/agentclaw/community/core/agentswarm/README.md
+  s_57c187253032eb::t_33e7fbad478ec1 211-217
+  s_57c187253032eb::t_6a5d0186ea03ea 197
+  s_57c187253032eb::t_9596edc731c3aa 443,445-459
+  s_57c187253032eb::t_becf52137d3249 444
+  s_57c187253032eb::t_15ab9243567517 312
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "0ab2d89851e6417a0d4fcc2a17386a583c3115a7",
+  "prompts": {},
+  "sessions": {
+    "s_57c187253032eb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f09d5d45-aa87-4346-8fa4-f2c48b196137",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "Weijia Sun <29280241+FreddieSun@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_15ab9243567517": 2,
+    "t_33e7fbad478ec1": 2,
+    "t_42c29e92790d1d": 2,
+    "t_6a5d0186ea03ea": 2,
+    "t_9596edc731c3aa": 2,
+    "t_becf52137d3249": 2
+  }
+}

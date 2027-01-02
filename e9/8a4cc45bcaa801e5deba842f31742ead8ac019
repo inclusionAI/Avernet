@@ -1,0 +1,24 @@
+apps/bcs/crates/tools/bcs-admin/src/migrate/epoch_backfill_verify.rs
+  s_4728f7b10169d5::t_bed942be9f5a2e 204,207
+  s_4728f7b10169d5::t_dd3b9decf6308c 176,179
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e98a4cc45bcaa801e5deba842f31742ead8ac019",
+  "prompts": {},
+  "sessions": {
+    "s_4728f7b10169d5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "15ab022f-f528-434f-ab8d-d2812c0f6d9a",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_bed942be9f5a2e": 1,
+    "t_dd3b9decf6308c": 1
+  }
+}

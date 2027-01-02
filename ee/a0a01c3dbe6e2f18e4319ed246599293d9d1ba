@@ -1,0 +1,36 @@
+apps/backend/tests/community/knowledge_management/test_suggested_queries_http.py
+  s_752e31c1ce4812::t_cbd6d2abdeb5a5 26-73
+  s_752e31c1ce4812::t_e3aeda672972e4 1-25,74-113
+apps/backend/tests/community/endpoints/test_knowledge_management.py
+  s_752e31c1ce4812::t_d993bbb4749c5b 86-91,259-263,265,297-298,383-385
+  s_752e31c1ce4812::t_a67321589c52f3 264
+apps/backend/src/agentclaw/community/core/knowledge_management/README.md
+  s_752e31c1ce4812::t_cbd6d2abdeb5a5 307-316
+apps/backend/src/agentclaw/community/adapters/knowledge_platform/content.py
+  s_752e31c1ce4812::t_cbd6d2abdeb5a5 75-86
+apps/backend/src/agentclaw/community/api/knowledge_content_service.py
+  s_752e31c1ce4812::t_cbd6d2abdeb5a5 50-61
+apps/backend/src/agentclaw/community/adapters/http/knowledge_management/content_router.py
+  s_752e31c1ce4812::t_cbd6d2abdeb5a5 18,48-64
+  s_752e31c1ce4812::t_0a1f99f7dcca22 65-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "eea0a01c3dbe6e2f18e4319ed246599293d9d1ba",
+  "prompts": {},
+  "sessions": {
+    "s_752e31c1ce4812": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c13d-6fd0-7e91-bc1a-5e29fbfa40c7",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "qiaoyifan <28057829+qiaoyifan@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_cbd6d2abdeb5a5": 1,
+    "t_d993bbb4749c5b": 1
+  }
+}

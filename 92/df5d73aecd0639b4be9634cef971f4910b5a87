@@ -1,0 +1,36 @@
+apps/bcs/crates/services/bcs-message-store/src/mysql.rs
+  s_ab3ef39bc5da40::t_1b6cecd562fe4c 572-579
+  s_ab3ef39bc5da40::t_66a32e0bf5d7cc 580
+  s_ab3ef39bc5da40::t_9ae41d094103bd 525-526
+  s_ab3ef39bc5da40::t_b3224ad14bfde1 5
+  s_ab3ef39bc5da40::t_58c2324f999612 528
+apps/bcs/crates/plugin-api/bcs-db-api/src/transaction.rs
+  s_ab3ef39bc5da40::t_6c86346a8e755c 807
+  s_ab3ef39bc5da40::t_f1211b809b8148 808-833
+  s_ab3ef39bc5da40::t_138f7dee0a69b1 41-50,54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "92df5d73aecd0639b4be9634cef971f4910b5a87",
+  "prompts": {},
+  "sessions": {
+    "s_ab3ef39bc5da40": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4f9c762e-51e7-447f-bc3e-d2fd0e256cca",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_138f7dee0a69b1": 1,
+    "t_1b6cecd562fe4c": 1,
+    "t_58c2324f999612": 1,
+    "t_66a32e0bf5d7cc": 1,
+    "t_9ae41d094103bd": 1,
+    "t_b3224ad14bfde1": 1,
+    "t_f1211b809b8148": 1
+  }
+}

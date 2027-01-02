@@ -1,0 +1,48 @@
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/legacy-retry-write-fence.ts
+  s_353e559a38a054::t_abc7791b05bdf7 47
+  s_353e559a38a054::t_be833742477d5b 2
+  s_353e559a38a054::t_85e762734ba5b6 38
+  s_353e559a38a054::t_1c3560c6981350 40-46
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/flow-retry-request-repository.ts
+  s_353e559a38a054::t_60d19e624e3d96 12
+  s_353e559a38a054::t_6e8f80ccd103b2 77-81
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/result-save-failure-marker.ts
+  s_353e559a38a054::t_f082cf014930eb 29-38,41,50-83
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/node-reconcile.ts
+  s_353e559a38a054::t_260b7f583e2b6f 2
+  s_353e559a38a054::t_b5dc0014f66cda 15-20
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/flow-run-retry-checkpoint.ts
+  s_353e559a38a054::t_4858f888d0e70f 144-148
+  s_353e559a38a054::t_0014132d336826 184-189
+  s_353e559a38a054::t_fa93aaa69b5eeb 6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4d928936f7797a468a21d41da18b5b622f005f3d",
+  "prompts": {},
+  "sessions": {
+    "s_353e559a38a054": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abdae366-c408-49d9-b1d8-899cf8ef6ae6",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0014132d336826": 1,
+    "t_1c3560c6981350": 1,
+    "t_260b7f583e2b6f": 1,
+    "t_4858f888d0e70f": 1,
+    "t_60d19e624e3d96": 1,
+    "t_6e8f80ccd103b2": 1,
+    "t_85e762734ba5b6": 1,
+    "t_abc7791b05bdf7": 1,
+    "t_b5dc0014f66cda": 1,
+    "t_be833742477d5b": 1,
+    "t_f082cf014930eb": 1,
+    "t_fa93aaa69b5eeb": 1
+  }
+}

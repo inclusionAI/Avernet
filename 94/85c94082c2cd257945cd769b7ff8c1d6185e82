@@ -1,0 +1,20 @@
+src/mobile/lib/pages/message_tab.dart
+  h_f0e9a87bc3eaea 17,172-175,185-187,308-309,365-377
+src/mobile/lib/services/bot_chat_service.dart
+  h_f0e9a87bc3eaea 15,241-243,4205-4240,6547-6548
+src/mobile/lib/services/chat_inbox_service.dart
+  h_f0e9a87bc3eaea 1-226
+src/mobile/lib/services/collaboration_service.dart
+  h_f0e9a87bc3eaea 39,506-508,725-742,1250-1251
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "9485c94082c2cd257945cd769b7ff8c1d6185e82",
+  "prompts": {},
+  "humans": {
+    "h_f0e9a87bc3eaea": {
+      "author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}

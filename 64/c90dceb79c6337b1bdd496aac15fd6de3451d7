@@ -1,0 +1,53 @@
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_goal_projection.py
+  s_fc74d4e72dfa05::t_3bbde5f0268bd9 920,956,967,976-980
+  s_fc74d4e72dfa05::t_6990812d20713b 802-808,810-816,917,950,954,957-958,965
+  s_fc74d4e72dfa05::t_e52507694dac45 971-973
+  s_fc74d4e72dfa05::t_b8c926816f0c74 914-916
+  s_fc74d4e72dfa05::t_ba3d729241e640 918-919
+  s_fc74d4e72dfa05::t_630e035d1c0813 921-923,947-949
+  s_fc74d4e72dfa05::t_ecc69a62da755a 951-953
+  s_fc74d4e72dfa05::t_0da7466f5385cb 955
+  s_fc74d4e72dfa05::t_9ed83ec2838027 959-964
+  s_fc74d4e72dfa05::t_a0c79b71971777 966
+  s_fc74d4e72dfa05::t_9c8059b4ea6ed4 968-970
+  s_fc74d4e72dfa05::t_661ac9cb670d09 974-975
+  s_fc74d4e72dfa05::t_aa1374ac0415cf 981-983
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/interpreter.py
+  s_fc74d4e72dfa05::t_e48b2b234c0b52 185-187,205
+  s_a776e4d0ed18df::t_cc334300d45f1d 126-127,239-240
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_ranked_handoff.py
+  s_fc74d4e72dfa05::t_989d59bde56926 139
+  s_fc74d4e72dfa05::t_22d413755dc7e7 136-138
+  s_fc74d4e72dfa05::t_7acf0922eac8d9 140-142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "64c90dceb79c6337b1bdd496aac15fd6de3451d7",
+  "prompts": {},
+  "sessions": {
+    "s_a776e4d0ed18df": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "93f41fc1-74b8-461c-b8ef-07205feaca76",
+        "model": "gemini-4-neon-high"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    },
+    "s_fc74d4e72dfa05": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "c975fa95-69fa-42df-b6b6-5886e869aae4",
+        "model": "gemini-4-hydrogen-high"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3bbde5f0268bd9": 22,
+    "t_6990812d20713b": 17,
+    "t_989d59bde56926": 22,
+    "t_e48b2b234c0b52": 22,
+    "t_e52507694dac45": 22
+  }
+}

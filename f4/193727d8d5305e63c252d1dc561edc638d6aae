@@ -1,0 +1,79 @@
+apps/bcs/crates/services/bcs-bot-store/tests/common/authority_lifecycle.rs
+  s_ca30dfc687a370::t_637d73318c5476 248
+apps/bcs/crates/plugin-api/bcs-db-api/src/transaction.rs
+  s_ca30dfc687a370::t_bfe2e6d401a117 437-438,444-446,448
+  s_ca30dfc687a370::t_376e71d9f1cf43 439-443
+apps/bcs/crates/plugin-api/bcs-db-api/src/lib.rs
+  s_ca30dfc687a370::t_8f327c574057ea 45
+apps/bcs/crates/services/bcs-bot-store/tests/authority_lifecycle.rs
+  s_ca30dfc687a370::t_4d68628d27c7e5 332
+apps/bcs/crates/services/bcs-edge-permission-store/src/tests/friend_mutation_exactness.rs
+  s_ca30dfc687a370::t_ebee340ef7f1e6 52-54
+  s_ca30dfc687a370::t_e5d27b59f1b734 73
+apps/bcs/crates/services/bcs-bot-store/src/ownership_managers.rs
+  s_ca30dfc687a370::t_a6566c0c202740 113
+apps/bcs/crates/plugins/bcs-db-mysql/src/lib.rs
+  s_ca30dfc687a370::t_8a012c22cd1bcd 93-99
+  s_ca30dfc687a370::t_843810428b23fc 213-214,216,218,220,222,224-232
+apps/bcs/crates/services/bcs-group-store/tests/bot_policy_commit.rs
+  s_ca30dfc687a370::t_5edb3ac163f1ed 324
+apps/bcs/crates/services/bcs-group-store/tests/group_card_templates.rs
+  s_ca30dfc687a370::t_f823274a019d66 184
+apps/bcs/crates/services/bcs-bot-store/tests/diagnostic_logging.rs
+  s_ca30dfc687a370::t_c26bc4e3607a88 98
+apps/bcs/crates/test-support/bcs-test-support/src/contract/bot_registration_chain.rs
+  s_ca30dfc687a370::t_385c31ce0bcce5 210-213
+apps/bcs/crates/services/bcs-bot-store/tests/registration_create.rs
+  s_ca30dfc687a370::t_99ee24e2a45ec6 426
+apps/bcs/crates/services/bcs-chat-run-store/tests/conformance_a2a_run.rs
+  s_ca30dfc687a370::t_3884d7272cb490 102-103
+apps/bcs/crates/plugins/bcs-db-local/src/lib.rs
+  s_ca30dfc687a370::t_430f2715728b85 331-341
+apps/bcs/crates/services/bcs-group-store/src/store_tests/recording_db.rs
+  s_ca30dfc687a370::t_2ced3be70ddd41 156-158
+apps/bcs/crates/services/bcs-edge-permission-store/src/directed/mod.rs
+  s_ca30dfc687a370::t_234e309b792c1a 209-212
+apps/bcs/crates/services/bcs-edge-permission/src/tests/atomic_lifecycle.rs
+  s_ca30dfc687a370::t_425d9006d79b86 64-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f4193727d8d5305e63c252d1dc561edc638d6aae",
+  "prompts": {},
+  "sessions": {
+    "s_ca30dfc687a370": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7e9ae6ad-c964-40b6-8951-221c7c63439b",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_234e309b792c1a": 1,
+    "t_2ced3be70ddd41": 1,
+    "t_376e71d9f1cf43": 1,
+    "t_385c31ce0bcce5": 1,
+    "t_3884d7272cb490": 1,
+    "t_425d9006d79b86": 1,
+    "t_430f2715728b85": 1,
+    "t_4d68628d27c7e5": 1,
+    "t_5edb3ac163f1ed": 1,
+    "t_636aab48ff3808": 1,
+    "t_637d73318c5476": 1,
+    "t_843810428b23fc": 1,
+    "t_8a012c22cd1bcd": 1,
+    "t_8f327c574057ea": 1,
+    "t_97f5c225d2fd8c": 1,
+    "t_99ee24e2a45ec6": 1,
+    "t_a6566c0c202740": 1,
+    "t_bfe2e6d401a117": 1,
+    "t_c26bc4e3607a88": 1,
+    "t_e5417ac19985af": 1,
+    "t_e5d27b59f1b734": 1,
+    "t_ebee340ef7f1e6": 1,
+    "t_f823274a019d66": 1
+  }
+}

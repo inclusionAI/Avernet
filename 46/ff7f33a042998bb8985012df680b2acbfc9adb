@@ -1,0 +1,40 @@
+apps/frontend-nextgen/src/components/BotWorkshop/TaskEscort/index.tsx
+  h_bb3ca6fb13c5df 3,17,32,35-42
+apps/frontend-nextgen/src/components/BotWorkshop/TaskEscortFlowConfig/WorkflowBindingCard.tsx
+  h_bb3ca6fb13c5df 1-299
+apps/frontend-nextgen/src/components/BotWorkshop/TaskEscortFlowConfig/WorkflowBindingPanel.tsx
+  h_bb3ca6fb13c5df 1-92
+apps/frontend-nextgen/src/components/BotWorkshop/TaskEscortFlowConfig/index.tsx
+  h_bb3ca6fb13c5df 10,17,21,43,68-73,86-94,98-106,110-111,122-124,161,182,221
+apps/frontend-nextgen/src/domain/taskEscortWorkflowBinding.ts
+  h_bb3ca6fb13c5df 1-87
+apps/frontend-nextgen/src/hooks/useTaskEscortWorkflowBindings.ts
+  h_bb3ca6fb13c5df 1-163
+apps/frontend-nextgen/src/services/backendApi/httpClient.ts
+  h_bb3ca6fb13c5df 23-28,243-249
+apps/frontend-nextgen/src/services/backendApi/workflows/taskEscortWorkflowBindingController.ts
+  h_bb3ca6fb13c5df 1-176
+apps/frontend-nextgen/src/services/taskEscortWorkflowBinding.ts
+  h_bb3ca6fb13c5df 1-16
+apps/frontend-nextgen/src/utils/taskEscortWorkflowBindingQueue.ts
+  h_bb3ca6fb13c5df 1-41
+apps/frontend-nextgen/test/components/BotWorkshop/TaskEscort.visibility.test.tsx
+  h_bb3ca6fb13c5df 1-74
+apps/frontend-nextgen/test/components/BotWorkshop/TaskEscortFlowConfig.WorkflowBindingPanel.test.tsx
+  h_bb3ca6fb13c5df 1-492
+apps/frontend-nextgen/test/components/BotWorkshop/TaskEscortFlowConfig.bindingQueue.test.tsx
+  h_bb3ca6fb13c5df 1-125
+apps/frontend-nextgen/test/services/backendApi/httpClient.secondaryAuth.test.ts
+  h_bb3ca6fb13c5df 1-114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "46ff7f33a042998bb8985012df680b2acbfc9adb",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

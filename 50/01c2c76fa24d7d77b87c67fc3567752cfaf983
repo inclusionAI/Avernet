@@ -1,0 +1,28 @@
+apps/backend/src/agentclaw/community/core/devices/services/baas_device_filesystem.py
+  s_2e849984cea00d::t_f276f5bc974939 374-380
+apps/backend/src/agentclaw/community/core/devices/services/README.md
+  s_2e849984cea00d::t_066c2ba6309427 101-108
+apps/backend/tests/community/adapters/http/openapi_v1/resources/test_delete_workspace_path.py
+  s_2e849984cea00d::t_7c5cfc0e0a78d7 89-95,100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5001c2c76fa24d7d77b87c67fc3567752cfaf983",
+  "prompts": {},
+  "sessions": {
+    "s_2e849984cea00d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d71e8d72-4b35-4a3a-b0b5-7448d9fcec74",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_066c2ba6309427": 1,
+    "t_7c5cfc0e0a78d7": 1,
+    "t_f276f5bc974939": 1
+  }
+}

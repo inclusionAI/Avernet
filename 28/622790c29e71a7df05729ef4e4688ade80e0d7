@@ -1,0 +1,22 @@
+apps/backend/tests/community/plugins/prod/test_baas_device_filesystem.py
+  s_3b20020e6cb07e::t_b4c59ac597a451 870-882,893-894
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "28622790c29e71a7df05729ef4e4688ade80e0d7",
+  "prompts": {},
+  "sessions": {
+    "s_3b20020e6cb07e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "98e5aa4c-b241-4e1a-a5ee-927d7a9df48f",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_b4c59ac597a451": 1
+  }
+}

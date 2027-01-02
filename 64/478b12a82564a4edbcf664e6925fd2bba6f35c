@@ -1,0 +1,19 @@
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotCommandChips.tsx
+  s_33edacbf5a1113::t_748d9cccceb7fe 2-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "64478b12a82564a4edbcf664e6925fd2bba6f35c",
+  "prompts": {},
+  "sessions": {
+    "s_33edacbf5a1113": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a279f9-5765-7513-a461-08ab56ed50cc",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

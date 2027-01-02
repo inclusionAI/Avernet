@@ -1,0 +1,32 @@
+apps/evolverun/clawweb/README.md
+  h_5f06d4d8b4bdd5 14-15
+apps/evolverun/clawweb/docs/workflow-overview-analytics.md
+  h_5f06d4d8b4bdd5 76-95
+apps/evolverun/clawweb/internal/adapters/server/__tests__/bot-directory.test.ts
+  h_5f06d4d8b4bdd5 183-241
+apps/evolverun/clawweb/internal/adapters/server/repositories/bot-directory.ts
+  h_5f06d4d8b4bdd5 349-392
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/abnormal-runs-logging.test.ts
+  h_5f06d4d8b4bdd5 1-194
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/abnormal-runs-mount.test.ts
+  h_5f06d4d8b4bdd5 1-263
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/abnormal-runs-mount.ts
+  h_5f06d4d8b4bdd5 1-52
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_5f06d4d8b4bdd5 79,125,476,528,553-554
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/error-logger.ts
+  h_5f06d4d8b4bdd5 2,14-31
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/request-logger.ts
+  h_5f06d4d8b4bdd5 26-29,69-70,263-284,295
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3b534fb90b71fc29d627bfa682c115def2299c49",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

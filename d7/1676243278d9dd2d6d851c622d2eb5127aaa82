@@ -1,0 +1,84 @@
+apps/frontend-nextgen/test/services/workspace/groupChatDeliverySync.test.ts
+  s_44b095aef22288::t_68f69f6908f602 1-110,132
+  s_44b095aef22288::t_6c6b49aa31a66c 111-131
+apps/frontend-nextgen/src/services/workspace/groupChatHistoryPaginator.ts
+  s_44b095aef22288::t_104e9d99acb042 38,49-53,115,126,134,144-149
+  s_44b095aef22288::t_b3d0de1fa3d852 1,40-44,130,137,139,143,150-152
+apps/frontend-nextgen/README.md
+  s_44b095aef22288::t_6c6b49aa31a66c 273-287
+apps/frontend-nextgen/src/pages/Workspace/hooks/useWsReconnectNonce.ts
+  s_44b095aef22288::t_104e9d99acb042 30
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/ManagerActivityBar.tsx
+  s_44b095aef22288::t_93dae8cd3b599d 24
+apps/frontend-nextgen/src/pages/Workspace/hooks/groupChatHistoryUtils.ts
+  s_44b095aef22288::t_5d82dbeb601100 1,12,17-23
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/GroupChatActivityParts.tsx
+  s_44b095aef22288::t_d890fe5aa15550 10,43
+apps/frontend-nextgen/src/services/workspace/groupSilentReply.ts
+  s_44b095aef22288::t_5d82dbeb601100 1-12,14-37,40-43
+  s_44b095aef22288::t_1b862d6e65b985 13,38-39
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/CollabPanel.tsx
+  s_44b095aef22288::t_d890fe5aa15550 136,142,144,147-149,154,170
+  s_44b095aef22288::t_93dae8cd3b599d 143,145-146,155-169
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/GroupChatCollabPanel.tsx
+  s_44b095aef22288::t_d890fe5aa15550 20,23,35-42,55,57,75,77
+apps/frontend-nextgen/src/pages/Workspace/hooks/useMessageDeliveries.ts
+  s_44b095aef22288::t_5054774c731bdd 11,42-43,47,61,76,79
+  s_44b095aef22288::t_1eb48ef3dcd17c 18,21
+  s_44b095aef22288::t_104e9d99acb042 48-55,58-60,62-63,65-71,73-74,77
+apps/frontend-nextgen/src/pages/Workspace/hooks/useGroupChatDisplayStatus.ts
+  s_44b095aef22288::t_93dae8cd3b599d 50
+  s_44b095aef22288::t_5d82dbeb601100 49,51,65
+apps/frontend-nextgen/src/services/workspace/groupChatProvider.ts
+  s_44b095aef22288::t_93dae8cd3b599d 151-152,505,613
+  s_44b095aef22288::t_104e9d99acb042 2,166,271-272,274,281-287,352-353,540
+  s_44b095aef22288::t_5054774c731bdd 29,154,181-183,269,477-480,509-514,516,584,614,616-617,621,623
+apps/frontend-nextgen/src/services/workspace/groupMessageMapper.ts
+  s_44b095aef22288::t_1eb48ef3dcd17c 4,158-163,176-178
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/GroupChatActiveRuns.tsx
+  s_44b095aef22288::t_93dae8cd3b599d 94
+  s_44b095aef22288::t_d890fe5aa15550 111
+apps/frontend-nextgen/test/pages/Workspace/hooks/groupChatVisibility.test.ts
+  s_44b095aef22288::t_1b862d6e65b985 7,13-14,50-51,57-64
+  s_44b095aef22288::t_2ab2084251b93b 1-6,8-12,15-49,52-56,65-88
+apps/frontend-nextgen/src/services/workspace/groupChatProviderHelpers.ts
+  s_44b095aef22288::t_d36ad0bbe820ed 169-191
+  s_44b095aef22288::t_b3d0de1fa3d852 5,140-142
+  s_44b095aef22288::t_44650edd01285d 192
+apps/frontend-nextgen/test/pages/Workspace/components/GroupChatPane/GroupChatQueueVisibility.test.tsx
+  s_44b095aef22288::t_f7b5d7d36ed67e 1-9,11-90
+  s_44b095aef22288::t_1eb48ef3dcd17c 10
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/index.tsx
+  s_44b095aef22288::t_d890fe5aa15550 214
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "d71676243278d9dd2d6d851c622d2eb5127aaa82",
+  "prompts": {},
+  "sessions": {
+    "s_44b095aef22288": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0ab-4e0d-7d61-8389-e7dc0e56fb3e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "卓人 <hx410025@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_104e9d99acb042": 12,
+    "t_1b862d6e65b985": 12,
+    "t_1eb48ef3dcd17c": 12,
+    "t_2ab2084251b93b": 12,
+    "t_5054774c731bdd": 12,
+    "t_5d82dbeb601100": 12,
+    "t_68f69f6908f602": 12,
+    "t_6c6b49aa31a66c": 12,
+    "t_93dae8cd3b599d": 12,
+    "t_b3d0de1fa3d852": 12,
+    "t_d36ad0bbe820ed": 12,
+    "t_d890fe5aa15550": 12,
+    "t_f7b5d7d36ed67e": 12
+  }
+}

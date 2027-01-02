@@ -1,0 +1,71 @@
+apps/bcs/crates/application/v1/bcs-app-directed-edge/src/lib.rs
+  s_95ae9f84548db7::t_1d75a5e8806c1a 36-42,44,50
+apps/bcs/crates/application/v1/bcs-app-directed-edge/tests/conformance_directed.rs
+  s_95ae9f84548db7::t_4a507a9b1c342d 23,82
+apps/bcs/crates/auxiliary/bcs-edge-log-context/src/lib.rs
+  s_da2e5fea0a6abc::t_9b559b509ab437 59-134
+apps/bcs/crates/bootstrap/bcs/src/logging.rs
+  s_95ae9f84548db7::t_1a472aad30fcd4 130
+apps/bcs/crates/bootstrap/bcs/src/logging/outputs.rs
+  s_95ae9f84548db7::t_807b4262f93103 54,68,108,128
+apps/bcs/crates/services/bcs-edge-permission-store/src/connect_write.rs
+  s_95ae9f84548db7::t_46153fb2e1878c 113-115,161
+apps/bcs/crates/services/bcs-edge-permission-store/src/directed/mod.rs
+  s_95ae9f84548db7::t_fad5dca1b2e08b 39-42,156-165
+apps/bcs/crates/services/bcs-edge-permission-store/src/edge_grants.rs
+  s_da2e5fea0a6abc::t_3e7783ee7fbe78 65,188-190,259,290,332-352
+apps/bcs/crates/services/bcs-edge-permission-store/src/lib.rs
+  s_95ae9f84548db7::t_d6c25bce89e182 54
+apps/bcs/crates/services/bcs-edge-permission-store/src/logging.rs
+  s_da2e5fea0a6abc::t_9071364014bbfc 1-3,5-10,14-16,18-23,25-29
+apps/bcs/crates/services/bcs-edge-permission-store/src/memory.rs
+  s_95ae9f84548db7::t_57a037f001077c 284,293,298,302-304,389,398,400,432,564,631
+apps/bcs/crates/services/bcs-edge-permission-store/src/relationship_write.rs
+  s_da2e5fea0a6abc::t_371923dde21e28 1-185
+apps/bcs/crates/services/bcs-edge-permission-store/src/requests.rs
+  s_95ae9f84548db7::t_457d039fdcdf14 204,233,237-240,466-469,476,540,545,552-555
+apps/bcs/crates/services/bcs-edge-permission-store/tests/directed_logs.rs
+  s_da2e5fea0a6abc::t_d899835b507ca1 33,36,38-39,137,139
+apps/bcs/crates/services/bcs-edge-permission-store/tests/shared_writer_logs.rs
+  s_da2e5fea0a6abc::t_c612b212063883 28,36,38,43,45,54,57-60,117-132
+apps/bcs/crates/services/bcs-edge-permission-store/tests/support/directed_mysql_cases.rs
+  s_da2e5fea0a6abc::t_3704d35b6f4482 8-10,125-164
+apps/bcs/crates/services/bcs-edge-permission/Cargo.toml
+  s_95ae9f84548db7::t_de802fcf550ad1 11
+apps/bcs/crates/services/bcs-edge-permission/src/connect.rs
+  s_95ae9f84548db7::t_5310ca3669b5c4 6-7,714-715
+apps/bcs/crates/services/bcs-edge-permission/src/connect/audit.rs
+  s_da2e5fea0a6abc::t_3b4145c2a1acf4 1-21
+apps/bcs/crates/services/bcs-edge-permission/src/connect/lifecycle.rs
+  s_95ae9f84548db7::t_334c59f2cb3474 271,279,434-435
+apps/bcs/crates/services/bcs-edge-permission/src/tests/atomic_lifecycle.rs
+  s_da2e5fea0a6abc::t_9c53f92a5e2ff9 480
+apps/bcs/crates/services/bcs-edge-permission/tests/friend_log_context.rs
+  s_da2e5fea0a6abc::t_8b5f265f717418 58,62-76,92,101-131
+apps/bcs/docs/observability/edge-grant-logging.md
+  s_da2e5fea0a6abc::t_007f5db101781d 5-10,23-25,34-68,79-82,105-113,118-119,123-158,162,164-172,174-180
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "967ee5b99e1e16b637f9e628488120f5261c5ef9",
+  "prompts": {},
+  "sessions": {
+    "s_95ae9f84548db7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2738c-76b2-7262-b94e-1be14e037970",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    },
+    "s_da2e5fea0a6abc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a274ce-b533-7013-8068-8d1d9c491060",
+        "model": "GLM-5.3"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

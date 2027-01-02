@@ -1,0 +1,42 @@
+simulator/scripts/tests/validate_managed_cli_schema.py
+  s_45bb2e4f6f183b::t_7196e53eb5c7fd 246-250,252-256,258,267
+  s_45bb2e4f6f183b::t_659d117df80783 20,55-56,78,81-82,94,98-99,177-182,185-194,200,202,204-212,217-241,243-245,260-261,263-264,266,268-270,274-277,279,281-282,285-286,288,290-291,295,298-300
+simulator/modules/storage/kustomization.yaml
+  s_45bb2e4f6f183b::t_66b980b839b974 20-23
+simulator/modules/storage/README.md
+  s_45bb2e4f6f183b::t_e05ce97bc943ff 8-33,37-43
+simulator/scripts/up.sh
+  s_45bb2e4f6f183b::t_59e0a3e2b49d1c 123
+simulator/modules/storage/manifest/schema-init-job.yaml
+  s_45bb2e4f6f183b::t_7196e53eb5c7fd 88-90
+  s_45bb2e4f6f183b::t_66b980b839b974 59,61,63-64,66,73,75,78-87,91-105,162-177,181,191-193,198-200
+simulator/scripts/tests/test_storage_startup.py
+  s_45bb2e4f6f183b::t_59e0a3e2b49d1c 45-48,68-70
+  s_45bb2e4f6f183b::t_93fb061ec18247 100,115-116,125-126,128-145
+  s_45bb2e4f6f183b::t_509167cc29c3f4 71
+simulator/scripts/tests/test-clawweb-baseline.sh
+  s_45bb2e4f6f183b::t_7196e53eb5c7fd 54-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "63739f3feb576587d57604d2619804d28ceb8738",
+  "prompts": {},
+  "sessions": {
+    "s_45bb2e4f6f183b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2685f-88c0-7f83-8a06-71f0e95fe586",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_59e0a3e2b49d1c": 1,
+    "t_66b980b839b974": 1,
+    "t_7196e53eb5c7fd": 1,
+    "t_93fb061ec18247": 1,
+    "t_e05ce97bc943ff": 1
+  }
+}

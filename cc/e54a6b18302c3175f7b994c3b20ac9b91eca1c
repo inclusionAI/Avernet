@@ -1,0 +1,31 @@
+apps/backend/tests/community/core/skill_center/test_per_domain_skill_reconcile_degradation.py
+  s_8f1b59f962ef1e::t_6332c0fd92f83a 819-913
+  s_53aa1655ca0128::t_e6f0499924e2e1 818
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cce54a6b18302c3175f7b994c3b20ac9b91eca1c",
+  "prompts": {},
+  "sessions": {
+    "s_53aa1655ca0128": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f8bc94e9-cd41-4880-964f-85991e835be4",
+        "model": "GLM-5.2"
+      },
+      "human_author": "r19-bot <r19-bot@local>"
+    },
+    "s_8f1b59f962ef1e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e2d47fed-c274-432d-86ed-30df11ae5408",
+        "model": "GLM-5.2"
+      },
+      "human_author": "r19-bot <r19-bot@local>"
+    }
+  },
+  "trace_turns": {
+    "t_6332c0fd92f83a": 1
+  }
+}

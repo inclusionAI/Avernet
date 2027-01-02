@@ -1,0 +1,36 @@
+apps/frontend-nextgen/src/internal/perf/body-visible.ts
+  s_993b3195f14daa::t_9b27beb4613389 48-55
+apps/frontend-nextgen/src/internal/perf/page-ready.ts
+  s_993b3195f14daa::t_8e2f3a1f3b240f 56-95
+apps/frontend-nextgen/src/internal/perf/emitter.ts
+  s_993b3195f14daa::t_f0bea05733278c 60-69,116-123,125-126
+  s_993b3195f14daa::t_dc5f3cecb41076 43
+apps/frontend-nextgen/test/internal/perf/budgets.test.ts
+  s_993b3195f14daa::t_7036e661215f43 47
+apps/frontend-nextgen/src/internal/perf/index.ts
+  s_993b3195f14daa::t_d878f2e9a9bba0 102-123
+apps/frontend-nextgen/src/internal/perf/timing.ts
+  s_993b3195f14daa::t_c3ab7b34db5af9 114-127
+  s_993b3195f14daa::t_c3e2fd63bf9193 128-253,366-396
+  s_993b3195f14daa::t_bb6adcfc1102a9 397
+apps/frontend-nextgen/test/scripts/guardrails/guardrails.test.ts
+  s_993b3195f14daa::t_ab52ad3ebf6a03 267
+  s_993b3195f14daa::t_c26a4528e2d28d 73
+  s_993b3195f14daa::t_e736ce41b52d39 82,87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "27bf627fd6f715c8e66672f7601b66ff52695b41",
+  "prompts": {},
+  "sessions": {
+    "s_993b3195f14daa": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "6211abfc-4e37-4152-9455-5bda2bf5d33f",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

@@ -1,0 +1,30 @@
+simulator/scripts/backends/colima-k8s.sh
+  h_a129abc57ede46 52-61
+simulator/scripts/backends/contract.sh
+  h_a129abc57ede46 32,44-45
+simulator/scripts/backends/native-k3s.sh
+  h_a129abc57ede46 56-71
+simulator/scripts/cluster-common.sh
+  h_a129abc57ede46 334,343,348-365,369-378,1646,1656,1692-1699
+simulator/scripts/native-k3s.sh
+  h_a129abc57ede46 48-53,58,67-76,82,192-206,221
+simulator/scripts/probe-runtime-image.sh
+  h_a129abc57ede46 26
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 115-122,127-130,654,1939,2516-2627,3895-3896
+simulator/scripts/tests/test_native_k3s.py
+  h_a129abc57ede46 28-31,257-274
+simulator/scripts/tests/test_os_backend.py
+  h_a129abc57ede46 57-59,134-147
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "67a732451337386dac04c2901ee4df2bbe6aa661",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

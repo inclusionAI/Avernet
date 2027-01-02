@@ -1,0 +1,27 @@
+apps/bcs/scripts/e2e-test/edge_permission.sh
+  s_3c97c2f93bc105::t_497c943f14dacb 177,179
+apps/bcs/scripts/ci/tests/test_e2e_deployment.py
+  s_3c97c2f93bc105::t_67b754305a5862 53-57
+  s_3c97c2f93bc105::t_e85afc22768b32 47-52,58-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "4625e5b6199133d2b1655cc10e11fa2143a3ce64",
+  "prompts": {},
+  "sessions": {
+    "s_3c97c2f93bc105": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a61a-b6e3-7d00-b511-9a3bfaf55f43",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_497c943f14dacb": 35,
+    "t_67b754305a5862": 35,
+    "t_e85afc22768b32": 35
+  }
+}

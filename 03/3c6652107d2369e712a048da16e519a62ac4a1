@@ -1,0 +1,14 @@
+apps/evolverun/clawweb/internal/modules/archive/src/components/__tests__/RunDetail.test.tsx
+  h_5f06d4d8b4bdd5 5,131-135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "033c6652107d2369e712a048da16e519a62ac4a1",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

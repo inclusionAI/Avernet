@@ -1,0 +1,25 @@
+apps/backend/src/agentclaw/community/core/repository/protocols/bot_message_feedback.py
+  s_0c2c33cfe0f596::t_5e9f9d73d156de 15
+apps/backend/tests/community/core/evolution_runs/test_bot_catalog_http.py
+  s_0c2c33cfe0f596::t_ec32afe9742c44 1-207
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_0c2c33cfe0f596::t_56040db9c6bd1f 200
+apps/backend/tests/e2e/test_mounted_rsi.py
+  s_0c2c33cfe0f596::t_a179f2cd726884 47-56,108-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "2fa34cfda26daf541f960f84ca74630a7013a2d3",
+  "prompts": {},
+  "sessions": {
+    "s_0c2c33cfe0f596": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28886-39ee-7ab3-b3a3-338a6263cf8c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

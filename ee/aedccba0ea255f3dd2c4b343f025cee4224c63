@@ -1,0 +1,19 @@
+apps/bcs/scripts/e2e-test/session_group_page_story.py
+  s_d14554a551fd0f::t_25e25cb6d2bafb 9-11,18-34,95-97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "eeaedccba0ea255f3dd2c4b343f025cee4224c63",
+  "prompts": {},
+  "sessions": {
+    "s_d14554a551fd0f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28e8a-e62f-7850-afda-0cd5d622467c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,27 @@
+apps/evolverun/clawweb/public/modules/clawevolve/server/repositories/evolve-repository.ts
+  s_3f13fba17b5e09::t_322fd7f6c4f066 2422-2423,2425-2427
+apps/evolverun/clawweb/public/modules/clawevolve/server/routes/__tests__/stage-handler-replace.test.ts
+  s_3f13fba17b5e09::t_bc35642dfdfade 346-351
+apps/evolverun/clawweb/public/modules/clawevolve/web/src/components/HardeningTimeline.tsx
+  s_3f13fba17b5e09::t_57533655f56293 33-35,47,53,60,79-80,87,90-93
+apps/evolverun/clawweb/public/modules/clawevolve/web/src/components/__tests__/hardening-timeline.test.tsx
+  s_3f13fba17b5e09::t_2495cf9593abd8 24,37,43-51
+apps/evolverun/clawweb/public/modules/clawevolve/web/src/pages/Evolve.tsx
+  s_3f13fba17b5e09::t_43902221c24524 2221
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "95bd1400fa4725e5be46c1ef758c14e6c88befb8",
+  "prompts": {},
+  "sessions": {
+    "s_3f13fba17b5e09": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27476-5689-7f92-a332-e7b1669c6e2d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

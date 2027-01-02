@@ -1,0 +1,18 @@
+apps/backend/src/agentclaw/community/adapters/http/task/todos/internal_router.py
+  h_7d0b9a8bece088 5-7,73-76,173-180,214
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_7d0b9a8bece088 316-327
+apps/backend/tests/community/adapters/http/task/todos/test_internal_router.py
+  h_7d0b9a8bece088 57,311-316,331,342-343,483,500-529
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "27b391b6109a140fdf89ec37da51478868af176c",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

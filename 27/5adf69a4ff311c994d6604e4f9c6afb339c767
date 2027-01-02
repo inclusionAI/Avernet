@@ -1,0 +1,23 @@
+apps/bcs/crates/adapters/ws/bcs-ws/tests/web_frame_compat/diagnostics.rs
+  s_439d672c7fa2a1::t_bf81587bff4365 2
+  s_439d672c7fa2a1::t_fd581c0f92f5d0 91,94-96,98-103,105-111,114,126,130-131,133,151,154-173,204-422
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "275adf69a4ff311c994d6604e4f9c6afb339c767",
+  "prompts": {},
+  "sessions": {
+    "s_439d672c7fa2a1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "32b2921f-1f35-4c49-815b-f1733b443b27",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_bf81587bff4365": 1
+  }
+}

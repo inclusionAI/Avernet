@@ -1,0 +1,207 @@
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  s_3d718cc718cfb4::t_e635b5c82b2346 331,672
+apps/backend/src/agentclaw/corp/configs/application-prod.yaml
+  s_3d718cc718cfb4::t_0781f4bfcc0934 328,666
+apps/backend/src/agentclaw/corp/core/bot_self_heal/README.md
+  s_3d718cc718cfb4::t_fc0e04fe220709 58,72,79-80
+apps/backend/src/agentclaw/corp/core/bot_self_heal/scheduler.py
+  s_3d718cc718cfb4::t_4c006be888c243 128,145-147,180-189,193,201-208,229,252,266,278,281,286-297,311,315,318-326,336,341,348,359,380,396,430,448
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/column.py
+  s_3d718cc718cfb4::t_65d7eaca116134 267-269,279-281,284-292,296
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/README.md
+  s_3d718cc718cfb4::t_e01168baa9c274 6-7,12,22,26
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/secret.py
+  s_3d718cc718cfb4::t_fe55ab89008bd3 1-50
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  s_3d718cc718cfb4::t_34d9553b1a751d 153-154
+apps/backend/src/agentclaw/corp/plugins/prod/arca_factory.py
+  s_3d718cc718cfb4::t_25a5ade8de5e49 13,27,29,38-62,162-172,175-178,184,186-187,192-195
+apps/backend/src/agentclaw/corp/plugins/prod/passport.py
+  s_3d718cc718cfb4::t_0ac08f8fb4343d 684-689
+apps/backend/tests/corp/core/bot_self_heal/test_bot_restart.py
+  s_3d718cc718cfb4::t_9641b66fc11ff6 234,236,243-247,252-261,273,275,278-283
+apps/backend/tests/corp/core/bot_self_heal/test_scheduler.py
+  s_3d718cc718cfb4::t_8d5494f3828581 536-537,562-565,587-591
+apps/backend/tests/corp/core/config/test_corp_overlay_merge.py
+  s_3d718cc718cfb4::t_9ad6ef7ddc3b61 116-117
+apps/backend/tests/corp/di/test_local_k8s_column.py
+  s_3d718cc718cfb4::t_2cf0e33ef8be63 88-91,94-101
+apps/backend/tests/corp/plugins/prod/test_arca_factory.py
+  s_3d718cc718cfb4::t_8ebffe0e28132a 58,97,138,148-181
+apps/backend/tests/corp/plugins/test_passport_cli_identity.py
+  s_3d718cc718cfb4::t_b45cd1ec4155f9 41-53
+apps/bcs-internal/Cargo.lock
+  s_3d718cc718cfb4::t_069cd93c8e117d 2122-2123,2125,2132,2138-2139,2764
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/Cargo.toml
+  s_3d718cc718cfb4::t_ecd97dd55fbe9a 15,19,34-35,37,53
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/auth.rs
+  s_3d718cc718cfb4::t_d6df9d91b4f64f 1-628
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/cell.rs
+  s_3d718cc718cfb4::t_b8b0b54f3a875c 6,12-15,44-47,49,52,56-59,68,71-76,81,86-87
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  s_3d718cc718cfb4::t_b48311d7afb7c7 2,5-6,9,16,25-27,32,49-51,54-55,81-116,147,154,156-158,161,163,167,176,178-202,205-212,224-307,309-314,316-318,384,545-700
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/mosn.rs
+  s_3d718cc718cfb4::t_18339f0885202e 1-98
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/profile.rs
+  s_3d718cc718cfb4::t_359b5afd34c9b8 1-103
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/tests/dev_process.rs
+  s_3d718cc718cfb4::t_843afde66f3a38 12-13,21,53,79,93,108-109,135,141,182,197-198,217,237,268,287-289,303-557
+apps/bcs-internal/gateway-configs/gateway-config-dev.toml
+  s_3d718cc718cfb4::t_f5209fe4917ca4 1-3
+apps/bcs-internal/gateway-configs/gateway-config-gray.toml
+  s_3d718cc718cfb4::t_7a829d2796817e 1-2
+apps/bcs-internal/gateway-configs/gateway-config-local.toml
+  s_3d718cc718cfb4::t_c04150849877d4 1-5
+apps/bcs-internal/gateway-configs/gateway-config-pre.toml
+  s_3d718cc718cfb4::t_860f46c6ac97c1 1-2
+apps/bcs-internal/gateway-configs/gateway-config-prod.toml
+  s_3d718cc718cfb4::t_074a709c882dfd 1-2
+apps/bcs-internal/gateway-configs/gateway-config.toml
+  s_3d718cc718cfb4::t_edd6625ab01f59 1-13
+apps/bcs-internal/scripts/package-gateway.sh
+  s_3d718cc718cfb4::t_ac16acb45c0b0f 6,9,11
+apps/bcsfuse/configs/zbcsfuse/application-prepub.yaml
+  s_3d718cc718cfb4::t_b0cc2a9335fa1f 21-22
+apps/bcsfuse/docs/architecture/alipay-ard-search.md
+  s_3d718cc718cfb4::t_3472976c628aa7 1-31
+apps/bcsfuse/docs/flows/README.md
+  s_3d718cc718cfb4::t_e1dafa2d3f4c02 8
+apps/bcsfuse/internal/bcsfuse_internal/bootstrap/zbcsfuse.py
+  s_3d718cc718cfb4::t_b95008e668e721 18,257-265
+apps/bcsfuse/internal/bcsfuse_internal/config/zbcsfuse.py
+  s_3d718cc718cfb4::t_00c6027ef5a50c 4,59-82,148-151,209-210
+apps/bcsfuse/internal/zbcsfuse_internal/adapters/ard_http.py
+  s_3d718cc718cfb4::t_9f8f89d64c0f24 1-96
+apps/bcsfuse/internal/zbcsfuse_internal/adapters/ard_models.py
+  s_3d718cc718cfb4::t_1ff865928f9132 1-120
+apps/bcsfuse/tests/alipay/test_ard_search.py
+  s_3d718cc718cfb4::t_0153cefaf9a26a 1-302
+apps/bcsfuse/tests/deployment/test_zbcsfuse_config.py
+  s_3d718cc718cfb4::t_b2ac5f914baa37 427-441
+apps/bcsfuse/tests/deployment/test_zbcsfuse_runtime.py
+  s_3d718cc718cfb4::t_b0fab0fe9a8b25 158-160,234-236,243
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/SKILL.md
+  s_3d718cc718cfb4::t_0fa644d249208e 140-161
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/runner.py
+  s_3d718cc718cfb4::t_859f6dd4339381 162-188,219,241,677-678,748-749
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_recovery_no_recovery_reason.py
+  s_3d718cc718cfb4::t_32f4ad379eeb2a 1-77
+apps/evolverun/clawweb/.aci.yml
+  s_3d718cc718cfb4::t_f54a3f0f93f190 2,18
+apps/evolverun/clawweb/docs/README.md
+  s_3d718cc718cfb4::t_f9e246a0baf417 12-13
+apps/evolverun/clawweb/docs/notification-node.md
+  s_3d718cc718cfb4::t_d3f3a8408c6188 1-146
+apps/evolverun/clawweb/docs/pack-scripts-browser-auth.md
+  s_3d718cc718cfb4::t_afe6123c0c2a2b 248,259-261,273-278,306-308,310-313,320-322
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/abnormal-runs-logging.test.ts
+  s_3d718cc718cfb4::t_252a59674f53f7 91-92
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/approval-workbench-mount.test.ts
+  s_3d718cc718cfb4::t_3fe845e761a9d4 60
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-notifications-store.test.ts
+  s_3d718cc718cfb4::t_8d6bb3d446f87e 7-16
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/health.test.ts
+  s_3d718cc718cfb4::t_ec65992e054e69 187
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/notification-mount.test.ts
+  s_3d718cc718cfb4::t_5181df3319756d 1-110
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-origin-bootstrap.test.ts
+  s_3d718cc718cfb4::t_e6df1084303306 34
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-origin-config.test.ts
+  s_3d718cc718cfb4::t_87f290247832d7 9,11-12,15,18,25-28,59,62,66-69,162,167-169,331-406
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-version-logging.test.ts
+  s_3d718cc718cfb4::t_900e0a02444e59 77-78,83
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/teamclaw-create-origin.test.ts
+  s_3d718cc718cfb4::t_fb09153fde03ae 1-180
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/teamclaw-editor-origins.test.ts
+  s_3d718cc718cfb4::t_a92abc57e8d599 19,22,24,169,171,216
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/dingtalk-notifications-store.ts
+  s_3d718cc718cfb4::t_39b812950a8464 11
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  s_3d718cc718cfb4::t_175a795b74a3cf 1,546,569,935,949
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/notification-mount.ts
+  s_3d718cc718cfb4::t_9127f896cfa307 1-64
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/routes/internal/index.ts
+  s_3d718cc718cfb4::t_b8aa971e6b6232 9-10,120,137
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-view-guard.ts
+  s_3d718cc718cfb4::t_842362bab6ca64 2,36
+apps/evolverun/clawweb/internal/bootstrap/clawweb/src/App.tsx
+  s_3d718cc718cfb4::t_99555b463f15c8 14,178
+apps/evolverun/clawweb/internal/bootstrap/clawweb/vitest.config.ts
+  s_3d718cc718cfb4::t_9b3ded4de762bd 12-15
+apps/evolverun/clawweb/internal/configs/application-prod.yaml
+  s_3d718cc718cfb4::t_b03cf3fe70acdb 33
+apps/evolverun/clawweb/scripts/ci/README.md
+  s_3d718cc718cfb4::t_6f1b0ca6288317 8,14-29,75-78
+apps/evolverun/clawweb/scripts/ci/pair_task_escort_runtime.sh
+  s_3d718cc718cfb4::t_e3ebb24bff3dbd 2-5,7
+apps/evolverun/clawweb/scripts/ci/tests/ci-ref-selection.test.mjs
+  s_3d718cc718cfb4::t_60b7afec7d26ca 125,133,162,171
+apps/evolverun/docs/session-recovery-integration.md
+  s_3d718cc718cfb4::t_7ec0a96b795613 77-96
+devops/pipeline/PRChecker.aci.yml
+  s_3d718cc718cfb4::t_5eb0c864c3ea81 547,549,604-612
+engine/bootloader/bootstrapping/README.md
+  s_3d718cc718cfb4::t_b1b5a815c4a22a 12-19
+engine/bootloader/bootstrapping/service_bot_transition.sh
+  s_3d718cc718cfb4::t_d018770b970ae1 284-286,289,300-301,330-335,337-338,353,359-360,362-363,479,481,493-494,497-498,500,541-543
+engine/bootloader/bootstrapping/service_permission_snapshot.py
+  s_3d718cc718cfb4::t_8da559c960240c 20-93,132-136,143-144,171,189-193,200-203,221-224,264-265,269,278-281,287
+engine/bootloader/tests/test_service_bot_skills_replacement.py
+  s_3d718cc718cfb4::t_bbc6d4999d481f 33
+engine/bootloader/tests/test_service_bot_transition_permissions.py
+  s_3d718cc718cfb4::t_c67089e1410332 89,110,167,175-176,308,332-333,336-338,342-343,350-362
+engine/bootloader/tests/test_service_bot_transition_transfer.py
+  s_3d718cc718cfb4::t_4a3472c5a14609 7,39,231-292
+engine/bootloader/tests/test_service_permission_artifact_scope.py
+  s_3d718cc718cfb4::t_1b6297045184f7 1-288
+offline/clawinsight/odps_scripts/sql_session_recovery_di.sql
+  s_3d718cc718cfb4::t_87c1656b6bac9d 1-141
+offline/clawinsight/odps_scripts/sql_session_recovery_di_reason_ddl.sql
+  s_3d718cc718cfb4::t_4c8cb3bf497389 1-4
+simulator/AGENTS.md
+  s_3d718cc718cfb4::t_19d4e2d9fbc33f 1308,1957-2001
+simulator/justfile
+  s_3d718cc718cfb4::t_b92a68b76db55b 169,181-191
+simulator/modules/baas/docker/local-k8s-command-env.patch
+  s_3d718cc718cfb4::t_50c742b66358f4 33-38
+simulator/modules/backend/config/application-local-k8s.yaml
+  s_3d718cc718cfb4::t_7729b4a312b2d0 346-359
+simulator/modules/backend/manifest/pod.yaml
+  s_3d718cc718cfb4::t_2ed7e6631dd904 253-260
+simulator/modules/mcp-real-proxy/manifest/pod.yaml
+  s_3d718cc718cfb4::t_c62b8a623ee2bb 113-114,117,120
+simulator/modules/mock-services/manifest/pod.yaml
+  s_3d718cc718cfb4::t_bb2bf727487dca 95-97,100,103
+simulator/modules/storage/sql/agentclawdb-structure.sql
+  s_3d718cc718cfb4::t_99d37772108349 12437,12469-12473
+simulator/scripts/help.sh
+  s_3d718cc718cfb4::t_c22cb4b58cbfa6 110-112,115-117,133,135,167,275,283-284
+simulator/scripts/plan-render.py
+  s_3d718cc718cfb4::t_da2fb62f06f9dd 1-323
+simulator/scripts/plan.sh
+  s_3d718cc718cfb4::t_70c5c856b213e0 10-13,376-392,433-442,450-451,455-479,482
+simulator/scripts/probe-runtime-image.sh
+  s_3d718cc718cfb4::t_30a568ce9c5b9a 86-95,97
+simulator/scripts/tests/test-cluster-scripts.sh
+  s_3d718cc718cfb4::t_4343a53e5b9218 2979-3013,3033,3121,3142,3164-3198,3226-3227,3229-3230,4855
+simulator/scripts/tests/test_plan_render.py
+  s_3d718cc718cfb4::t_8eaf1c48be7cfa 1-218
+submodules/avernet
+  s_3d718cc718cfb4::t_4dc990eb751b7a 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3e7bc172511b1cbc6d92356cc8ac80d5a3bba96c",
+  "prompts": {},
+  "sessions": {
+    "s_3d718cc718cfb4": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "1782868e-d86a-4451-9e3b-d87d02d05bb4",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

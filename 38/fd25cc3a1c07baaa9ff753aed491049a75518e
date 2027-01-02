@@ -1,0 +1,24 @@
+apps/agentclawscs/docker/bcnruntime/README.md
+  s_08ecfb95a3f932::t_b0be2582b93070 19
+apps/agentclawscs/docker/bcnruntime/nginx.conf
+  s_08ecfb95a3f932::t_b0be2582b93070 33-34,36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "38fd25cc3a1c07baaa9ff753aed491049a75518e",
+  "prompts": {},
+  "sessions": {
+    "s_08ecfb95a3f932": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f11-7418-7293-ba83-3a8c38c209b9",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_b0be2582b93070": 26
+  }
+}

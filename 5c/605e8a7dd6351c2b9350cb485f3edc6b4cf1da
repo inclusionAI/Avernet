@@ -1,0 +1,55 @@
+docs/runbooks/simulator-feature-verification.md
+  s_37d9b17345492b::t_379a5823e3885c 5-9,467-470,548,554-557,564,572,607-609,615-616,619,1170,1210
+simulator/AGENTS.md
+  s_37d9b17345492b::t_918abaad692c26 179-180,184-185
+simulator/docs/rsi-benchmarks.md
+  s_37d9b17345492b::t_e2fe54b6f7606a 1-196
+simulator/docs/rsi-local-avernet.md
+  s_37d9b17345492b::t_c7b7fa78eb788e 3-6,37-41
+simulator/docs/rsi-user-guide.zh-CN.md
+  s_37d9b17345492b::t_3f5cb6566af603 1-662
+simulator/docs/rsi-wiring.md
+  s_37d9b17345492b::t_979a28e23d601a 5-14
+simulator/modules/evolution-worker/docker/Dockerfile
+  s_37d9b17345492b::t_88babdb1a3f094 30,35
+simulator/modules/evolution/docker/Dockerfile
+  s_37d9b17345492b::t_e0da7ff2294743 33-37
+simulator/modules/evolution/manifest/pod.yaml
+  s_37d9b17345492b::t_88d03f0161fa50 102-103,139-143
+simulator/modules/evolution/platform.example.json
+  s_37d9b17345492b::t_c689927cf05ca7 6,13-33
+simulator/modules/evolution/simulator_models.py
+  s_37d9b17345492b::t_aecc66be60f4b6 1-142
+simulator/modules/evolution/simulator_platform.py
+  s_37d9b17345492b::t_c5d8d8dc74731f 31-39,42-44,50-52,59-63,104,108-112,144-205,209-214,244-246,265-267,269,276-278,287,289,307,311-313,319-320,376-427,441-443,446-454,458-460,469-474,478-480,482-484,494-495
+simulator/modules/evolution/simulator_verification.py
+  s_37d9b17345492b::t_25861e98c70540 1-197
+simulator/modules/storage/sql/agentclawdb-structure.sql
+  s_37d9b17345492b::t_44094d0a81ea85 11879
+simulator/tests/test_evolution_manifests.py
+  s_37d9b17345492b::t_6ebf14edf44604 30-32,34-36,51,55,87-89,100-102,106-146,150-152
+simulator/tests/test_simulator_behavior.py
+  s_37d9b17345492b::t_b382789fe22d4f 1-279
+simulator/tests/test_simulator_delivery.py
+  s_37d9b17345492b::t_1b7d0aa4ab430c 1-227
+simulator/tests/test_simulator_platform.py
+  s_37d9b17345492b::t_8040057d34e093 21,62-63,110-114,116-121,137-139,147-149,155-158,162-169,187-189,192-195,204-206,220-223,234-241,259-348
+simulator/tests/test_simulator_verification.py
+  s_37d9b17345492b::t_d9d9bf163079ff 1-360
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "5c605e8a7dd6351c2b9350cb485f3edc6b4cf1da",
+  "prompts": {},
+  "sessions": {
+    "s_37d9b17345492b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2136d-0c32-7d11-bb5b-12b3cc34dc91",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

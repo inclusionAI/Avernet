@@ -1,0 +1,22 @@
+apps/evolverun/clawweb/README.md
+  h_0cbcb3d8ebfa69 17
+apps/evolverun/clawweb/public/modules/clawinsight/docs/bot-diagnosis-recovery-config.md
+  h_0cbcb3d8ebfa69 423-431,450
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/__tests__/diagnosis-scope.test.ts
+  h_0cbcb3d8ebfa69 9-10,15-17,38,42-125,164,198,200-204,247
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/diagnosis-sync.ts
+  h_0cbcb3d8ebfa69 122-127
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/monitoring-runtime.ts
+  h_0cbcb3d8ebfa69 55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "33c55b0141bb3c60af7239ef1bbfac855c456249",
+  "prompts": {},
+  "humans": {
+    "h_0cbcb3d8ebfa69": {
+      "author": "2001wjh <wangjianheng.wjh@antgroup.com>"
+    }
+  }
+}

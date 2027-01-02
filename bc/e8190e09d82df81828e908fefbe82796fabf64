@@ -1,0 +1,26 @@
+autocoding/tools/verifier-dashboard/sources.py
+  s_185374e5515444::t_94528399514e35 386-413,419-427
+autocoding/tools/verifier-dashboard/dashboard.py
+  s_185374e5515444::t_94528399514e35 7,220-225
+autocoding/tools/verifier-dashboard/tests/test_scopes.py
+  s_185374e5515444::t_acd5a0ac3111cf 235-248
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "bce8190e09d82df81828e908fefbe82796fabf64",
+  "prompts": {},
+  "sessions": {
+    "s_185374e5515444": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a287c3-6e69-7532-926e-31b5f3f6a775",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_94528399514e35": 1
+  }
+}

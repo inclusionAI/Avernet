@@ -1,0 +1,20 @@
+apps/baas/docs/adr/0008-a2a-enterprise-transport-plugin.md
+  h_a129abc57ede46 45-51
+apps/baas/docs/flows/README.md
+  h_a129abc57ede46 6
+apps/baas/src/secbaas/enterprise/plugins/a2a/sdk_server.py
+  h_a129abc57ede46 3,7,18-19,21,24,30-49,78,83,147
+apps/baas/tests/unit/plugins/a2a/test_sdk_plugin.py
+  h_a129abc57ede46 25-26,60,72,88,247-248,260-306
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "497f4b523e544e53e19d6436ad71d8343e382ea6",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

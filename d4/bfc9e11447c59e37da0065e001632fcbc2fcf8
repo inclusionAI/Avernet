@@ -1,0 +1,120 @@
+apps/backend/tests/community/core/skill_center/services/test_skill_auth_service.py
+  s_b70b3426bc9740::t_cd5ad1e8464b2e 18
+apps/backend/tests/community/core/apply_engine/test_mcp_current_owner.py
+  s_b70b3426bc9740::t_cb7e604af5520f 1-31
+apps/backend/src/agentclaw/community/core/skill_center/services/_skill_set_membership_commands.py
+  s_b70b3426bc9740::t_ade419954c4a9c 279
+apps/backend/src/agentclaw/community/adapters/http/skill_center/skill_auth.py
+  s_b70b3426bc9740::t_eda11a4785f09b 18
+  s_b70b3426bc9740::t_9d02d4613cdf05 74,77-78,92,99-100,117,120-121,135,142-143
+apps/backend/tests/community/core/skill_center/test_skill_set_management_service_part2.py
+  s_b70b3426bc9740::t_cd5ad1e8464b2e 550,573-580,584,599
+apps/backend/src/agentclaw/community/adapters/http/app.py
+  s_b70b3426bc9740::t_499314933ea092 487-488
+  s_b70b3426bc9740::t_ade419954c4a9c 327,360
+  s_b70b3426bc9740::t_ee354eb2059f9b 357-358
+apps/backend/src/agentclaw/community/core/skill_center/services/direct_activation_service.py
+  s_b70b3426bc9740::t_ade419954c4a9c 384,420,462,698-699
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/responses.py
+  s_b70b3426bc9740::t_ade419954c4a9c 305,645,945
+apps/backend/src/agentclaw/community/core/bot_genome/spec_checks.py
+  s_b70b3426bc9740::t_ade419954c4a9c 401,406
+apps/backend/tests/community/core/skill_center/test_direct_activation_service.py
+  s_b70b3426bc9740::t_cb7e604af5520f 1060-1062,1064-1069,1071-1077
+  s_b70b3426bc9740::t_e829bf9dd2f9d5 1063
+  s_b70b3426bc9740::t_395a51f5722b38 1070
+apps/backend/src/agentclaw/community/adapters/http/mcp/schemas.py
+  s_cd8e845f02779a::t_a4705843860e4c 30
+apps/backend/tests/community/api/skill_center/test_skill_auth_router.py
+  s_b70b3426bc9740::t_ee354eb2059f9b 272-285
+  s_b70b3426bc9740::t_0c16282c1a5a19 226-271
+apps/backend/src/agentclaw/community/core/apply_engine/README.md
+  s_b70b3426bc9740::t_ee354eb2059f9b 119-124
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/mcp/router.py
+  s_cd8e845f02779a::t_a4705843860e4c 474
+apps/backend/src/agentclaw/community/adapters/http/mcp/router.py
+  s_cd8e845f02779a::t_a4705843860e4c 10-11,49-50,178-180,182,184-198,200
+apps/backend/src/agentclaw/community/core/skill_center/errors.py
+  s_b70b3426bc9740::t_ade419954c4a9c 358-364,366
+apps/backend/src/agentclaw/community/core/bot_genome/models.py
+  s_b70b3426bc9740::t_499314933ea092 82-83,97,125
+apps/backend/tests/community/core/skill_center/services/test_skill_auth_service_extended.py
+  s_b70b3426bc9740::t_cd5ad1e8464b2e 25-30,32,47-49,192,212
+apps/backend/src/agentclaw/community/core/skill_center/README.md
+  s_cd8e845f02779a::t_a4705843860e4c 6-12
+  s_b70b3426bc9740::t_ee354eb2059f9b 518-527
+apps/backend/src/agentclaw/community/core/apply_engine/run/context_builder.py
+  s_b70b3426bc9740::t_ade419954c4a9c 64-65
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_set_apply_service.py
+  s_b70b3426bc9740::t_ade419954c4a9c 103,105
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_set_management_service.py
+  s_b70b3426bc9740::t_ade419954c4a9c 28,386-388,393,408-412,417,428,443,491,589-590,603,605-608,610
+  s_cd8e845f02779a::t_a4705843860e4c 15,120-122,126-127,372-381
+  s_cd8e845f02779a::t_6d2bd06513fa39 382
+apps/backend/tests/community/repository/skill_center/test_default_skill_allowlist.py
+  s_b70b3426bc9740::t_499314933ea092 880-883
+  s_b70b3426bc9740::t_cd5ad1e8464b2e 873,888,890,893-899,906,908-911,1004
+  s_b70b3426bc9740::t_abca69fde90a68 1001-1003
+  s_b70b3426bc9740::t_0b518d23346252 1005-1007
+apps/backend/tests/community/core/skill_center/test_mcp_current_owner.py
+  s_b70b3426bc9740::t_cb7e604af5520f 1-67,70,74-75,85-86
+  s_b70b3426bc9740::t_b103df62b6a317 76-83
+  s_b70b3426bc9740::t_2658488b111f8f 68-69
+  s_b70b3426bc9740::t_31574a7ee2ce67 71-73
+  s_b70b3426bc9740::t_4fd396e4e03dd1 84
+  s_b70b3426bc9740::t_991f2fa8ec705f 87-89
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/genome.py
+  s_b70b3426bc9740::t_499314933ea092 104
+apps/backend/src/agentclaw/community/core/skill_center/skill_auth_service_protocol.py
+  s_b70b3426bc9740::t_9d02d4613cdf05 15,17,19,21
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/capabilities.py
+  s_b70b3426bc9740::t_ade419954c4a9c 81,101
+apps/backend/tests/community/adapters/http/openapi_v1/test_genome_routes.py
+  s_b70b3426bc9740::t_499314933ea092 71,589,598
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_auth_service.py
+  s_b70b3426bc9740::t_9d02d4613cdf05 13,19-20,60-61,70-71,286-288,290-313,316,318-326,335,365,384-385,399,425,449-450,482,556,576,583,631,657,699
+apps/backend/tests/community/core/bot_genome/test_spec_checks.py
+  s_b70b3426bc9740::t_499314933ea092 47
+apps/backend/src/agentclaw/community/core/skill_center/skill_set_management_service_protocol.py
+  s_cd8e845f02779a::t_a4705843860e4c 125-130
+apps/backend/src/agentclaw/community/core/apply_engine/run/service.py
+  s_b70b3426bc9740::t_499314933ea092 264-266
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/mcp.py
+  s_b70b3426bc9740::t_ade419954c4a9c 140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d4bfc9e11447c59e37da0065e001632fcbc2fcf8",
+  "prompts": {},
+  "sessions": {
+    "s_b70b3426bc9740": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27924-5a42-7921-b078-c79124e6aad5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_cd8e845f02779a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27973-68cf-78f3-87fa-8322f01d2249",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0c16282c1a5a19": 2,
+    "t_499314933ea092": 2,
+    "t_9d02d4613cdf05": 2,
+    "t_a4705843860e4c": 1,
+    "t_ade419954c4a9c": 2,
+    "t_b103df62b6a317": 2,
+    "t_cb7e604af5520f": 2,
+    "t_cd5ad1e8464b2e": 2,
+    "t_eda11a4785f09b": 2,
+    "t_ee354eb2059f9b": 2
+  }
+}

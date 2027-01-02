@@ -1,0 +1,20 @@
+apps/evolverun/clawweb/scripts/ci/tests/backend-ready.test.mjs
+  s_a6cf0b4901b3a8::t_037a4578a54659 19-20
+  s_a6cf0b4901b3a8::t_7a1539d848465c 40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "cccf23c84d11d72d85eb8165350cb29be17fe133",
+  "prompts": {},
+  "sessions": {
+    "s_a6cf0b4901b3a8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a211d3-b312-7363-b8f8-a812788340a7",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

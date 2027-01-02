@@ -1,0 +1,19 @@
+apps/backend/tests/corp/singlebox/test_cron_adapter_contract.py
+  s_59cb022e2981ea::t_70a2b5ff577c54 139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d2c4e9b970c17194e6927bfe8c41c1c933ef792e",
+  "prompts": {},
+  "sessions": {
+    "s_59cb022e2981ea": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27dfa-3c8c-7761-83cd-1fcd077474ae",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

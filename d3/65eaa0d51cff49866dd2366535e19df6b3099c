@@ -1,0 +1,23 @@
+apps/bcs/crates/bootstrap/bcs/src/config/agent_card_template_tests.rs
+  s_1f855e42b9a323::t_a0443aa62e8160 8,15,53-56
+apps/bcs/crates/bootstrap/bcs/tests/integration_fuse_cards.rs
+  s_1f855e42b9a323::t_17ff41694ce143 323
+apps/bcs/scripts/e2e-test/agentcard_generation_story.py
+  s_1f855e42b9a323::t_ff12aba8ce93b1 588
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d365eaa0d51cff49866dd2366535e19df6b3099c",
+  "prompts": {},
+  "sessions": {
+    "s_1f855e42b9a323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278d0-0f0e-7c10-83bf-86c46a09c3cf",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

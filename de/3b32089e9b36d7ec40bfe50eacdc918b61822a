@@ -1,0 +1,50 @@
+apps/backend/tests/community/core/mcp/services/test_sync_service.py
+  s_c6af476cd4d4f7::t_7b8c97e608e976 1856-1898
+  s_c6af476cd4d4f7::t_7371e88bb409a7 16
+apps/backend/src/agentclaw/community/core/devices/services/mcp_device_transport.py
+  s_c6af476cd4d4f7::t_8e2a95dd6f2a1b 272-292
+  s_c6af476cd4d4f7::t_0da705cd6b293d 29
+apps/backend/src/agentclaw/community/core/devices/services/mcp_device_payload.py
+  s_c6af476cd4d4f7::t_2b1bd298fa7758 30-43
+  s_c6af476cd4d4f7::t_b8d15874b3c760 81-99
+apps/backend/src/agentclaw/community/core/mcp/services/sync_service.py
+  s_c6af476cd4d4f7::t_5340ef1fade61c 50
+  s_c6af476cd4d4f7::t_1506a7529f4c81 755-770
+apps/backend/src/agentclaw/community/core/mcp/services/detail_fanout.py
+  s_c6af476cd4d4f7::t_9e594cf54865c3 20
+  s_c6af476cd4d4f7::t_658b54c288f7e3 113-129
+apps/backend/tests/community/core/mcp/services/test_detail_fanout.py
+  s_c6af476cd4d4f7::t_b4aa8c3d55d0a8 274-305
+apps/backend/tests/community/core/devices/test_mcp_device_transport.py
+  s_c6af476cd4d4f7::t_cc923073c312b8 509-535
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "de3b32089e9b36d7ec40bfe50eacdc918b61822a",
+  "prompts": {},
+  "sessions": {
+    "s_c6af476cd4d4f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2f796276-7842-4f3b-8842-edcc46e8fefa",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0da705cd6b293d": 1,
+    "t_1506a7529f4c81": 1,
+    "t_2b1bd298fa7758": 1,
+    "t_5340ef1fade61c": 1,
+    "t_658b54c288f7e3": 1,
+    "t_7371e88bb409a7": 1,
+    "t_7b8c97e608e976": 1,
+    "t_8e2a95dd6f2a1b": 1,
+    "t_9e594cf54865c3": 1,
+    "t_b4aa8c3d55d0a8": 1,
+    "t_b8d15874b3c760": 1,
+    "t_cc923073c312b8": 1
+  }
+}

@@ -1,0 +1,20 @@
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  h_7a798d84ef6599 772-776
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/evolution_dispatch.py
+  h_7a798d84ef6599 129-133
+apps/backend/tests/corp/plugins/prod/test_rsi_arca_dispatch.py
+  h_7a798d84ef6599 407-414
+apps/evolution/plugins/clawevolve-plan.zh-CN.md
+  h_7a798d84ef6599 38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "151c1a65fd943cb411700fc9f298ccf755d7f667",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

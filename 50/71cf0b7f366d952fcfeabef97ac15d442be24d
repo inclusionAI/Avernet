@@ -1,0 +1,44 @@
+apps/baas/tests/architecture/architecture-baseline.json
+  s_2f2f732afd63b5::t_7fc23afcf44b60 187
+apps/baas/src/secbaas/community/api/a2a/__init__.py
+  s_2f2f732afd63b5::t_9ed2c91db33f95 4,13
+apps/baas/src/secbaas/community/spi/a2a/_protocols.py
+  s_2f2f732afd63b5::t_b78b3dd014a201 3,9,21-24
+apps/baas/tests/unit/spi/a2a/test_protocols.py
+  s_2f2f732afd63b5::t_61f945ce457d54 3-4,6,19-22
+apps/baas/src/secbaas/community/core/service/a2a/_gateway_service.py
+  s_2f2f732afd63b5::t_25e90c3605b7a1 3-5,26-28,45-46
+apps/baas/tests/unit/core/service/a2a/test_a2a_run_executor.py
+  s_2f2f732afd63b5::t_1b24b15bb46fa8 3,8,15-16,18-20,22-25,48-50,65-78,80-82,84-85,91-100,103-131
+apps/baas/docs/flows/a2a-gateway.md
+  s_2f2f732afd63b5::t_e06909310201f6 45-53
+apps/baas/src/secbaas/community/plugins/a2a/stub.py
+  s_2f2f732afd63b5::t_123bd1f13f987e 3-4,8,39-42
+apps/baas/src/secbaas/community/api/a2a/_models.py
+  s_2f2f732afd63b5::t_8d4d773ca46b66 23-24,26-30
+apps/baas/tests/unit/core/service/a2a/test_remote_client.py
+  s_2f2f732afd63b5::t_1acbd2129007aa 15-24,26,29-32
+apps/baas/src/secbaas/community/core/service/a2a/_run_executor.py
+  s_2f2f732afd63b5::t_96eb4ed4b9c983 53,59-62,71-74,97-106,108-113,116,120-121
+  s_2f2f732afd63b5::t_1705afb171d9a9 5,55-56,58,75,78,85,90,92
+apps/baas/tests/unit/core/service/a2a/test_gateway_service.py
+  s_2f2f732afd63b5::t_730f9abb8a9226 3-4,7,27-32,47,51,58-67,69,71,76,87-90
+apps/baas/tests/unit/plugins/a2a/test_stub_plugin.py
+  s_2f2f732afd63b5::t_a90cd5e1a46043 31-36,39-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5071cf0b7f366d952fcfeabef97ac15d442be24d",
+  "prompts": {},
+  "sessions": {
+    "s_2f2f732afd63b5": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "442734cb-4ed3-4307-b496-d07a14073e0a",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

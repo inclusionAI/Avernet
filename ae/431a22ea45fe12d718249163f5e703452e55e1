@@ -1,0 +1,32 @@
+submodules/avernet
+  s_a6537c222b684c::t_0717f99be44551 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ae431a22ea45fe12d718249163f5e703452e55e1",
+  "prompts": {},
+  "sessions": {
+    "s_a6537c222b684c": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "9666be35-0173-4225-ade4-15eb7e615224",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0ae6645d72e9e8": 3,
+    "t_187720c14604fb": 3,
+    "t_1b2154e5f0024b": 3,
+    "t_1e2499c597c38b": 3,
+    "t_6793b79a51fa33": 3,
+    "t_6952e7bae9a438": 23,
+    "t_6e207e905a6c93": 3,
+    "t_aabe4115106ad2": 3,
+    "t_aea3a40084a020": 14,
+    "t_c52c8450f45d63": 3,
+    "t_f0d22e8859f0b0": 3
+  }
+}

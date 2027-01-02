@@ -1,0 +1,22 @@
+apps/baas/docs/adr/README.md
+  s_882ce23f4fc602::t_19aac32c8b7e50 56-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "ef102e1b2c0f9f329abc6a83bbae9f71af920a6e",
+  "prompts": {},
+  "sessions": {
+    "s_882ce23f4fc602": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27341-abc3-7b40-8932-e922039c848b",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_19aac32c8b7e50": 9
+  }
+}

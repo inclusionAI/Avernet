@@ -1,0 +1,31 @@
+apps/frontend-nextgen/src/internal/knowledge/README.md
+  s_447c3cdbab046f::t_939528db5c913c 194-197
+  s_447c3cdbab046f::t_833c7b215c07b6 198-201
+apps/frontend-nextgen/src/internal/knowledge/components/AutoAuthorizationSwitch.tsx
+  s_447c3cdbab046f::t_939528db5c913c 46-53
+  s_447c3cdbab046f::t_f6cfa7b8c711b8 4,23,45
+apps/frontend-nextgen/test/internal/knowledge/autoAuthorization.test.tsx
+  s_447c3cdbab046f::t_939528db5c913c 28,32,40,52,58-60,62-63,67,112
+  s_447c3cdbab046f::t_234ba59cf0229b 68-69,90-111,113-114
+apps/backend/src/agentclaw/corp/configs/application-prod.yaml
+  s_447c3cdbab046f::t_92d1053d529df5 46-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "bd24e044f48db9501df298e3241309ed36e4f478",
+  "prompts": {},
+  "sessions": {
+    "s_447c3cdbab046f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27357-bb55-7492-929b-553ddcd3cace",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "乔一凡 <qyf437240@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_939528db5c913c": 9
+  }
+}

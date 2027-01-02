@@ -1,0 +1,550 @@
+apps/frontend-nextgen/test/shell/collabDiscoveryBoot.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-147
+apps/frontend-nextgen/test/pages/Workspace/components/Modals/CollaborationGroupLaunchDialog.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 2
+apps/frontend-nextgen/test/pages/Workspace/hooks/useGroupChatHeaderPanelsSlot.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-24
+apps/frontend-nextgen/src/components/CollaborationPrivacy/BotGeneralConfigDialog/BotGeneralConfigDialogBody.tsx
+  s_d8690db62d6371::t_401613e81ed44a 35-37
+apps/frontend-nextgen/src/services/bots/botLifecycleResolver.ts
+  s_d8690db62d6371::t_401613e81ed44a 2
+apps/frontend-nextgen/src/services/workspace/groupChatProviderHelpers.ts
+  s_d8690db62d6371::t_401613e81ed44a 6
+apps/frontend-nextgen/test/pages/Workspace/components/GroupChatPane/GroupChatPaneSlots.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-62
+apps/frontend-nextgen/jest.config.cjs
+  s_d8690db62d6371::t_401613e81ed44a 55-64,75,92
+apps/frontend-nextgen/src/hooks/useExternalBots.ts
+  s_d8690db62d6371::t_401613e81ed44a 1
+apps/frontend-nextgen/test/pages/Workspace/components/Modals/CreateGroupModal.profileDiscovery.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 2-3
+apps/frontend-nextgen/src/hooks/workspaceIdentityMapper.ts
+  s_d8690db62d6371::t_401613e81ed44a 4
+apps/frontend-nextgen/test/pages/Workspace/hooks/useGroupChatHeaderPanelsCollabSlot.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-97
+apps/frontend-nextgen/src/components/BotWorkshop/BotAvatar/AvatarSettings.tsx
+  s_d8690db62d6371::t_401613e81ed44a 38-40
+apps/frontend-nextgen/src/pages/BotWorkshop/index.tsx
+  s_d8690db62d6371::t_401613e81ed44a 15
+apps/frontend-nextgen/test/extensions/slots.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-17
+apps/frontend-nextgen/test/services/botWorkshop/botEditLockService.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 4
+apps/frontend-nextgen/test/services/workspace/groupExecuteService.aceLogin.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 2-4,32
+apps/frontend-nextgen/src/components/BotWorkshop/BotAvatar/AvatarEditor.tsx
+  s_d8690db62d6371::t_401613e81ed44a 3-4,12-14
+apps/frontend-nextgen/src/components/Workspace/AttachmentMenu.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-62
+apps/frontend-nextgen/src/pages/NotFound.tsx
+  s_d8690db62d6371::t_401613e81ed44a 15
+apps/frontend-nextgen/src/pages/Workspace/hooks/useGroupTaskExecution.ts
+  s_d8690db62d6371::t_401613e81ed44a 3-6,9-10,13
+apps/frontend-nextgen/test/pages/Workspace/components/GroupChatPane/GroupChatHistoryOnly.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 2-3
+apps/frontend-nextgen/test/components/BotWorkshop/BotContainerInfo.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 4
+apps/frontend-nextgen/test/pages/Workspace/components/GroupChatPane/ManagerWorkerTasks.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 2-3
+apps/frontend-nextgen/src/hooks/useBotCollaborationRepair.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-2
+apps/frontend-nextgen/test/pages/Workspace/hooks/useGroupChatHeaderPanels.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 4-5
+apps/frontend-nextgen/src/hooks/useGroupTaskPanelBootstrap.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-14
+apps/frontend-nextgen/src/services/workspace/groupExecuteService.ts
+  s_d8690db62d6371::t_401613e81ed44a 2-9,11,16,21
+apps/frontend-nextgen/src/services/workspace/groupService.ts
+  s_d8690db62d6371::t_401613e81ed44a 10,25,183,209,308-312,314-321
+apps/frontend-nextgen/src/services/workspace/resolveUserId.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-10
+apps/frontend-nextgen/test/pages/NotFound.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-41
+apps/frontend-nextgen/src/services/botWorkshop/localBotService.ts
+  s_d8690db62d6371::t_401613e81ed44a 10
+apps/frontend-nextgen/src/pages/Workspace/components/Modals/GroupParticipantPicker.tsx
+  s_d8690db62d6371::t_401613e81ed44a 2,8-9,28
+apps/frontend-nextgen/src/shell/AppSidebar.tsx
+  s_d8690db62d6371::t_401613e81ed44a 40-41,47,77-88,98-103,112
+apps/frontend-nextgen/test/hooks/useServiceBotEvalMenuVisibility.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 3-5
+apps/frontend-nextgen/test/services/workspace/identityService.collab.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-63
+apps/frontend-nextgen/src/hooks/usePublicDiscovery.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-176
+apps/frontend-nextgen/src/services/workspace/groupBcsReadService.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-241
+apps/frontend-nextgen/src/pages/Workspace/components/Modals/DraftGroupForm.tsx
+  s_d8690db62d6371::t_401613e81ed44a 14,58
+apps/frontend-nextgen/test/hooks/useBotTableEngineVersions.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 5
+apps/frontend-nextgen/src/pages/Workspace/hooks/useSidePanePanelMutex.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-83
+apps/frontend-nextgen/src/services/bcs/UmdPanel.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1,189-192
+apps/frontend-nextgen/src/pages/Workspace/hooks/useGroupChatHeaderPanels.ts
+  s_d8690db62d6371::t_401613e81ed44a 20-26,35-44,125-127,131
+apps/frontend-nextgen/config/config.ts
+  s_d8690db62d6371::t_401613e81ed44a 5-10,16,18-23
+apps/frontend-nextgen/test/extensions/collabDiscoveryClosure.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-23
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/sessionHistorySearchModel.ts
+  s_d8690db62d6371::t_401613e81ed44a 10,16
+apps/frontend-nextgen/test/components/Workspace/taskPanelHostSlots.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-57
+apps/frontend-nextgen/test/pages/Workspace/WorkspaceIdentityWiring.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 73-74
+apps/frontend-nextgen/test/setup/registerExtensionSlots.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-59
+apps/frontend-nextgen/test/components/BotWorkshop/ContainerInstancesModal.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 4
+apps/frontend-nextgen/test/components/BotWorkshop/ExpertOrigin.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 5
+apps/frontend-nextgen/src/services/collaborationPrivacy/collaborationPrivacyApiAdapter.ts
+  s_d8690db62d6371::t_401613e81ed44a 1,258-261
+apps/frontend-nextgen/test/components/CollaborationPrivacy/ExternalBotGeneralConfigDialog.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 7,18,128
+apps/frontend-nextgen/test/pages/Workspace/components/GroupChatPane/GroupChatPaneNavigation.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 2-3
+apps/frontend-nextgen/scripts/check-collab-closure.cjs
+  s_d8690db62d6371::t_401613e81ed44a 1-238
+apps/frontend-nextgen/src/hooks/useBotChats.ts
+  s_d8690db62d6371::t_401613e81ed44a 9-11
+apps/frontend-nextgen/src/services/collaborationSquare/friendConnectionRequestService.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-63
+docker/services/frontend-nextgen.dockerfile
+  s_d8690db62d6371::t_401613e81ed44a 17-19,34
+apps/frontend-nextgen/src/pages/Workspace/components/WorkspaceHeaderRightPanel.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-37
+apps/frontend-nextgen/src/capabilities/defaultCapabilities.ts
+  s_d8690db62d6371::t_401613e81ed44a 5,241-243,339-342,358-361,366-367,370,372-375
+apps/frontend-nextgen/src/components/Workspace/TaskLinkedSession.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1,20-21
+apps/frontend-nextgen/src/pages/Workspace/components/Modals/CreateGroupModal.tsx
+  s_d8690db62d6371::t_401613e81ed44a 3,24,81,148-150,206,231-232,238-239,244
+apps/frontend-nextgen/src/services/collaborationSquare/collaborationSquareApiAdapter.ts
+  s_d8690db62d6371::t_401613e81ed44a 1,3,30,176,459
+apps/frontend-nextgen/test/services/botWorkshop/botRestartTracking.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 3-4
+apps/frontend-nextgen/src/extensions/collab.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-91
+apps/frontend-nextgen/test/shell/navigation.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 122
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ChatHeaderRightPanel.tsx
+  s_d8690db62d6371::t_401613e81ed44a 9,12
+apps/frontend-nextgen/src/extensions/contracts/avatar.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-27
+apps/frontend-nextgen/src/components/CollaborationSquare/SquarePageShell/index.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-3,6,29-32,55,57-63
+apps/frontend-nextgen/test/components/BotWorkshop/BotAccessModal.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 4
+apps/frontend-nextgen/src/hooks/useCollaborationSquareList.ts
+  s_d8690db62d6371::t_401613e81ed44a 10
+apps/frontend-nextgen/src/components/CollaborationSquare/PublicDiscoveryPageShell/index.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-138
+apps/frontend-nextgen/test/components/BotWorkshop/AvatarSettings.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-41
+apps/frontend-nextgen/src/services/workspace/conversationSearchService.ts
+  s_d8690db62d6371::t_401613e81ed44a 16-20
+apps/frontend-nextgen/src/services/workspace/botSessionFileService.ts
+  s_d8690db62d6371::t_401613e81ed44a 25
+apps/frontend-nextgen/specs/2026-11-11-collab-friend-requests/validation.md
+  s_d8690db62d6371::t_401613e81ed44a 1-46
+apps/frontend-nextgen/src/services/workspace/identityService.ts
+  s_d8690db62d6371::t_401613e81ed44a 1,175-176
+apps/frontend-nextgen/README.md
+  s_d8690db62d6371::t_21535d65de9bee 1048
+  s_d8690db62d6371::t_401613e81ed44a 1049-1113
+apps/frontend-nextgen/src/pages/Workspace/hooks/useGroupTaskComposerContext.ts
+  s_d8690db62d6371::t_401613e81ed44a 3
+apps/frontend-nextgen/src/services/backendApi/workflows/workflowController.ts
+  s_d8690db62d6371::t_401613e81ed44a 20-23
+apps/frontend-nextgen/src/domain/collaborationSquare/friendRequests.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-35
+apps/frontend-nextgen/src/services/admin/userIdentity.ts
+  s_d8690db62d6371::t_401613e81ed44a 13
+apps/frontend-nextgen/test/extensions/featureContracts.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-248
+apps/frontend-nextgen/test/services/backendApi/collaborationFriendConnectionController.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 170-181
+apps/frontend-nextgen/src/components/CollaborationPrivacy/PublicationEditor/index.tsx
+  s_d8690db62d6371::t_401613e81ed44a 89-91
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationDeepLinkSessionHydration.ts
+  s_d8690db62d6371::t_401613e81ed44a 9,15
+apps/frontend-nextgen/src/extensions/contracts/groupTasks.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-140
+apps/frontend-nextgen/test/pages/Workspace/components/GroupChatPane/GroupChatCollabPanelCollabSlots.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-62
+apps/frontend-nextgen/test/hooks/useBotWorkshop.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 9
+apps/frontend-nextgen/test/services/externalBots/externalBotService.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 3
+apps/frontend-nextgen/src/hooks/useSquareGroupMembers.ts
+  s_d8690db62d6371::t_401613e81ed44a 3
+apps/frontend-nextgen/src/pages/Workspace/hooks/useServiceBotRouting.ts
+  s_d8690db62d6371::t_401613e81ed44a 7,12-14
+apps/frontend-nextgen/test/components/BotWorkshop/BotEvaluationHistoryMenu.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 4
+apps/frontend-nextgen/src/services/collaborationSquare/friendConnectionRequestMapper.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-60
+apps/frontend-nextgen/test/pages/Workspace/components/GroupChatComposer.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 2-7,9,15-16,37-38,63,130-131,133-134,148-169,352-372,374-409
+apps/frontend-nextgen/test/services/botWorkshop/botMapper.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 1
+apps/frontend-nextgen/test/shell/routeMeta.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 151
+apps/frontend-nextgen/src/domain/botWorkshop.ts
+  s_d8690db62d6371::t_401613e81ed44a 415-436
+apps/frontend-nextgen/test/routes/collabRoutes.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-74
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/GroupHistorySidebar.tsx
+  s_d8690db62d6371::t_401613e81ed44a 9,11
+apps/frontend-nextgen/test/hooks/useBotWorkshopLocks.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 4
+apps/frontend-nextgen/src/services/collaborationSquare/collaborationSquareGateway.ts
+  s_d8690db62d6371::t_401613e81ed44a 62-64
+apps/frontend-nextgen/src/components/CollaborationPrivacy/RelationCard/index.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1,42-43,86
+.github/workflows/frontend-nextgen.yml
+  s_d8690db62d6371::t_401613e81ed44a 81-83
+apps/frontend-nextgen/src/pages/Workspace/hooks/useCreateGroup.ts
+  s_d8690db62d6371::t_401613e81ed44a 3
+apps/frontend-nextgen/test/components/BotWorkshop/BotCopyActionsCell.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 10
+apps/frontend-nextgen/specs/2026-11-11-collab-friend-requests/plan.md
+  s_d8690db62d6371::t_401613e81ed44a 1-25
+apps/frontend-nextgen/test/collaborationSquarePage.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 237,242
+apps/frontend-nextgen/src/hooks/useCreateGroupSessionFlow.ts
+  s_d8690db62d6371::t_401613e81ed44a 5
+apps/frontend-nextgen/test/components/BotWorkshop/BotDormantLifecycle.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 7
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/sessionFileMarkdown.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-2,5
+apps/frontend-nextgen/src/services/collaborationSquare/publicDiscoveryRuntime.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-7
+apps/frontend-nextgen/specs/2026-11-03-collab-form/plan.md
+  s_d8690db62d6371::t_401613e81ed44a 1-2353
+apps/frontend-nextgen/src/pages/Workspace/components/Modals/GroupConfigFields.tsx
+  s_d8690db62d6371::t_401613e81ed44a 37-38,71,165
+apps/frontend-nextgen/src/pages/Workspace/components/Modals/SelectedParticipantChip.tsx
+  s_d8690db62d6371::t_401613e81ed44a 5-6,8-14,22,50
+apps/frontend-nextgen/src/services/collaborationSquare/publicDiscoveryService.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-172
+apps/frontend-nextgen/src/services/tasks/taskService.ts
+  s_d8690db62d6371::t_401613e81ed44a 125-126
+apps/frontend-nextgen/src/components/CollaborationSquare/FriendRequestsDialog/index.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-59
+apps/frontend-nextgen/test/services/botWorkshop/botEngineVersionService.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 6
+apps/frontend-nextgen/specs/2026-11-11-collab-friend-requests/spec.md
+  s_d8690db62d6371::t_401613e81ed44a 1-51
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/GroupChatComposer.tsx
+  s_d8690db62d6371::t_401613e81ed44a 3,6-9,23-26,141-143,217-220,231-239
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/index.tsx
+  s_d8690db62d6371::t_401613e81ed44a 25,113,164-165
+apps/frontend-nextgen/test/components/CollaborationSquare/FriendRequestsDialog.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-119
+apps/frontend-nextgen/test/pages/Workspace/components/GroupChatPane/GroupChatPaneSidePanelWiring.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 5-6
+apps/frontend-nextgen/test/pages/Workspace/GroupWorkspaceAreaDrawer.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 178-185
+apps/frontend-nextgen/test/services/botWorkshop/botManagementService.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 4
+apps/frontend-nextgen/test/capabilities/primaryNavigationItems.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-63
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/paneTaskSlots.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-17
+apps/frontend-nextgen/test/components/Workspace/ChatLayoutPanelSlot.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 4
+apps/frontend-nextgen/test/services/bots/botPublishApprovalService.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-29
+apps/frontend-nextgen/test/capabilities/shellVisibility.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-23
+apps/frontend-nextgen/src/pages/ExternalBots/index.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-19
+apps/frontend-nextgen/test/pages/Workspace/components/Modals/CreateGroupModal.collabSlots.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-159
+apps/frontend-nextgen/src/components/CollaborationSquare/FriendRequestsDialog/FriendRequestRow.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-51
+apps/frontend-nextgen/test/pages/Workspace/GroupWorkspaceAreaManagePanel.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 8-10
+apps/frontend-nextgen/src/pages/Workspace/hooks/noopServiceBotRouting.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-19
+apps/frontend-nextgen/src/services/bots/botMapper.ts
+  s_d8690db62d6371::t_401613e81ed44a 2,4,6,234-236
+apps/frontend-nextgen/src/components/Workspace/TaskComposerMenu/ComposerCapabilitiesMenu.tsx
+  s_d8690db62d6371::t_401613e81ed44a 19-21,23
+apps/frontend-nextgen/src/domain/admin/mappers.ts
+  s_d8690db62d6371::t_401613e81ed44a 2
+docs/superpowers/plans/2026-11-04-collab-general-config.md
+  s_d8690db62d6371::t_401613e81ed44a 1-37
+apps/frontend-nextgen/src/pages/EvolutionFactory/OutputPrimitives.tsx
+  s_d8690db62d6371::t_401613e81ed44a 3
+apps/frontend-nextgen/src/services/botWorkshop/index.ts
+  s_d8690db62d6371::t_401613e81ed44a 3,6
+apps/frontend-nextgen/src/components/ExternalBots/ExternalBotPanel.tsx
+  s_d8690db62d6371::t_401613e81ed44a 12
+apps/frontend-nextgen/test/capabilities/defaultCapabilities.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 175,178,346,358
+apps/frontend-nextgen/test/components/BotWorkshop/BotStatusPublicationMenu.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 7
+apps/frontend-nextgen/test/helpers/registerOpenTaskPanelBootstrapSlot.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-23
+apps/frontend-nextgen/src/shell/routeMeta.ts
+  s_d8690db62d6371::t_401613e81ed44a 165-172
+apps/frontend-nextgen/src/extensions/slots.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-20
+apps/frontend-nextgen/test/components/CollaborationSquare/CollabDiscovery.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-95
+apps/frontend-nextgen/test/pages/Workspace/GroupChatPane.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 2-3
+apps/frontend-nextgen/src/services/bots/botPublishApprovalService.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-12
+apps/frontend-nextgen/specs/2026-11-03-collab-form/export-plan.md
+  s_d8690db62d6371::t_401613e81ed44a 1-334
+apps/frontend-nextgen/src/services/botWorkshop/botWorkshopService.ts
+  s_d8690db62d6371::t_401613e81ed44a 29-30
+apps/frontend-nextgen/src/pages/Workspace/components/Modals/ServiceBotRoutingControl.tsx
+  s_d8690db62d6371::t_401613e81ed44a 3,6-8
+apps/frontend-nextgen/test/pages/Workspace/components/GroupChatPane/GroupChatPaneCollabSlots.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-192
+apps/frontend-nextgen/src/hooks/useWorkspaceIdentityBootstrap.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-2
+apps/frontend-nextgen/specs/2026-11-11-collab-discovery/spec.md
+  s_d8690db62d6371::t_401613e81ed44a 1-44
+apps/frontend-nextgen/src/hooks/useCollaborationSquareFriendActions.ts
+  s_d8690db62d6371::t_401613e81ed44a 13
+apps/frontend-nextgen/src/services/collaborationPrivacy/collaborationPrivacyRuntimeAdapter.ts
+  s_d8690db62d6371::t_401613e81ed44a 42-45,70-71,280,300,434,444-447,454-461,504,539,555,563
+apps/frontend-nextgen/test/pages/Workspace/hooks/noopServiceBotRouting.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-12
+apps/frontend-nextgen/Dockerfile
+  s_d8690db62d6371::t_401613e81ed44a 12-15
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/sidePanePanelMutex.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-2
+apps/frontend-nextgen/src/hooks/useExpertBotCreation.ts
+  s_d8690db62d6371::t_401613e81ed44a 7
+apps/frontend-nextgen/test/components/CollaborationPrivacy/BotFriendRoster.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 18-22,35,189-190
+apps/frontend-nextgen/test/pages/Workspace/hooks/useGroupTaskRecoveryIdentity.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 2-3
+apps/frontend-nextgen/specs/2026-11-03-collab-form/spec.md
+  s_d8690db62d6371::t_401613e81ed44a 1-578
+apps/frontend-nextgen/test/services/collaborationSquare/friendConnectionRequestService.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-116
+apps/frontend-nextgen/src/components/Workspace/ChatLayoutPanelSlot.tsx
+  s_d8690db62d6371::t_401613e81ed44a 30-31,48-51,104
+apps/frontend-nextgen/src/services/bots/botCapability.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-103
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilityDetailDrawer.tsx
+  s_d8690db62d6371::t_401613e81ed44a 7
+apps/frontend-nextgen/test/services/workspace/workspaceService.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 8
+apps/frontend-nextgen/test/components/Common/RichContent/SafeHtml.asset.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-180
+apps/frontend-nextgen/test/shell/AppSidebar.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 61-63,201,241,247-274
+apps/frontend-nextgen/src/services/workspace/teamBotConversationService.ts
+  s_d8690db62d6371::t_401613e81ed44a 5,7
+apps/frontend-nextgen/test/extensions/collab.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-57
+apps/frontend-nextgen/test/hooks/useFriendConnectionRequests.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-125
+apps/frontend-nextgen/src/components/CollaborationPrivacy/RequestList/index.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1,17-18,29
+apps/frontend-nextgen/test/components/CollaborationPrivacy/CollaborationRepairRow.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 3
+apps/frontend-nextgen/test/hooks/useWorkspace.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 5
+apps/frontend-nextgen/test/hooks/useBotCollaborationRepair.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 3-4,9
+apps/frontend-nextgen/src/services/workspace/botSessionService.ts
+  s_d8690db62d6371::t_401613e81ed44a 34
+docs/singlebox-nextgen-local.md
+  s_d8690db62d6371::t_401613e81ed44a 8-31,256-341
+apps/frontend-nextgen/src/components/CollaborationSquare/SquareNavigation/index.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1,25-26,31
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/SessionHistorySearchPanel.tsx
+  s_d8690db62d6371::t_401613e81ed44a 12-14
+apps/frontend-nextgen/src/capabilities/types.ts
+  s_d8690db62d6371::t_401613e81ed44a 293-294,301,798-804,913-916,943-950,955-965
+apps/frontend-nextgen/src/shell/AppShell.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1,82-86,102-103,117,119-120
+apps/frontend-nextgen/src/shell/navigation.tsx
+  s_d8690db62d6371::t_401613e81ed44a 100-101,104-106,109-110,114-118,121-122
+apps/frontend-nextgen/src/services/collaborationSquare/collaborationSquareService.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-2,6,8-9,11-12,14,17
+apps/frontend-nextgen/test/components/BotWorkshop/BotTable.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 8
+apps/backend/src/agentclaw/community/core/bot_inventory/README.md
+  s_d8690db62d6371::t_401613e81ed44a 80-87
+apps/frontend-nextgen/src/hooks/useBotPublishApproval.ts
+  s_d8690db62d6371::t_401613e81ed44a 1,16,33
+apps/frontend-nextgen/src/components/CollaborationSquare/PublicGroupSquareSection/index.tsx
+  s_d8690db62d6371::t_401613e81ed44a 8,32
+apps/frontend-nextgen/test/services/workspace/groupService.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 6
+apps/frontend-nextgen/test/services/botWorkshop/botCollaborationRepairService.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 3-4
+apps/frontend-nextgen/test/pages/Workspace/Chat/ConversationPage.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 2-6,123-124
+apps/frontend-nextgen/test/pages/Workspace/hooks/useBotSessionFilesFeature.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 323-334
+apps/frontend-nextgen/test/botCopyContract.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 12
+apps/frontend-nextgen/test/components/CollaborationPrivacy/organizationScopeViewers.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-32
+apps/frontend-nextgen/test/components/CollaborationPrivacy/BotGeneralConfigDialog.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 12-14,27,139-140,153-155,298-299,305,317,345,410
+apps/frontend-nextgen/test/pages/ExternalBots.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-17
+apps/frontend-nextgen/src/hooks/useWorkspace.constants.ts
+  s_d8690db62d6371::t_401613e81ed44a 1
+apps/frontend-nextgen/test/helpers/registerOpenGroupTaskSlots.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-28
+apps/frontend-nextgen/specs/2026-11-11-collab-discovery/validation.md
+  s_d8690db62d6371::t_401613e81ed44a 1-87
+apps/frontend-nextgen/src/components/CollaborationSquare/FriendRequestsButton/index.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-29
+apps/frontend-nextgen/test/pages/Workspace/components/Modals/CollaborationGroupLaunchDialog.collabSlots.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-94
+apps/frontend-nextgen/docs/deployment.md
+  s_d8690db62d6371::t_401613e81ed44a 102-156
+apps/frontend-nextgen/src/services/botWorkshop/botPolicy.ts
+  s_d8690db62d6371::t_401613e81ed44a 287-289
+apps/frontend-nextgen/test/services/workspace/groupService.collabSlots.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-125
+apps/frontend-nextgen/config/routes.collab.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-29
+apps/frontend-nextgen/src/extensions/empty.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-2,8-15,18-20,27-33,109-144
+apps/frontend-nextgen/test/sidePanel/UmdPanel.groupLaunch.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 2
+apps/frontend-nextgen/test/services/botWorkshop/botDormantService.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 2
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/ManagerWorkerTasks.tsx
+  s_d8690db62d6371::t_401613e81ed44a 13,20-21
+apps/frontend-nextgen/src/extensions/contracts/groupRouting.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-36
+apps/frontend-nextgen/test/hooks/useBotChats.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 4,24,26-27,29-30
+apps/frontend-nextgen/src/services/workspace/conversationSourceService.ts
+  s_d8690db62d6371::t_401613e81ed44a 7,10
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/GroupChatCollabPanel.tsx
+  s_d8690db62d6371::t_401613e81ed44a 4,6-10,42-56,59-77,79
+apps/frontend-nextgen/src/pages/CollaborationSquare/Bots/index.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1,4
+apps/frontend-nextgen/test/shell/AppShell.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 2,109-122,199-222
+apps/frontend-nextgen/src/services/workspace/index.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-2
+apps/frontend-nextgen/src/pages/CollaborationSquare/Experts/ExpertDetails.tsx
+  s_d8690db62d6371::t_401613e81ed44a 9
+apps/frontend-nextgen/test/pages/Workspace/components/Modals/CreateGroupModal.scope.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 2-3
+apps/frontend-nextgen/test/pages/Workspace/GroupWorkspaceAreaManagePanel.hydration.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 10-13
+apps/frontend-nextgen/src/hooks/useFriendConnectionRequests.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-111
+apps/frontend-nextgen/test/pages/Workspace/hooks/useGroupTaskRecoveryEntry.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 2
+apps/frontend-nextgen/CLAUDE.md
+  s_d8690db62d6371::t_401613e81ed44a 60,63-65
+apps/frontend-nextgen/test/pages/Workspace/components/GroupChatComposerCollabSlots.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-265
+apps/frontend-nextgen/src/hooks/useWorkspace.ts
+  s_d8690db62d6371::t_401613e81ed44a 5-6
+apps/frontend-nextgen/test/components/ExternalBots/ExternalBotPanel.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 3-5,9-10
+apps/frontend-nextgen/test/components/BotWorkshop/BotInfoCell.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 3
+apps/frontend-nextgen/test/pages/Workspace/hooks/taskPanelSessionReadiness.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 16-21,27-37
+apps/frontend-nextgen/src/services/botWorkshop/agentCodingTemplateService.ts
+  s_d8690db62d6371::t_401613e81ed44a 6,13-15
+apps/frontend-nextgen/src/components/Workspace/persistentTaskPanelStaleRelease.ts
+  s_d8690db62d6371::t_401613e81ed44a 4,19
+apps/frontend-nextgen/src/pages/CollaborationSquare/Groups/index.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1,4
+apps/frontend-nextgen/src/pages/Workspace/components/Modals/serviceBotRoutingSlots.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-12
+apps/frontend-nextgen/specs/2026-11-11-collab-discovery/plan.md
+  s_d8690db62d6371::t_401613e81ed44a 1-49
+apps/frontend-nextgen/docs/collab-friend-requests.md
+  s_d8690db62d6371::t_401613e81ed44a 1-67
+apps/frontend-nextgen/src/services/workspace/botSkillService.ts
+  s_d8690db62d6371::t_401613e81ed44a 4,10
+apps/frontend-nextgen/src/domain/conversation/search.ts
+  s_d8690db62d6371::t_401613e81ed44a 29-46
+apps/frontend-nextgen/scripts/check-collab-closure.test.cjs
+  s_d8690db62d6371::t_401613e81ed44a 1-152
+apps/frontend-nextgen/src/extensions/contract.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-71
+apps/frontend-nextgen/src/hooks/useCollaborationSquare.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-4,7,10-11
+apps/frontend-nextgen/src/services/backendApi/collaboration/collaborationFriendConnectionController.ts
+  s_d8690db62d6371::t_401613e81ed44a 18-22,88-91
+apps/frontend-nextgen/test/helpers/registerOpenGroupServiceBotRoutingSlots.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-17
+apps/frontend-nextgen/test/pages/Workspace/components/Modals/CreateGroupModal.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 2-3,367-368
+apps/frontend-nextgen/src/app.tsx
+  s_d8690db62d6371::t_401613e81ed44a 8,70-71,77
+apps/frontend-nextgen/test/services/botWorkshop/botPolicy.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-2
+apps/frontend-nextgen/test/collaborationPrivacyComponents.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 375
+apps/frontend-nextgen/src/services/externalBots/externalBotService.ts
+  s_d8690db62d6371::t_401613e81ed44a 1,4
+apps/frontend-nextgen/test/services/botWorkshop/botWorkshopService.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 5-6
+apps/frontend-nextgen/src/services/collaborationSquare/publicDiscoveryApiAdapter.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-465
+apps/frontend-nextgen/test/components/BotWorkshop/BotEditLockAction.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 3
+apps/frontend-nextgen/test/helpers/registerCollabNullSlots.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-18
+apps/frontend-nextgen/test/appRuntime.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 3-6,19,27-40,51
+apps/frontend-nextgen/test/shell/collabFriendRequestsBoot.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 1-144
+apps/frontend-nextgen/src/services/workspace/botChatProvider.ts
+  s_d8690db62d6371::t_401613e81ed44a 23
+apps/frontend-nextgen/test/services/botWorkshop/servicePublicationLifecycle.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-2
+apps/frontend-nextgen/src/extensions/contracts/taskPanelBootstrap.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-31
+apps/frontend-nextgen/test/helpers/registerOpenTaskPanelHostSlot.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-15
+apps/frontend-nextgen/package.json
+  s_d8690db62d6371::t_401613e81ed44a 16-18,25
+apps/frontend-nextgen/src/components/CollaborationPrivacy/BotGeneralConfigDialog/CollaborationRepairRow.tsx
+  s_d8690db62d6371::t_401613e81ed44a 9
+apps/frontend-nextgen/test/services/collaborationPrivacy/collabServiceIsolation.test.ts
+  s_d8690db62d6371::t_401613e81ed44a 1-170
+apps/frontend-nextgen/test/components/CollaborationPrivacy/PublicationEditor.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 12,15,32,97-132,181,228
+apps/frontend-nextgen/test/components/BotWorkshop/BotBasicInfoDialog.test.tsx
+  s_d8690db62d6371::t_401613e81ed44a 11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "a6a6cfde01df45233394ad840083b1fc99768d2f",
+  "prompts": {},
+  "sessions": {
+    "s_d8690db62d6371": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1a561-3076-7f62-b9ef-3c84c49c568d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_21535d65de9bee": 8,
+    "t_401613e81ed44a": 8
+  }
+}

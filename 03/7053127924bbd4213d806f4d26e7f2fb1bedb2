@@ -1,0 +1,63 @@
+apps/evolverun/bench-case/bcn-bench-case/local/task_11_click_parallel_development/runtime/coding_lib/runtime.py
+  s_630edcd8abc96a::t_168a33c22e9ecb 35-39
+apps/evolverun/bench-case/bcn-bench-case/local/task_12_react_hook_form_parallel_development/runtime/coding_lib/runtime.py
+  s_630edcd8abc96a::t_d83a18aeca0a09 35-39
+apps/evolverun/bench-case/bcn-bench-case/local/task_13_release_queue_oversub/runtime/release/local.py
+  s_630edcd8abc96a::t_31abf419347604 88-90
+apps/evolverun/bench-case/bcn-bench-case/local/task_13_release_queue_oversub/runtime/release/runtime.py
+  s_630edcd8abc96a::t_a7c74de3ff7f1e 27-31,41-44
+apps/evolverun/bench-case/bcn-bench-case/local/task_13_release_queue_oversub/runtime/release/server.py
+  s_630edcd8abc96a::t_9851e031ad1f22 7,16,28,42-52
+apps/evolverun/bench-case/bcn-bench-case/local/task_14_release_queue_volunteer/runtime/release/local.py
+  s_630edcd8abc96a::t_301c32f177a73e 88-90
+apps/evolverun/bench-case/bcn-bench-case/local/task_14_release_queue_volunteer/runtime/release/runtime.py
+  s_630edcd8abc96a::t_a4f7638c254083 27-31,41-44
+apps/evolverun/bench-case/bcn-bench-case/local/task_14_release_queue_volunteer/runtime/release/server.py
+  s_630edcd8abc96a::t_794753e6689bc1 7,16,28,42-52
+apps/evolverun/bench-case/bcn-bench-case/local/task_15_wedding_brunch_shopping/runtime/shopping/local.py
+  s_630edcd8abc96a::t_845913b4398f11 117-119
+apps/evolverun/bench-case/bcn-bench-case/local/task_15_wedding_brunch_shopping/runtime/shopping/runtime.py
+  s_630edcd8abc96a::t_e2dc6e36b2638b 49-52,69-72
+apps/evolverun/bench-case/bcn-bench-case/local/task_15_wedding_brunch_shopping/runtime/shopping/server.py
+  s_630edcd8abc96a::t_c881f33a31f361 8,25,43,58-61,63-67
+apps/evolverun/bench-case/bcn-bench-case/local/task_16_silent_side_shopping/runtime/shopping/local.py
+  s_630edcd8abc96a::t_a021a0a8cfae3c 117-119
+apps/evolverun/bench-case/bcn-bench-case/local/task_16_silent_side_shopping/runtime/shopping/runtime.py
+  s_630edcd8abc96a::t_4a16b62099ca79 49-52,69-72
+apps/evolverun/bench-case/bcn-bench-case/local/task_16_silent_side_shopping/runtime/shopping/server.py
+  s_630edcd8abc96a::t_508ae97800bf4e 8,25,43,58-61,63-67
+apps/evolverun/bench-case/bcn-bench-case/local/task_17_insulin_single_room_travel/runtime/travel/support/local.py
+  s_630edcd8abc96a::t_1da0285a9f2ade 117-119
+apps/evolverun/bench-case/bcn-bench-case/local/task_17_insulin_single_room_travel/runtime/travel/support/runtime.py
+  s_630edcd8abc96a::t_ffc6a88ef6f941 49-52,69-72
+apps/evolverun/bench-case/bcn-bench-case/local/task_17_insulin_single_room_travel/runtime/travel/support/server.py
+  s_630edcd8abc96a::t_6fdcef2a9a1431 8,25,43,58-61,63-67
+apps/evolverun/bench-case/bcn-bench-case/local/task_18_second_weekend_rally_travel/runtime/travel/support/local.py
+  s_630edcd8abc96a::t_a7d49454760006 117-119
+apps/evolverun/bench-case/bcn-bench-case/local/task_18_second_weekend_rally_travel/runtime/travel/support/runtime.py
+  s_630edcd8abc96a::t_4ae63c90bf36a2 49-52,69-72
+apps/evolverun/bench-case/bcn-bench-case/local/task_18_second_weekend_rally_travel/runtime/travel/support/server.py
+  s_630edcd8abc96a::t_6cb04c88a5eed0 8,25,43,58-61,63-67
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/adapters/local/peer.py
+  s_630edcd8abc96a::t_68d8a4c2d8549a 82-106
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/core/runner.py
+  s_630edcd8abc96a::t_08a87e629002e3 34-35,100-101
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_peer_cutoff.py
+  s_630edcd8abc96a::t_7d6c6ab10becfa 1-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "037053127924bbd4213d806f4d26e7f2fb1bedb2",
+  "prompts": {},
+  "sessions": {
+    "s_630edcd8abc96a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25962-7858-78f0-8482-824f3b18c253",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

@@ -1,0 +1,62 @@
+apps/agentclawscs/docker/bcnconn/Dockerfile
+  h_17d626b26a0ddc 12
+apps/agentclawscs/docker/bcnconn/scripts/admin/bin/start.sh
+  h_17d626b26a0ddc 12
+apps/bcs-internal/Cargo.lock
+  h_17d626b26a0ddc 1639,1643
+apps/bcs-internal/connector-configs/connector-config-dev.toml
+  h_17d626b26a0ddc 1-5
+apps/bcs-internal/connector-configs/connector-config-gray.toml
+  h_17d626b26a0ddc 1
+apps/bcs-internal/connector-configs/connector-config-local.toml
+  h_17d626b26a0ddc 1-2
+apps/bcs-internal/connector-configs/connector-config-pre.toml
+  h_17d626b26a0ddc 1-2
+apps/bcs-internal/connector-configs/connector-config-prod.toml
+  h_17d626b26a0ddc 1
+apps/bcs-internal/connector-configs/connector-config.toml
+  h_17d626b26a0ddc 1-8
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/Cargo.toml
+  h_17d626b26a0ddc 31,33
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/README.md
+  h_17d626b26a0ddc 33,39,47
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/config.rs
+  h_17d626b26a0ddc 15-17,35-36,70-73,75-76,78-79,118-119,125-126,128,130,143-146,152,154,157-164,166,169-172,174-180,184-186,191-192,197-215,229-230,237,239-240
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/main.rs
+  h_17d626b26a0ddc 10,127,131
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/profile.rs
+  h_17d626b26a0ddc 1-62
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/tests/cli.rs
+  h_17d626b26a0ddc 13,403-454
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/bin/dev_driver.rs
+  h_17d626b26a0ddc 322,363,371
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/config.rs
+  h_17d626b26a0ddc 81-84,109-110,259-265,300-301
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/config/profile.rs
+  h_17d626b26a0ddc 15-16
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/dev_execution.rs
+  h_17d626b26a0ddc 61,64-70,73,80,86,94,111
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/lifecycle.rs
+  h_17d626b26a0ddc 61-66,75
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/main.rs
+  h_17d626b26a0ddc 32-33
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/cli.rs
+  h_17d626b26a0ddc 393-427
+apps/bcs-internal/worker-configs/worker-config-dev.toml
+  h_17d626b26a0ddc 2
+apps/bcs-internal/worker-configs/worker-config-local.toml
+  h_17d626b26a0ddc 2
+apps/bcs-internal/worker-configs/worker-config.toml
+  h_17d626b26a0ddc 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e6041dd4ee38af7d562cba9bb165be3a04f676f2",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/lib.rs
+  h_17d626b26a0ddc 142-153,160,167-194
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/sofa_triple/mod.rs
+  h_17d626b26a0ddc 6-9,19,29,37-41,44-52,67-68,74-123,129,133,141,143-155,161-169,180,187-216,223,226-227,230-236,256,260,269-277,294-296,299,302-321,326,331-346
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/sofa_triple/tests.rs
+  h_17d626b26a0ddc 17,33,474-477,482-496,504,506-508,529-539,552-572,608,1051-1053,1059,1061,1076-1087,1092-1148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a6b1f8d343ab6bef7fae77f598bc1ed4046ccd43",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

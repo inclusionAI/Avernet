@@ -1,0 +1,39 @@
+src/mobile/test/services/bot_missing_preview_test.dart
+  s_53e3cf217fd588::t_9c3e2eac4c1dcc 138,209-230
+  s_53e3cf217fd588::t_b8acb9769fe5a2 148-176,179-203,206-208
+  s_53e3cf217fd588::t_e2a3ee7f331570 50-78
+  s_53e3cf217fd588::t_a5fadc7ec9be45 177-178,204-205,231
+src/mobile/test/services/bot_session_latest_test.dart
+  s_53e3cf217fd588::t_9c3e2eac4c1dcc 5-16,65-92
+  s_53e3cf217fd588::t_eb91be3f1fad48 93-95
+src/mobile/lib/pages/message_tab.dart
+  s_53e3cf217fd588::t_26378bc5c687b6 165,169,176-178,188-203,239,267,270-277,299
+src/mobile/lib/services/cloud_sync_service.dart
+  s_53e3cf217fd588::t_2a97b92b0ea923 84-92
+src/mobile/lib/services/bot_service.dart
+  s_53e3cf217fd588::t_3dc9ee598bc77f 347-350
+  s_53e3cf217fd588::t_f79b91389dc054 168,191-196,376-385,435
+  s_53e3cf217fd588::t_2a97b92b0ea923 494-502,506,532,539,711
+  s_53e3cf217fd588::t_7106455cd74d20 167,172-173,176-177,180-185,197,309-319,354-356,358-361,369-372,375,386-391,434,474-476,528-531,533-534,537,551-557,561-562,655-657,663
+  s_53e3cf217fd588::t_b8acb9769fe5a2 175,178-179,186-190,454,538,540-541,664
+src/mobile/lib/utils/chat_message_preview.dart
+  s_53e3cf217fd588::t_7106455cd74d20 12-19,40-89,91-98,100-105
+src/mobile/test/services/cloud_sync_service_test.dart
+  s_53e3cf217fd588::t_b8acb9769fe5a2 230-253
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "09f721eeb99a44ea58af206281381a448facdb6b",
+  "prompts": {},
+  "sessions": {
+    "s_53e3cf217fd588": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e414-910c-7a70-90f6-6e4adcc2e603",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}

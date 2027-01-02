@@ -1,0 +1,19 @@
+apps/frontend-nextgen/src/extensions/internal.ts
+  s_bffa39660e2c66::t_48d88526d37623 400-406
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "13610d75aa67825babaa31931778900da917ef55",
+  "prompts": {},
+  "sessions": {
+    "s_bffa39660e2c66": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a05-df6b-7c20-a848-738aecc701df",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

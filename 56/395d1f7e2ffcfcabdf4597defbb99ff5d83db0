@@ -1,0 +1,27 @@
+apps/backend/src/agentclaw/community/core/task/task_center/task_service_queries.py
+  s_7836b6aea55ff6::t_d44996bb81fabc 171
+apps/backend/src/agentclaw/community/core/task/task_center/task_service_support.py
+  s_7836b6aea55ff6::t_f333c55f9ae0bd 188-190
+  s_7836b6aea55ff6::t_4c16572e9b48f9 43-44,53,59,61-62,65-112,144,150-153,179,187,199-200,202-208,211-212,218,220
+apps/backend/tests/community/core/task/task_center/test_task_service.py
+  s_7836b6aea55ff6::t_d312fdeee01583 736,758,762-765,768-769,771,776,794-795,804-912
+apps/backend/src/agentclaw/community/core/task/task_center/task_service.py
+  s_7836b6aea55ff6::t_9ab150ad7d1033 238
+  s_7836b6aea55ff6::t_d44996bb81fabc 69,141,213,227-237,239,589,602
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "56395d1f7e2ffcfcabdf4597defbb99ff5d83db0",
+  "prompts": {},
+  "sessions": {
+    "s_7836b6aea55ff6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22be8-fe2b-74c1-aaa9-4ee2e14a3ad5",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

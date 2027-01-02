@@ -1,0 +1,20 @@
+apps/bcs-internal/specs/2026-11-19-worker-runtime-phase1/verification.md
+  s_9dac9fbdf9fc56::t_59e19b752fbc88 377-389
+  s_9dac9fbdf9fc56::t_43f8a280c7a99b 348-376
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "b6fffcb8be7a48a6a1ad12910c6914161425afe5",
+  "prompts": {},
+  "sessions": {
+    "s_9dac9fbdf9fc56": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1ef8f-99fd-7003-aabd-a16850889d4d",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

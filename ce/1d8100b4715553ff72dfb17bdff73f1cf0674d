@@ -1,0 +1,50 @@
+simulator/AGENTS.md
+  s_a02693deeb8335::t_aac9129e44e42f 47
+simulator/scripts/tests/test-cluster-scripts.sh
+  s_a02693deeb8335::t_aac9129e44e42f 1999-2000,2004-2005,2014,2024
+simulator/scripts/tests/test_bcs_distributed.py
+  s_a02693deeb8335::t_3240689938d260 33-35
+  s_a02693deeb8335::t_aac9129e44e42f 1-32,36-44
+simulator/modules/bcs-distributed/manifest/fixture_agent.py
+  s_a02693deeb8335::t_aac9129e44e42f 1-77
+simulator/scripts/bcs-distributed.sh
+  s_a02693deeb8335::t_aac9129e44e42f 1-90
+simulator/scripts/build.sh
+  s_a02693deeb8335::t_aac9129e44e42f 580-581,682-683
+simulator/modules/bcs-distributed/README.md
+  s_a02693deeb8335::t_3240689938d260 7-8
+  s_a02693deeb8335::t_aac9129e44e42f 1-6,9-62
+simulator/modules/bcs-distributed/manifest/shared-pod.yaml
+  s_a02693deeb8335::t_aac9129e44e42f 1-44
+simulator/scripts/cluster-common.sh
+  s_a02693deeb8335::t_aac9129e44e42f 668,680
+simulator/modules/bcs-distributed/manifest/kustomization.yaml
+  s_a02693deeb8335::t_aac9129e44e42f 1-16
+simulator/justfile
+  s_a02693deeb8335::t_aac9129e44e42f 176-177
+simulator/modules/bcs-distributed/docker/Dockerfile
+  s_a02693deeb8335::t_3240689938d260 17
+  s_a02693deeb8335::t_aac9129e44e42f 1-16,18-41
+docs/runbooks/simulator-feature-verification.md
+  s_a02693deeb8335::t_aac9129e44e42f 52
+simulator/modules/bcs-distributed/acceptance.py
+  s_a02693deeb8335::t_aac9129e44e42f 1-241
+simulator/modules/bcs-distributed/manifest/workloads.yaml
+  s_a02693deeb8335::t_aac9129e44e42f 1-173
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ce1d8100b4715553ff72dfb17bdff73f1cf0674d",
+  "prompts": {},
+  "sessions": {
+    "s_a02693deeb8335": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a213aa-f5ac-7863-9c47-d2fa7f66baed",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

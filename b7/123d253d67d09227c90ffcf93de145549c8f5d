@@ -1,0 +1,19 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bot_pins/router.py
+  s_98713a19b49d8f::t_f424faf7e27214 48-49,65-66,77-78,93-94,176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b7123d253d67d09227c90ffcf93de145549c8f5d",
+  "prompts": {},
+  "sessions": {
+    "s_98713a19b49d8f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bb97-16bd-70c3-a380-5558510eb265",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "pub_teamclaw_credential <pub_teamclaw_credential@antgroup.com>"
+    }
+  }
+}

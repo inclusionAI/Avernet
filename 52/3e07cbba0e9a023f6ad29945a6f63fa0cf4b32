@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/community/core/engine_runtime/README.md
+  s_4bfe940a7f7e7f::t_fc2e2b909e4ef8 205-208
+apps/frontend-nextgen/src/shell/GlobalSearch/useGlobalSearchModel.ts
+  s_4bfe940a7f7e7f::t_05ff5d0c9f126e 113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "523e07cbba0e9a023f6ad29945a6f63fa0cf4b32",
+  "prompts": {},
+  "sessions": {
+    "s_4bfe940a7f7e7f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282b9-2ac3-7af3-97cb-1c88d07465c0",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  }
+}

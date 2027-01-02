@@ -1,0 +1,35 @@
+autocoding/skills/teamclaw-goal/tests/test_goal_contracts.py
+  s_61794a5f0d731c::t_acf2016444de68 467,469-470,472-473
+autocoding/skills/teamclaw-goal/SKILL.md
+  s_61794a5f0d731c::t_be63cc4f5056b6 13-25
+  s_61794a5f0d731c::t_c26b2b00ee73b3 3
+autocoding/skills/teamclaw-pr-auto/SKILL.md
+  s_61794a5f0d731c::t_22387b7cbde2bd 1-53
+autocoding/skills/teamclaw-req-clarify/SKILL.md
+  s_61794a5f0d731c::t_0c9e14c68f8365 20-29
+  s_61794a5f0d731c::t_2a9ee6e790b7dc 3
+autocoding/skills/teamclaw-simulator/SKILL.md
+  s_61794a5f0d731c::t_c71670737307b9 3
+  s_61794a5f0d731c::t_92664b23a5e9e1 11-20
+autocoding/skills/teamclaw-simulator-feature/SKILL.md
+  s_61794a5f0d731c::t_31c7462975860e 14-19,21-23
+autocoding/skills/teamclaw-plan/SKILL.md
+  s_61794a5f0d731c::t_ba38a88880215e 3
+  s_61794a5f0d731c::t_b2913e161c62ea 13-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ace97c57092cb9102f02a5d700202ae5953a8381",
+  "prompts": {},
+  "sessions": {
+    "s_61794a5f0d731c": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "b5cdc32c-0e01-4885-9f81-1234adf2ec84",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

@@ -1,0 +1,57 @@
+apps/frontend-nextgen/test/pages/Workspace/hooks/useBotCommandResources.test.tsx
+  s_e0b7a768b93c5e::t_48f642bd77060d 31
+  s_e0b7a768b93c5e::t_551843cb5ddfa5 69-74
+  s_e0b7a768b93c5e::t_d8e8b52519269a 66-67,76-80
+  s_e0b7a768b93c5e::t_4f096dac40b98a 1-30,32-49,53,75,81-87
+  s_e0b7a768b93c5e::t_935c92e0d5d54e 50-52,54-65,68
+apps/frontend-nextgen/test/stores/botCapabilityVersionStore.test.ts
+  s_e0b7a768b93c5e::t_f446af8aad9bd4 1-37
+apps/frontend-nextgen/test/pages/Workspace/hooks/useBotCommandChips.test.tsx
+  s_e0b7a768b93c5e::t_1c30343f9ba01f 37,43,45-46,52
+apps/frontend-nextgen/src/hooks/useSkillSetActivation.ts
+  s_e0b7a768b93c5e::t_0aa9a8316a23bb 2,47-49
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotSkills.ts
+  s_e0b7a768b93c5e::t_0aa9a8316a23bb 5,26-29,31
+  s_b04fd03304eb1f::t_fa8c920f999420 40-42
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotCommandResources.ts
+  s_e0b7a768b93c5e::t_0aa9a8316a23bb 2,7-13,15,20-28,31
+apps/frontend-nextgen/test/pages/Workspace/hooks/useBotSkills.test.tsx
+  s_e0b7a768b93c5e::t_8ce212239be368 74,81-87,91
+  s_b04fd03304eb1f::t_f3344f79f076c7 50,53-54
+  s_e0b7a768b93c5e::t_5a663d9390846b 90
+  s_e0b7a768b93c5e::t_cdb42d5ec1f039 24
+  s_e0b7a768b93c5e::t_117c90ca971911 5
+  s_e0b7a768b93c5e::t_c8a37314f72e97 41
+apps/frontend-nextgen/src/stores/botCapabilityVersionStore.ts
+  s_e0b7a768b93c5e::t_d00b9b103b92a4 1-26
+  s_e0b7a768b93c5e::t_5e84cc557abbf8 27-31
+apps/frontend-nextgen/src/hooks/useBotEditor.ts
+  s_e0b7a768b93c5e::t_0aa9a8316a23bb 19,141-145,209-213,215-218,221-224
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "72665d79089f8f7142e80ada1982e2fe98c0c7d7",
+  "prompts": {},
+  "sessions": {
+    "s_b04fd03304eb1f": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "2dc2b0e4-a460-4d6d-9c2e-ec828abc845e",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": null
+    },
+    "s_e0b7a768b93c5e": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "8c4736fd-f605-45c2-bc9e-d5f3a0e0a398",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_fa8c920f999420": 3
+  }
+}

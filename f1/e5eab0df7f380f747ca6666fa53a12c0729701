@@ -1,0 +1,25 @@
+apps/bcs/scripts/e2e-test/sqlite_story_server.py
+  s_9e83bd17a84cd4::t_0cb2b1ffd76ec3 18,43-44
+apps/bcs/scripts/e2e-test/e2e.sh
+  s_9e83bd17a84cd4::t_0cb2b1ffd76ec3 111-118
+apps/bcs/scripts/e2e-test/v1_http_tracing_story.py
+  s_9e83bd17a84cd4::t_0cb2b1ffd76ec3 1-92
+apps/bcs/crates/bootstrap/bcs/tests/integration_auth_user.rs
+  s_9e83bd17a84cd4::t_0cb2b1ffd76ec3 539
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f1e5eab0df7f380f747ca6666fa53a12c0729701",
+  "prompts": {},
+  "sessions": {
+    "s_9e83bd17a84cd4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22ba9-ac63-7c13-964a-a0300946fb00",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Zimin Zhang <zhangzimin.zzm@antgroup.com>"
+    }
+  }
+}

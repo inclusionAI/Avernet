@@ -1,0 +1,14 @@
+apps/baas/tests/unit/core/service/bot_run/test_stream_disconnect.py
+  h_8cf115709f234f 23,115-146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "61b1c96a865906a4ec3ba8aedddaab7d531115b7",
+  "prompts": {},
+  "humans": {
+    "h_8cf115709f234f": {
+      "author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}

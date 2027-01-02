@@ -1,0 +1,23 @@
+apps/bcs-internal/crates/external-clients/bcs-a2a-sdk/tests/delivery_contract.rs
+  s_e5c23c1e3b9778::t_2b44078ae60e59 370-404
+  s_e5c23c1e3b9778::t_3f5f86d93ddd92 369
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "99a9866788d54321f2e1e9b424db7d0ae9187a68",
+  "prompts": {},
+  "sessions": {
+    "s_e5c23c1e3b9778": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ed6-e3f3-71f0-a749-39849e0c5786",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2b44078ae60e59": 11
+  }
+}

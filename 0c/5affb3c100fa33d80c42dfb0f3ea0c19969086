@@ -1,0 +1,28 @@
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/cell.rs
+  s_4cacafffb04f28::t_66e7f421604ac6 15,134,183
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/main.rs
+  s_4cacafffb04f28::t_66e7f421604ac6 22,53,59,99-100,103,116-120,122-124
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/stores.rs
+  s_4cacafffb04f28::t_66e7f421604ac6 16,29-34,39,42
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/config.rs
+  s_4cacafffb04f28::t_8d8418e0fdd24f 1-6,8,10,12,16,18-19,23,44-52,54-59,62,64-67,69-72,74-77
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0c5affb3c100fa33d80c42dfb0f3ea0c19969086",
+  "prompts": {},
+  "sessions": {
+    "s_4cacafffb04f28": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a259cf-cea9-7dd3-916a-f47b3b897523",
+        "model": "lingyuan/gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_66e7f421604ac6": 2
+  }
+}

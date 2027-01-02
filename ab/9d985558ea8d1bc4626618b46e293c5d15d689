@@ -1,0 +1,26 @@
+apps/bcs/crates/services/bcs-message-store/src/mysql_tests.rs
+  s_a5ed98d723ba08::t_2eaeb6f7bcba28 626-675
+  s_a5ed98d723ba08::t_9491882ac24b63 481
+  s_a5ed98d723ba08::t_1483249cfa64ce 406,409-425,432-444,453
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ab9d985558ea8d1bc4626618b46e293c5d15d689",
+  "prompts": {},
+  "sessions": {
+    "s_a5ed98d723ba08": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aef1b627-574f-4bb6-9da7-cd2488beef09",
+        "model": "GLM-5.2"
+      },
+      "human_author": "r19-bot <r19-bot@local>"
+    }
+  },
+  "trace_turns": {
+    "t_1483249cfa64ce": 1,
+    "t_2eaeb6f7bcba28": 1,
+    "t_9491882ac24b63": 1
+  }
+}

@@ -1,0 +1,356 @@
+FEATURE-MAP.md
+  h_7d0b9a8bece088 11
+apps/baas/docs/diagnostics/README.md
+  h_7d0b9a8bece088 22
+apps/backend/docs/agent-swarm-user-guide/user-guide.md
+  h_7d0b9a8bece088 222-223,231-233
+apps/backend/docs/agent-swarm-user-guide/user-guide.zh-CN.md
+  h_7d0b9a8bece088 165-166,174-176
+apps/backend/docs/openapi-v1/README.md
+  h_7d0b9a8bece088 1893-1895,1905-1911
+apps/backend/specs/2026-12-21-dormant-auto-governance/spec.md
+  h_7d0b9a8bece088 41
+apps/backend/src/agentclaw/community/adapters/http/agentswarm/schemas.py
+  h_7d0b9a8bece088 10-11,128-132,134
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/converter_bot.py
+  h_7d0b9a8bece088 79,91
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/schemas.py
+  h_7d0b9a8bece088 132-135
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/collaborating_bots/router.py
+  h_7d0b9a8bece088 54,66
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/collaborating_bots/schemas.py
+  h_7d0b9a8bece088 46-49
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/skills/router.py
+  h_7d0b9a8bece088 11,43,48-52,75,113,120-121,161-198
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/spaces/multipart_limits.py
+  h_7d0b9a8bece088 46,49-56,80-83,86-87,89-97,105-106,134-135,140-169,211,216-217,230-235
+apps/backend/src/agentclaw/community/adapters/http/service_bot/router_publish.py
+  h_7d0b9a8bece088 337-344
+apps/backend/src/agentclaw/community/core/agentswarm/README.md
+  h_7d0b9a8bece088 193,289-292,298-300,305,307-308,316,330,332-333,335-339,541-553
+apps/backend/src/agentclaw/community/core/agentswarm/config/settings.py
+  h_7d0b9a8bece088 11-20,98-99,131-133,151-153,239-241,244,250,267-269,360-362,370,375-379
+apps/backend/src/agentclaw/community/core/agentswarm/domain/models/__init__.py
+  h_7d0b9a8bece088 25-26
+apps/backend/src/agentclaw/community/core/agentswarm/domain/models/enums.py
+  h_7d0b9a8bece088 159-164,266,287,321,343,403-409
+apps/backend/src/agentclaw/community/core/agentswarm/domain/models/specs.py
+  h_7d0b9a8bece088 86-88
+apps/backend/src/agentclaw/community/core/agentswarm/orchestration/orchestrator/impl.py
+  h_7d0b9a8bece088 11-12,17-19,164-165,306,312-314,316-319,332-333,336-344,527-548,550,552-558,560
+apps/backend/src/agentclaw/community/core/agentswarm/runtime/handler/impl.py
+  h_7d0b9a8bece088 593
+apps/backend/src/agentclaw/community/core/agentswarm/runtime/worker/impl.py
+  h_7d0b9a8bece088 18-20,158-159
+apps/backend/src/agentclaw/community/core/bot_config_manifest/README.md
+  h_7d0b9a8bece088 417-449
+apps/backend/src/agentclaw/community/core/bot_dormant/README.md
+  h_7d0b9a8bece088 126-134
+apps/backend/src/agentclaw/community/core/bot_dormant/alive_probe.py
+  h_7d0b9a8bece088 1-85
+apps/backend/src/agentclaw/community/core/bot_dormant/scan_policy.py
+  h_7d0b9a8bece088 28-30,52-116,130,347-350,407-410,423
+apps/backend/src/agentclaw/community/core/bot_dormant/service.py
+  h_7d0b9a8bece088 18,28-30,32,564-565,570,622-625,627,629-630,640-647,649-688,703,707-752,760
+apps/backend/src/agentclaw/community/core/knowledge_management/README.md
+  h_7d0b9a8bece088 251-258
+apps/backend/src/agentclaw/community/core/knowledge_management/automation/executor.py
+  h_7d0b9a8bece088 92-107
+apps/backend/src/agentclaw/community/core/service_bot/README.md
+  h_7d0b9a8bece088 190-206
+apps/backend/src/agentclaw/community/core/task/README.md
+  h_7d0b9a8bece088 26-28
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/README.md
+  h_7d0b9a8bece088 115,139-149,184-219,244-277,312-314
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/contracts.py
+  h_7d0b9a8bece088 22-24,35,39-53,90-107
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/policy.py
+  h_7d0b9a8bece088 14-18,35-36,43-48,51-63,65-67,69
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/service.py
+  h_7d0b9a8bece088 4,24,33-76,92,103-106,165,168-190,193,200-201,204,223,226-227,232,235,237
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/EXECUTION.md
+  h_7d0b9a8bece088 24-26
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/pending_modes.py
+  h_7d0b9a8bece088 181-182
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/storage.py
+  h_7d0b9a8bece088 7,61-64,69,248-252,258-266
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/worker.py
+  h_7d0b9a8bece088 37-40,45-46,60-61,66,596-597,636-637,678-679
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/collet_harness.py
+  h_7d0b9a8bece088 14,79,129-137,219-220,335-336,343-351,355-356,358-362,367-379,381-411
+apps/backend/src/agentclaw/community/core/task/task_config/scheduler_owner.py
+  h_7d0b9a8bece088 1-70
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_7d0b9a8bece088 227-239,531-576,682-685,701,738-739
+apps/backend/src/agentclaw/community/di/modules/agentswarm/__init__.py
+  h_7d0b9a8bece088 446-447
+apps/backend/src/agentclaw/community/di/modules/task/collaboration_dsl.py
+  h_7d0b9a8bece088 7-9,117-123,141-145,156-157
+apps/backend/src/agentclaw/community/di/modules/task/collet_harness.py
+  h_7d0b9a8bece088 3-5,69,71-73,89,95-96
+apps/backend/src/agentclaw/community/plugins/community/agentswarm/chat/engine_ws.py
+  h_7d0b9a8bece088 80,83-86
+apps/backend/src/agentclaw/community/plugins/local/agentswarm/llm_openai.py
+  h_7d0b9a8bece088 12-14,75-76
+apps/backend/tests/community/adapters/http/agentswarm/test_submit_schema_validation.py
+  h_7d0b9a8bece088 179-181,183,185,192-194,196,199-212,236,239-240,244
+apps/backend/tests/community/adapters/http/openapi_v1/skills/test_upload_folder_multipart_limits.py
+  h_7d0b9a8bece088 1-186
+apps/backend/tests/community/adapters/http/openapi_v1/test_bots_endpoints.py
+  h_7d0b9a8bece088 430-441
+apps/backend/tests/community/adapters/http/openapi_v1/test_collaborating_bots.py
+  h_7d0b9a8bece088 8,98-99,113,161
+apps/backend/tests/community/adapters/http/service_bot/test_router_publish_coverage.py
+  h_7d0b9a8bece088 164-165,167,173
+apps/backend/tests/community/core/agentswarm/config/test_settings.py
+  h_7d0b9a8bece088 90-95,383,385-389,392-404,410-411,413-415,418,424-425,427-433,435-448
+apps/backend/tests/community/core/agentswarm/domain/models/test_reply_budget_option.py
+  h_7d0b9a8bece088 1-34
+apps/backend/tests/community/core/agentswarm/orchestration/orchestrator/test_orchestrator.py
+  h_7d0b9a8bece088 7,14,17-20,338-339,341-343,1002-1128,1188-1191
+apps/backend/tests/community/core/agentswarm/runtime/handler/test_no_decision_retry.py
+  h_7d0b9a8bece088 173-174
+apps/backend/tests/community/core/bot_dormant/test_alive_check_concurrency.py
+  h_7d0b9a8bece088 1-409
+apps/backend/tests/community/core/bot_dormant/test_scan_policy.py
+  h_7d0b9a8bece088 8-9,11,13,237-314
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_scheduler_owner.py
+  h_7d0b9a8bece088 1-428
+apps/backend/tests/community/core/task/context_collab/test_harness_policy.py
+  h_7d0b9a8bece088 79-165
+apps/backend/tests/community/di/test_agentswarm_module_wiring.py
+  h_7d0b9a8bece088 206-210,215,219-221
+apps/backend/tests/community/endpoints/test_service_bot_publish_binding.py
+  h_7d0b9a8bece088 257,260,275,278,283-284,287-289,292,294
+apps/backend/tests/community/knowledge_management/test_auto_authorization.py
+  h_7d0b9a8bece088 46,49-50,292-303
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_harness_stale_work.py
+  h_7d0b9a8bece088 1-242
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_harness_work_messages.py
+  h_7d0b9a8bece088 144
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_scheduler_owner.py
+  h_7d0b9a8bece088 1-55
+apps/backend/tests/e2e/FEATURE-MAP.md
+  h_7d0b9a8bece088 81-83,91,112-113,137,162-165,192,200
+apps/backend/tests/e2e/legacy/test_bot_lifecycle_golden.py
+  h_7d0b9a8bece088 1-693
+apps/backend/tests/e2e/legacy/test_bot_recovery_golden.py
+  h_7d0b9a8bece088 1-575
+apps/backend/tests/e2e/legacy/test_chat_and_space_golden.py
+  h_7d0b9a8bece088 1-480
+apps/backend/tests/e2e/legacy/test_config_apply_golden.py
+  h_7d0b9a8bece088 1-530
+apps/backend/tests/e2e/legacy/test_identity_golden.py
+  h_7d0b9a8bece088 1-359
+apps/backend/tests/e2e/legacy/test_publication_delivery_golden.py
+  h_7d0b9a8bece088 1-519
+apps/backend/tests/e2e/legacy/test_publication_lifecycle_golden.py
+  h_7d0b9a8bece088 1-342
+apps/backend/tests/e2e/legacy/test_skills_golden.py
+  h_7d0b9a8bece088 1-320
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/runtime_ops.rs
+  h_7d0b9a8bece088 84-99,126-127,133-135,142-144,153
+apps/bcs/crates/services/bcs-bot-store/tests/support/streaming_regressions.rs
+  h_7d0b9a8bece088 200-338
+apps/bcs/scripts/e2e-test/caller_execution_story.py
+  h_7d0b9a8bece088 582-585
+apps/bcs/scripts/e2e-test/providers/lifecycle.py
+  h_7d0b9a8bece088 1-249
+apps/bcsfuse/README.md
+  h_7d0b9a8bece088 20,321-344
+apps/bcsfuse/conftest.py
+  h_7d0b9a8bece088 14-15
+apps/bcsfuse/docs/agents/existing-knowledge.md
+  h_7d0b9a8bece088 33
+apps/bcsfuse/tests/e2e/FEATURE-MAP.md
+  h_7d0b9a8bece088 1-15
+apps/bcsfuse/tests/e2e/simulator/conftest.py
+  h_7d0b9a8bece088 1-62
+apps/bcsfuse/tests/e2e/simulator/test_bcsfuse_simulator.py
+  h_7d0b9a8bece088 1-305
+apps/evolverun/clawweb/README.md
+  h_7d0b9a8bece088 17-18
+apps/evolverun/clawweb/public/app/clawweb/server/public-bootstrap.ts
+  h_7d0b9a8bece088 29,58,377,384-387
+apps/evolverun/clawweb/public/modules/workflow/docs/compression-observability.md
+  h_7d0b9a8bece088 1-20
+apps/evolverun/clawweb/public/modules/workflow/server/index.ts
+  h_7d0b9a8bece088 2
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/compression-repository.test.ts
+  h_7d0b9a8bece088 1-398
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/compression-repository.ts
+  h_7d0b9a8bece088 1-810
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/compression.test.ts
+  h_7d0b9a8bece088 1-158
+apps/evolverun/clawweb/public/modules/workflow/server/routes/compression.ts
+  h_7d0b9a8bece088 1-166
+apps/evolverun/clawweb/public/modules/workflow/web/api/hooks.ts
+  h_7d0b9a8bece088 1-3,8-433
+apps/evolverun/clawweb/public/modules/workflow/web/components/CompressionPanel.tsx
+  h_7d0b9a8bece088 1-407
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/CompressionPanel.test.tsx
+  h_7d0b9a8bece088 1-414
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/OverviewTab.tsx
+  h_7d0b9a8bece088 567-577,579-594
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/Sidebar.tsx
+  h_7d0b9a8bece088 3,23,45
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/WorkflowCompressionView.tsx
+  h_7d0b9a8bece088 1-43
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/WorkflowCompressionView.test.tsx
+  h_7d0b9a8bece088 1-36
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/WorkspaceSidebar.test.tsx
+  h_7d0b9a8bece088 59
+apps/evolverun/clawweb/public/modules/workflow/web/pages/Dashboard/index.tsx
+  h_7d0b9a8bece088 16,19,24,162,246-251
+apps/evolverun/clawweb/public/modules/workflow/web/pages/RunDetail.tsx
+  h_7d0b9a8bece088 22,29,351,400-403
+apps/evolverun/clawweb/public/modules/workflow/web/pages/WorkflowWorkspace.tsx
+  h_7d0b9a8bece088 11,29,39,490
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/RunDetailLayout.test.tsx
+  h_7d0b9a8bece088 72
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/RunDetailSubworkflow.test.tsx
+  h_7d0b9a8bece088 55
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/WorkflowWorkspaceNavigation.test.tsx
+  h_7d0b9a8bece088 44,89-95
+apps/evolverun/tests/e2e/FEATURE-MAP.md
+  h_7d0b9a8bece088 10-12
+apps/evolverun/tests/e2e/test_clawweb_simulator.py
+  h_7d0b9a8bece088 1-196
+apps/frontend-nextgen/README.md
+  h_7d0b9a8bece088 457-470,1019-1047
+apps/frontend-nextgen/specs/2026-12-24-shared-runtime-operator-debug/spec.md
+  h_7d0b9a8bece088 1-37
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilityPanel.tsx
+  h_7d0b9a8bece088 13-14,30,71-72,75-76,80
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilityPickerLocalSkills.tsx
+  h_7d0b9a8bece088 1,10-14,17,22,25-35
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilityPickerModal.tsx
+  h_7d0b9a8bece088 42,45,65,79-80,82,227-231
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilitySetManager.tsx
+  h_7d0b9a8bece088 24-25,91,105,109-113,127,152,228,265
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilitySetPicker.tsx
+  h_7d0b9a8bece088 45,49,111
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/LocalSkillsPanel.tsx
+  h_7d0b9a8bece088 19,48-50
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/capabilitySetManagerTypes.ts
+  h_7d0b9a8bece088 10-11,28,31
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/useLocalSkillFolderUpload.ts
+  h_7d0b9a8bece088 3-4,7-8,13,17,19-21,25-42,48,51-52
+apps/frontend-nextgen/src/components/SkillPackageDropzone/SkillPackageDropzone.tsx
+  h_7d0b9a8bece088 1-301
+apps/frontend-nextgen/src/components/Workspace/TaskComposerMenu/ComposerCapabilitiesMenu.tsx
+  h_7d0b9a8bece088 74-77,91-99,101,112-119,145,154,176
+apps/frontend-nextgen/src/hooks/useBotEditor.ts
+  h_7d0b9a8bece088 1,43-44,54-62,71,81-92,130,139,160-162,180-185,187,195,201,205,211-212,284
+apps/frontend-nextgen/src/hooks/useBotWorkshopClis.ts
+  h_7d0b9a8bece088 2-5,10-11,21,29-34,57-61,69,73-76
+apps/frontend-nextgen/src/hooks/useLocalSkillUploadError.ts
+  h_7d0b9a8bece088 3,11-14,20-28,30-32
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/DetailPanelContent.tsx
+  h_7d0b9a8bece088 124
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/index.tsx
+  h_7d0b9a8bece088 53-63,75-76
+apps/frontend-nextgen/src/pages/Workspace/Chat/ConversationInteractiveStage.tsx
+  h_7d0b9a8bece088 64
+apps/frontend-nextgen/src/pages/Workspace/Chat/ConversationPage.tsx
+  h_7d0b9a8bece088 37-38,156-172,191,219-220,244,264-277,291-295
+apps/frontend-nextgen/src/pages/Workspace/Chat/StandardConversationStageContainer.tsx
+  h_7d0b9a8bece088 3,19,40-42,60-61,66-69,74,80-82,106,167,188,193-214,217
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationBotItem.tsx
+  h_7d0b9a8bece088 126
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationSidebarItems.tsx
+  h_7d0b9a8bece088 151-152,206
+apps/frontend-nextgen/src/pages/Workspace/Chat/conversationPresentation.ts
+  h_7d0b9a8bece088 9-13,59-70
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useBotManagementNavigation.tsx
+  h_7d0b9a8bece088 1-50
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationDirectory.ts
+  h_7d0b9a8bece088 113-115
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationInteractiveChat.ts
+  h_7d0b9a8bece088 61-62,106,176,198,202,242
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSelection.ts
+  h_7d0b9a8bece088 8,94
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessionCreation.ts
+  h_7d0b9a8bece088 2,11,19,44-45,233
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessionPlaceholder.ts
+  h_7d0b9a8bece088 129
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessionResolution.ts
+  h_7d0b9a8bece088 8,21,26-27
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessions.ts
+  h_7d0b9a8bece088 47,49,53,104,113,124,142-143,148-149,151,153,156-157,172,179,213,217-218,229,233-234,238,246-247
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessions.types.ts
+  h_7d0b9a8bece088 12,15
+apps/frontend-nextgen/src/pages/Workspace/Chat/sharedRuntimeOperatorDebug.ts
+  h_7d0b9a8bece088 1-16
+apps/frontend-nextgen/src/pages/Workspace/components/ReadOnlyConversationPanel.tsx
+  h_7d0b9a8bece088 6,32,48,123-136
+apps/frontend-nextgen/src/services/backendApi/bots/botController.ts
+  h_7d0b9a8bece088 95-96,128-129
+apps/frontend-nextgen/src/services/backendApi/bots/botEditorController.ts
+  h_7d0b9a8bece088 292
+apps/frontend-nextgen/src/services/backendApi/bots/collaboratingBotController.ts
+  h_7d0b9a8bece088 24
+apps/frontend-nextgen/src/services/botWorkshop/botEditorService.ts
+  h_7d0b9a8bece088 321-326
+apps/frontend-nextgen/src/services/botWorkshop/botWorkshopCliService.ts
+  h_7d0b9a8bece088 36-50,79-81
+apps/frontend-nextgen/src/services/workspace/botManagementPreflight.ts
+  h_7d0b9a8bece088 1-31
+apps/frontend-nextgen/src/services/workspace/botSessionService.ts
+  h_7d0b9a8bece088 77,436
+apps/frontend-nextgen/src/services/workspace/teamBotConversationService.ts
+  h_7d0b9a8bece088 97
+apps/frontend-nextgen/src/utils/skillPackageUpload.ts
+  h_7d0b9a8bece088 1-214
+apps/frontend-nextgen/test/components/BotWorkshop/CapabilityPanel.test.tsx
+  h_7d0b9a8bece088 46-79
+apps/frontend-nextgen/test/components/BotWorkshop/CapabilitySetManager.cli.test.tsx
+  h_7d0b9a8bece088 35,45,62-63,390-430
+apps/frontend-nextgen/test/components/BotWorkshop/useLocalSkillUploadError.test.tsx
+  h_7d0b9a8bece088 7,16-20,22
+apps/frontend-nextgen/test/components/SkillPackageDropzone/SkillPackageDropzone.test.tsx
+  h_7d0b9a8bece088 1-232
+apps/frontend-nextgen/test/components/Workspace/TaskComposerMenu/ComposerCapabilitiesMenu.test.tsx
+  h_7d0b9a8bece088 6,8,11-15,150-170,306-336
+apps/frontend-nextgen/test/hooks/useBotEditor.test.tsx
+  h_7d0b9a8bece088 9,194-257
+apps/frontend-nextgen/test/pages/BotWorkshop/DebugChatStage.test.tsx
+  h_7d0b9a8bece088 12-13,29,52-53,79-81,138-139,153-165
+apps/frontend-nextgen/test/pages/BotWorkshop/DetailPanelContent.cli.test.tsx
+  h_7d0b9a8bece088 10-26,52,57-78
+apps/frontend-nextgen/test/pages/Workspace/Chat/ConversationInteractiveStage.test.tsx
+  h_7d0b9a8bece088 11-14,36,421-442
+apps/frontend-nextgen/test/pages/Workspace/Chat/ConversationPage.test.tsx
+  h_7d0b9a8bece088 14,28-29,750-756,763,765-769,841-858
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/ConversationBotItem.test.tsx
+  h_7d0b9a8bece088 659,664
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/ConversationSidebar.test.tsx
+  h_7d0b9a8bece088 245,247,309,451,462,466
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/ConversationSidebarItems.collabCodingArchives.test.tsx
+  h_7d0b9a8bece088 245
+apps/frontend-nextgen/test/pages/Workspace/Chat/hooks/useBotManagementNavigation.test.tsx
+  h_7d0b9a8bece088 1-46
+apps/frontend-nextgen/test/pages/Workspace/Chat/sharedRuntimeOperatorDebug.test.ts
+  h_7d0b9a8bece088 1-27
+apps/frontend-nextgen/test/services/workspace/botChatProvider.test.ts
+  h_7d0b9a8bece088 255,262-263,272,274
+apps/frontend-nextgen/test/services/workspace/botManagementPreflight.test.ts
+  h_7d0b9a8bece088 1-32
+apps/frontend-nextgen/test/services/workspace/botSessionService.test.ts
+  h_7d0b9a8bece088 3,748-766
+apps/frontend-nextgen/test/services/workspace/teamBotConversationService.test.ts
+  h_7d0b9a8bece088 2,29-48
+tests/e2e/avernet_e2e/domain_registry.py
+  h_7d0b9a8bece088 37,64,151,226,249-250,264,296,323,328,333,604-605
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "c92f2da3ce9f28a9c603ceb6948b2cb061ab5b21",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

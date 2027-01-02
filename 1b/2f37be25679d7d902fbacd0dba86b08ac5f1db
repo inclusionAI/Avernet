@@ -1,0 +1,53 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/service.py
+  s_63bbc0234dcca8::t_a164820d15d1e6 95-135
+  s_63bbc0234dcca8::t_e4c2b740dbc381 409-410,412,418-430,432,434-446,454,458-459,462-469
+  s_63bbc0234dcca8::t_4daa04e7fd5f1b 571-580,735-740,742-745,755-758,778-822
+  s_63bbc0234dcca8::t_59fe6ba8967434 608-614
+  s_63bbc0234dcca8::t_1a86dfe1378ac1 823
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/README.md
+  s_63bbc0234dcca8::t_176dee845474c9 107,111,115,117-121,124-133,155-177
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_harness_worker_pool.py
+  s_63bbc0234dcca8::t_4c049e2667300a 263
+  s_63bbc0234dcca8::t_bcc1907fa63bbc 58
+  s_63bbc0234dcca8::t_f8bfb368f1998a 74-79,85,225-229,233,237-238,240,242-243,245-246,248-257,259,266-272,274,276-287,289-291
+  s_63bbc0234dcca8::t_bd1938a5444367 8,10-12,42-44,592-714
+  s_63bbc0234dcca8::t_e2a2904412265d 258,260-262
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/settings.py
+  s_63bbc0234dcca8::t_6a6ae93ffd9f7d 4-13,28,32-33,46,50-54,69-88,92,106-112,125-127,145-149,165
+apps/backend/src/agentclaw/community/di/modules/task/collet_harness.py
+  s_63bbc0234dcca8::t_c69e525dcb73be 52-68,101,103-107
+apps/backend/src/agentclaw/community/core/task/context_collab/l1_interoperate_deliver/openapi_bot_delivery.py
+  s_63bbc0234dcca8::t_5b1bae3c37c119 99-105,108-110,245,259
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1b2f37be25679d7d902fbacd0dba86b08ac5f1db",
+  "prompts": {},
+  "sessions": {
+    "s_63bbc0234dcca8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2acf3-05a5-7c91-b9b9-127d7045752a",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_176dee845474c9": 2,
+    "t_4c049e2667300a": 2,
+    "t_4daa04e7fd5f1b": 2,
+    "t_59fe6ba8967434": 2,
+    "t_5b1bae3c37c119": 2,
+    "t_6a6ae93ffd9f7d": 2,
+    "t_a164820d15d1e6": 2,
+    "t_a4497d96ec587c": 2,
+    "t_bcc1907fa63bbc": 2,
+    "t_bd1938a5444367": 2,
+    "t_c69e525dcb73be": 2,
+    "t_e2a2904412265d": 2,
+    "t_e4c2b740dbc381": 2,
+    "t_f8bfb368f1998a": 2
+  }
+}

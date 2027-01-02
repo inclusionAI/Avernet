@@ -1,0 +1,14 @@
+apps/frontend-nextgen/test/components/Workspace/ChatMessageList.userCollapse.test.tsx
+  h_7d0b9a8bece088 18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "294c616edb8ac029e5190300d56da14636426aa8",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

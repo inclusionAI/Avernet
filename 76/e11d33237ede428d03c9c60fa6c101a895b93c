@@ -1,0 +1,56 @@
+apps/backend/tests/community/bot_copy/test_copy_document_pinned.py
+  s_a0c12bb4c0a252::t_fa579bc58c39e9 1-239
+apps/backend/src/agentclaw/community/core/bot_copy/manifest_document.py
+  s_a0c12bb4c0a252::t_fa579bc58c39e9 1-226
+apps/backend/src/agentclaw/community/core/bot_copy/export.py
+  s_a0c12bb4c0a252::t_fa579bc58c39e9 1-228
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/__init__.py
+  s_a0c12bb4c0a252::t_fa579bc58c39e9 195,414-416
+apps/backend/tests/community/bot_copy/test_manifest_document_task_nav.py
+  s_a0c12bb4c0a252::t_fa579bc58c39e9 1-70
+apps/backend/tests/community/bot_copy/test_copy_extraction_equivalence.py
+  s_a0c12bb4c0a252::t_fa579bc58c39e9 1-185
+apps/backend/tests/community/bot_copy/test_export.py
+  s_a0c12bb4c0a252::t_fa579bc58c39e9 1-442
+apps/backend/tests/community/endpoints/test_openapi_config_manifest.py
+  s_a0c12bb4c0a252::t_fa579bc58c39e9 735-807
+apps/backend/docs/bot-config-manifest/config-manifest-export.zh-CN.md
+  s_a0c12bb4c0a252::t_fa579bc58c39e9 1-119
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules_config_manifest.py
+  s_a0c12bb4c0a252::t_fa579bc58c39e9 1-50
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules.py
+  s_a0c12bb4c0a252::t_fa579bc58c39e9 6,947
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_stage_addressing.py
+  s_a0c12bb4c0a252::t_fa579bc58c39e9 307-310
+apps/backend/tests/community/architecture/test_http_adapter_layer_is_http_only.py
+  s_a0c12bb4c0a252::t_fa579bc58c39e9 91-94
+apps/backend/tests/community/http/test_config_manifest_export_route.py
+  s_a0c12bb4c0a252::t_fa579bc58c39e9 1-235
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/config_manifest_export.py
+  s_a0c12bb4c0a252::t_fa579bc58c39e9 1-235
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_routes.py
+  s_a0c12bb4c0a252::t_fa579bc58c39e9 205-211
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/copy.py
+  s_a0c12bb4c0a252::t_fa579bc58c39e9 10-30,73-77,189-191,200-202,204,207-209,221-226,228-235
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id.py
+  s_a0c12bb4c0a252::t_40dcc5d4cf85d5 674-677,889-891
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "76e11d33237ede428d03c9c60fa6c101a895b93c",
+  "prompts": {},
+  "sessions": {
+    "s_a0c12bb4c0a252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24bb7-3a14-77d2-ac39-0c3754399042",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_fa579bc58c39e9": 1
+  }
+}

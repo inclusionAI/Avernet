@@ -1,0 +1,23 @@
+apps/backend/tests/community/framework/flow_coverage.py
+  s_98713a19b49d8f::t_031cf837b39807 218-222
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_98713a19b49d8f::t_a857dbcc00ad0f 23
+apps/backend/tests/e2e/test_bot_pins.py
+  s_98713a19b49d8f::t_76c1b830480790 1-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "da9c6f6b3abb000bdb05a61c7fa47f23d17eef5a",
+  "prompts": {},
+  "sessions": {
+    "s_98713a19b49d8f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bb97-16bd-70c3-a380-5558510eb265",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "pub_teamclaw_credential <pub_teamclaw_credential@antgroup.com>"
+    }
+  }
+}

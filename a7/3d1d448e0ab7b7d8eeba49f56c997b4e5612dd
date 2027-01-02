@@ -1,0 +1,21 @@
+docs/specs/2026-12-15-bot-agentcard-generation/implementation.md
+  s_1f855e42b9a323::t_3cd27cb6412b96 124-139
+docs/specs/2026-12-15-bot-agentcard-generation/tasks.md
+  s_1f855e42b9a323::t_2cdb8b6b2daa40 31,33,35-36,39,61,65-66,92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "a73d1d448e0ab7b7d8eeba49f56c997b4e5612dd",
+  "prompts": {},
+  "sessions": {
+    "s_1f855e42b9a323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278d0-0f0e-7c10-83bf-86c46a09c3cf",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+submodules/avernet
+  h_d4c664c87f7cc5 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "3e669b72be89de823ac16d970746ae16e63a93d3",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

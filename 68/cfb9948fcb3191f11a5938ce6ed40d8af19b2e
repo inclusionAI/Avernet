@@ -1,0 +1,22 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/__tests__/insight.test.ts
+  s_f6220ee32b406b::t_794b6f7c60755f 1829-1924
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "68cfb9948fcb3191f11a5938ce6ed40d8af19b2e",
+  "prompts": {},
+  "sessions": {
+    "s_f6220ee32b406b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7ff29b18-913b-4a8a-913a-d17891605441",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_794b6f7c60755f": 1
+  }
+}

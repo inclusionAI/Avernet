@@ -1,0 +1,46 @@
+apps/baas/src/secbaas/community/core/repository/bot_run/_orm_repository.py
+  s_8d16df12088d7f::t_d5a1183a3f24d4 192-204
+  s_8d16df12088d7f::t_d457ca5c4dc5e6 191
+apps/baas/tests/unit/core/service/bot_run/test_abort_session_fence.py
+  s_8d16df12088d7f::t_d5a1183a3f24d4 10-19,31,33,106-141
+  s_8d16df12088d7f::t_c81ed8efa4539c 30,32,34,36,69-70,147-204
+  s_8d16df12088d7f::t_dbd754fcb21037 87-90
+  s_8d16df12088d7f::t_a7fe6a8a3dc40e 1-9,20-29,35,37-68,71-86,91-105,142-146
+apps/baas/src/secbaas/community/core/repository/bot_run/_protocol.py
+  s_8d16df12088d7f::t_d5a1183a3f24d4 101-107
+  s_8d16df12088d7f::t_f539d913d72859 99-100
+apps/baas/src/secbaas/community/core/service/bot_run/_task_message_dispatcher.py
+  s_8d16df12088d7f::t_d5a1183a3f24d4 54-60,80-85
+apps/baas/src/secbaas/community/core/service/bot_run/_worker_abort.py
+  s_8d16df12088d7f::t_dbd754fcb21037 88-90
+  s_8d16df12088d7f::t_c81ed8efa4539c 33,104
+  s_8d16df12088d7f::t_d5a1183a3f24d4 55-64,68-71,112,126-134
+apps/baas/src/secbaas/community/core/service/bot_run/_worker.py
+  s_8d16df12088d7f::t_d5a1183a3f24d4 585,612-616,626-630
+apps/baas/tests/architecture/architecture-baseline.json
+  s_8d16df12088d7f::t_c81ed8efa4539c 76
+  s_8d16df12088d7f::t_dbd754fcb21037 252
+apps/baas/docs/async-chat-transports.md
+  s_8d16df12088d7f::t_c81ed8efa4539c 160-169,184-185
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "33d4ab728e5ca756a922472038b6b61ee94e4ae3",
+  "prompts": {},
+  "sessions": {
+    "s_8d16df12088d7f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a275a7-0c1e-7643-8c56-747ea4808305",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_c81ed8efa4539c": 1,
+    "t_d5a1183a3f24d4": 1,
+    "t_dbd754fcb21037": 1
+  }
+}

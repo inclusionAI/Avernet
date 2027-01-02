@@ -1,0 +1,24 @@
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/bot.py
+  s_fc1bf2eef84cae::t_e3208bf927da68 555
+  s_fc1bf2eef84cae::t_1051304ebbd79f 564
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "0d271f95125a0a0e3ea7fe5a36af402f6f42e62e",
+  "prompts": {},
+  "sessions": {
+    "s_fc1bf2eef84cae": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "85db7059-591d-4ab8-b614-d4fa25a3288b",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1051304ebbd79f": 13,
+    "t_e3208bf927da68": 13
+  }
+}

@@ -1,0 +1,24 @@
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  s_79cc765cf1da7f::t_ae3605b9a1ce90 12
+apps/backend/tests/corp/di/test_managed_cli_integration.py
+  s_79cc765cf1da7f::t_ae3605b9a1ce90 18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1eb5e16b1b10cacd990aad8911305901606c4029",
+  "prompts": {},
+  "sessions": {
+    "s_79cc765cf1da7f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258ed-a6f3-7010-b0ba-97a3520f743b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ae3605b9a1ce90": 1
+  }
+}

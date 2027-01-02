@@ -1,0 +1,30 @@
+apps/evolverun/clawweb/internal/modules/archive/server/routes/internal/approval-cards.ts
+  s_1f2cd5c86bd83b::t_d0c019d297cb61 1-6,8-86
+apps/evolverun/clawweb/docs/approval-card-recovery-contract.md
+  s_1f2cd5c86bd83b::t_2ad5109423d796 137-150
+  s_1f2cd5c86bd83b::t_73a6e349e0f869 1-136,151-160
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/internal-approval-card-recovery.test.ts
+  s_1f2cd5c86bd83b::t_d16be440176788 10-320
+  s_1f2cd5c86bd83b::t_081d04b213f64d 1-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3b4c4cd00ffd9862a8bd14a2b6e4eadc129d8334",
+  "prompts": {},
+  "sessions": {
+    "s_1f2cd5c86bd83b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25dd3-a4f6-70c3-b89e-b2de087b968b",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2ad5109423d796": 8,
+    "t_d0c019d297cb61": 5,
+    "t_d16be440176788": 7
+  }
+}

@@ -1,0 +1,27 @@
+apps/bcs/crates/bootstrap/bcs/tests/integration_friend_cutover/bot_policy.rs
+  s_1e904e785ec12a::t_cecdeba732c007 212-214,232-234
+apps/bcs/crates/services/bcs-event-store/src/transaction_plan.rs
+  s_1e904e785ec12a::t_5e2430c7f848f7 1102-1105
+  s_1e904e785ec12a::t_ec9098ebb0ecc9 1141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7e7e028247bdd790aa8c0d7d3be53212d22cb946",
+  "prompts": {},
+  "sessions": {
+    "s_1e904e785ec12a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5887a166-8dec-4c60-8d5b-c2321ee53516",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5e2430c7f848f7": 1,
+    "t_cecdeba732c007": 1,
+    "t_ec9098ebb0ecc9": 1
+  }
+}

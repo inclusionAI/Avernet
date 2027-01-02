@@ -1,0 +1,18 @@
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/sofa_triple/convert.rs
+  h_17d626b26a0ddc 101,557,574
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/sofa_triple/stream.rs
+  h_17d626b26a0ddc 158
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/sofa_triple/tests.rs
+  h_17d626b26a0ddc 1311,1427
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4f5f3217b66bc5f6754bbd639dfaf08428a613b0",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

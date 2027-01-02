@@ -1,0 +1,20 @@
+apps/frontend-nextgen/src/pages/Lab/Todos/components/bot-team/BotTeamEditor.tsx
+  h_7d0b9a8bece088 97
+apps/frontend-nextgen/src/pages/Lab/Todos/components/bot-team/BotTeamWorkflow.tsx
+  h_7d0b9a8bece088 160
+apps/frontend-nextgen/src/pages/Lab/Todos/components/bot-team/botTeamEditorModel.ts
+  h_7d0b9a8bece088 24,30
+apps/frontend-nextgen/test/pages/Lab/Todos/components/BotTeamEditor.test.tsx
+  h_7d0b9a8bece088 1-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f0d951fc2d55be035d68993d204df2331b164f18",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

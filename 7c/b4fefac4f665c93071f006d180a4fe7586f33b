@@ -1,0 +1,37 @@
+autocoding/AGENTS.md
+  s_bbf76bdb8ac3e2::t_c4cc0e7f352986 15
+autocoding/README.md
+  s_bbf76bdb8ac3e2::t_5c9db2183d8184 20,35
+autocoding/skills/teamclaw-dima-labeling/SKILL.md
+  s_bbf76bdb8ac3e2::t_312ebb01427cd5 23-24,47,59,75,77
+autocoding/skills/teamclaw-dima-labeling/assets/config.json
+  s_bbf76bdb8ac3e2::t_dfa60431981c0a 10
+autocoding/skills/teamclaw-dima-labeling/references/classification.md
+  s_bbf76bdb8ac3e2::t_c7ee584ef1b642 72
+autocoding/skills/teamclaw-dima-labeling/references/code-evidence.md
+  s_bbf76bdb8ac3e2::t_4c52ef36e21dcd 5
+autocoding/skills/teamclaw-dima-labeling/references/complexity.md
+  s_bbf76bdb8ac3e2::t_772e4542ed5cfa 3
+autocoding/skills/teamclaw-dima-labeling/scripts/dima_common.py
+  s_bbf76bdb8ac3e2::t_2fcc1ef7a5547f 53-55,57
+autocoding/skills/teamclaw-dima-labeling/scripts/dima_labels.py
+  s_bbf76bdb8ac3e2::t_feecb1bf3492af 76-77,95,101-102,105-107,113-120,123-124,129,142-143,169,179,185-186,189,199,204-206,212-218,224,237,246,251-252,268,295,299,336,344,391-392
+autocoding/skills/teamclaw-dima-labeling/tests/test_dima_labels.py
+  s_bbf76bdb8ac3e2::t_c66c64f4c70015 21-22,330,332,633-720
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7cb4fefac4f665c93071f006d180a4fe7586f33b",
+  "prompts": {},
+  "sessions": {
+    "s_bbf76bdb8ac3e2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e44-2b28-7fe2-aaa6-32ef52dbe088",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "菜籽 <caizi.xz@antgroup.com>"
+    }
+  }
+}

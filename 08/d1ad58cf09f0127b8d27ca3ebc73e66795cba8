@@ -1,0 +1,46 @@
+apps/bcs/crates/adapters/http/bcs-http/tests/cases/authority_cutover.rs
+  s_24eea98dc0a606::t_3e571a495d0dff 4
+  s_24eea98dc0a606::t_57e4998c0df866 13
+apps/bcs/scripts/e2e-test/edge_permission.sh
+  s_24eea98dc0a606::t_3e571a495d0dff 235,263,366-368,372,375-378,435-438,450
+  s_24eea98dc0a606::t_651b32f3c4be38 5,8,46-57,221,225,233-234,454-455
+apps/bcs/crates/contracts/bcs-protocol/src/http/friends.rs
+  s_24eea98dc0a606::t_e659f96e4552dc 20
+  s_24eea98dc0a606::t_ba7d086af11a95 1
+apps/bcs/crates/adapters/http/bcs-http/CONTEXT.md
+  s_24eea98dc0a606::t_9b343514f25fb2 215-220
+apps/bcs/crates/adapters/http/bcs-http/src/routes/friends.rs
+  s_24eea98dc0a606::t_f6676f98357499 11,16,18-44
+apps/bcs/crates/adapters/http/bcs-http/tests/cases/friend_connections_contract.rs
+  s_24eea98dc0a606::t_618836caa81951 1-2,6-18
+apps/bcs/crates/bootstrap/bcs/tests/integration_friend_connect_store.rs
+  s_24eea98dc0a606::t_3b44bc13622731 522,533,555-583
+apps/bcs/crates/contracts/bcs-protocol/src/http/mod.rs
+  s_24eea98dc0a606::t_261ddf73632844 23
+apps/bcs/crates/contracts/bcs-protocol/src/lib.rs
+  s_24eea98dc0a606::t_b535dd64aea687 37,39,44,53
+apps/bcs/scripts/e2e-test/oauth/README.md
+  s_24eea98dc0a606::t_343deae1460dd3 65,67
+apps/bcs/scripts/e2e-test/oauth/friend_surface.py
+  s_24eea98dc0a606::t_5e2e968ba96878 101-116,121,148-149,164-166,189,210-212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "08d1ad58cf09f0127b8d27ca3ebc73e66795cba8",
+  "prompts": {},
+  "sessions": {
+    "s_24eea98dc0a606": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239c1-fee8-7631-afa7-e1e74b4aee0c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3e571a495d0dff": 23,
+    "t_e659f96e4552dc": 23
+  }
+}

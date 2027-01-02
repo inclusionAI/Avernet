@@ -1,0 +1,34 @@
+offline/clawinsight/llm_as_judge/cron_execution/cli.py
+  h_6e282997fdde87 53,57-66
+offline/clawinsight/llm_as_judge/cron_execution/finalization.py
+  h_6e282997fdde87 8-15
+offline/clawinsight/llm_as_judge/cron_execution/preparation.py
+  h_6e282997fdde87 39,45-68
+offline/clawinsight/llm_as_judge/cron_execution/runner.py
+  h_6e282997fdde87 45-53
+offline/clawinsight/llm_as_judge/cron_execution/storage.py
+  h_6e282997fdde87 75-87,90
+offline/clawinsight/llm_as_judge/cron_execution/tests/test_empty_storage.py
+  h_6e282997fdde87 1-84
+offline/clawinsight/llm_as_judge/cron_execution/tests/test_finalization.py
+  h_6e282997fdde87 33-50
+offline/clawinsight/llm_as_judge/cron_execution/tests/test_runner.py
+  h_6e282997fdde87 23-33
+offline/clawinsight/llm_as_judge/cron_execution/tests/test_skipped_cli.py
+  h_6e282997fdde87 1-49
+offline/clawinsight/llm_as_judge/main/main_bot_judge.py
+  h_6e282997fdde87 230-246
+offline/clawinsight/llm_as_judge/main/tests/test_tail_only_rerun.py
+  h_6e282997fdde87 1-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ad171e03a27140a0aa70177de47a80e43d1452a1",
+  "prompts": {},
+  "humans": {
+    "h_6e282997fdde87": {
+      "author": "江绅 <zhaosen.lzs@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,40 @@
+apps/bcs/crates/plugins/bcs-db-mysql/src/manager_regression_tests.rs
+  s_2b9cb208a58876::t_b2106bcf3e9e50 114-117,129-132
+  s_2b9cb208a58876::t_3ed30f04a18ad7 95-113,118-128,133-156
+apps/bcs/crates/plugins/bcs-db-mysql/src/manager.rs
+  s_2b9cb208a58876::t_86d625d2cd1964 469-478,491
+  s_2b9cb208a58876::t_057929976b4613 239-243
+  s_2b9cb208a58876::t_59c00b4f570362 465-468
+  s_9e4c9ea49c1ecf::t_28e89dc968ede5 244-248,254,479-490,492-500
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "45fa7ba86463409f1e2b5660ceaf7a63545b607c",
+  "prompts": {},
+  "sessions": {
+    "s_2b9cb208a58876": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "93803875-b766-4822-81bd-a44dda03ee9b",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    },
+    "s_9e4c9ea49c1ecf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c49a2f64-08b7-4950-9bd5-caf7eaa6a609",
+        "model": "GLM-5.2"
+      },
+      "human_author": "r19-bot <r19-bot@local>"
+    }
+  },
+  "trace_turns": {
+    "t_057929976b4613": 1,
+    "t_3ed30f04a18ad7": 1,
+    "t_59c00b4f570362": 1,
+    "t_86d625d2cd1964": 1,
+    "t_b2106bcf3e9e50": 1
+  }
+}

@@ -1,0 +1,61 @@
+apps/bcs-internal/crates/external-clients/bcs-a2a-sdk/README.md
+  s_cdcc309dbdc567::t_3e91276124c847 9
+  s_cdcc309dbdc567::t_db3b183a01edf6 1-8,10-11
+apps/bcs-internal/crates/external-clients/bcs-a2a-sdk/Cargo.toml
+  s_cdcc309dbdc567::t_8ffbb22400f049 1-26
+apps/bcs-internal/crates/bootstrap/bcs-internal/src/main.rs
+  s_cdcc309dbdc567::t_8ffbb22400f049 88-91,290
+  s_cdcc309dbdc567::t_ecd8cf4fd98a23 3-4
+apps/bcs-internal/Cargo.toml
+  s_cdcc309dbdc567::t_8ffbb22400f049 25,180
+apps/bcs-internal/crates/external-clients/bcs-a2a-sdk/src/http.rs
+  s_cdcc309dbdc567::t_b2f2b174a45f13 3,87-92,97-99
+  s_cdcc309dbdc567::t_4f50f35dbc752b 2,4-86,93-96,100-197,217,224,229,255,270-271
+  s_cdcc309dbdc567::t_febbf6f8fe36cd 1,198-216,218-223,225-228,230-254,256-269,272
+apps/bcs-internal/crates/external-clients/bcs-a2a-sdk/src/lib.rs
+  s_cdcc309dbdc567::t_9d093662486694 39-41,143-148,234,250,274-277
+  s_cdcc309dbdc567::t_b2f2b174a45f13 219-222,235-237,251-252,262-265
+  s_cdcc309dbdc567::t_5c52a41b9854a1 1-5,7-10,21-22,25-35,37-38,43-48,50-55,57-64,66,69-76,78-92,94-123,125-142,149-156,158-159,161-162,164-197,199-215,217-218,223-230,232-233,238-241,243-249,253-257,259-261,266-270,272-273,278-279
+  s_cdcc309dbdc567::t_a206e42f9e41d4 6,11-20,23-24,36,42,49,56,65,67-68,77,93,124,157,160,163,198,216,231,242,258,271
+apps/bcs-internal/crates/bootstrap/bcs-internal/Cargo.toml
+  s_cdcc309dbdc567::t_8ffbb22400f049 10
+  s_cdcc309dbdc567::t_2ae3166a34c783 44-55
+apps/bcs-internal/Cargo.lock
+  s_cdcc309dbdc567::t_9bf46f21a3468c 307-308,750-768,2396-2397,2401,2407,2411,2413-2414,2416,2418,2420-2422,2425
+apps/bcs-internal/README.md
+  s_cdcc309dbdc567::t_5a493c63d977a1 25
+apps/bcs-internal/crates/bootstrap/bcs-internal/src/a2a_sdk_tests.rs
+  s_cdcc309dbdc567::t_e057a9a2809004 1-469
+apps/bcs-internal/crates/bootstrap/bcs-internal/src/a2a_sdk_tests/peer.rs
+  s_cdcc309dbdc567::t_b121e561c8cefb 1-129
+apps/bcs-internal/crates/plugins/bcs-app-identity-oneid/src/tests/compile_fixture.rs
+  s_cdcc309dbdc567::t_d269c1dd321af0 1-32
+apps/bcs-internal/crates/plugins/bcs-app-identity-oneid/src/tests/fixture.rs
+  s_cdcc309dbdc567::t_0314a8b422b2ed 5,67-69
+submodules/avernet
+  s_cdcc309dbdc567::t_85c80f096f63b7 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f51bd26f0c39dd6ef35b4e692467885f44c463ed",
+  "prompts": {},
+  "sessions": {
+    "s_cdcc309dbdc567": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26481-7c66-7043-a8a3-85112c96b213",
+        "model": "lingyuan/gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3e91276124c847": 4,
+    "t_4f50f35dbc752b": 4,
+    "t_5c52a41b9854a1": 4,
+    "t_8ffbb22400f049": 4,
+    "t_9d093662486694": 4,
+    "t_b2f2b174a45f13": 4
+  }
+}

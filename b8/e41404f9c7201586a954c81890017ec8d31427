@@ -1,0 +1,30 @@
+apps/bcs-internal/Cargo.lock
+  h_17d626b26a0ddc 298,313
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/tests/dev_process.rs
+  h_17d626b26a0ddc 220,222,227-233,235-239,241-247,252-267,271-295,297-300,350-351,357,359-360,366-367,372,375,387-403,508,510-511,517,530,542,550,563
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/Cargo.toml
+  h_17d626b26a0ddc 12,45
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/a2a_http.rs
+  h_17d626b26a0ddc 1-581
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/auth.rs
+  h_17d626b26a0ddc 3,11-12,19-20,137,144,149,194-202,213-231,252
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/cell.rs
+  h_17d626b26a0ddc 5,7,12,17-19,82,90,101-102,104-109
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/lib.rs
+  h_17d626b26a0ddc 3,130-133,139,145,147,157,162
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/sofa_triple/mod.rs
+  h_17d626b26a0ddc 31-34,194,200-209,364-387,396,421,427,433,444,458,461-479,481-482,490,502,525,538,558,597,604,619,635,640,653,687,693-702,709,744,746,756,794,814-816
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/sofa_triple/tests.rs
+  h_17d626b26a0ddc 635,998
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b8e41404f9c7201586a954c81890017ec8d31427",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

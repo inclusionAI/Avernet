@@ -1,0 +1,27 @@
+apps/frontend-nextgen/src/domain/recovery/records.ts
+  s_bffa39660e2c66::t_c7cbf709e6ca7d 1-15
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryBot.tsx
+  s_bffa39660e2c66::t_b2845f1ec1fd20 7
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/index.tsx
+  s_bffa39660e2c66::t_ed61114b7d0c87 1,22,39-40,48
+apps/frontend-nextgen/src/pages/EvolutionFactory/index.tsx
+  s_bffa39660e2c66::t_1a5b1ee61f4b3d 13
+apps/frontend-nextgen/src/services/backendApi/clawinsight/recoveryController.ts
+  s_bffa39660e2c66::t_794388351f1c23 1,18-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "c36bd938714654e5a3e4fcda491281d6d551a292",
+  "prompts": {},
+  "sessions": {
+    "s_bffa39660e2c66": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a05-df6b-7c20-a848-738aecc701df",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+apps/bcsfuse/docs/architecture/alipay-card-contract.md
+  s_62f69b14f9262f::t_ff7710d05bafd3 81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "245e7cc515c16185fe31a4d883cccc82a38c7f15",
+  "prompts": {},
+  "sessions": {
+    "s_62f69b14f9262f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6b9923f-558c-411b-aae5-a19fadb6cfba",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ff7710d05bafd3": 1
+  }
+}

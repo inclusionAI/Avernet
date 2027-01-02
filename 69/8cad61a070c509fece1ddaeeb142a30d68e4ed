@@ -1,0 +1,45 @@
+apps/baas/docs/adr/0024-openapi-message-rate-limiting.md
+  s_d6b38ec029f271::t_1d8bb48871b052 3
+apps/baas/docs/diagnostics/README.md
+  s_d6b38ec029f271::t_342ba6478730fc 23
+apps/baas/docs/flows/message-result-polling.md
+  s_d6b38ec029f271::t_d5679860dec8df 60-75
+apps/baas/docs/adr/README.md
+  s_d6b38ec029f271::t_da37e046ef32c3 46-47
+  s_d6b38ec029f271::t_4594e2324b278e 58
+apps/baas/docs/adr/0025-enterprise-message-rate-limiter-zcache.md
+  s_d6b38ec029f271::t_aaf63f9bf3fba6 1-102
+apps/baas/docs/flows/rate-limit.md
+  s_d6b38ec029f271::t_b9f4e28ea7bae8 124
+  s_d6b38ec029f271::t_7a86745e1fd264 145
+  s_d6b38ec029f271::t_0f5ca64ad0a62b 30-33
+  s_d6b38ec029f271::t_82b0c4289edccb 109-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "698cad61a070c509fece1ddaeeb142a30d68e4ed",
+  "prompts": {},
+  "sessions": {
+    "s_d6b38ec029f271": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "64c0a32b-75eb-4144-a088-7d82a53be046",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "Weijia Sun <29280241+FreddieSun@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0f5ca64ad0a62b": 2,
+    "t_1d8bb48871b052": 2,
+    "t_342ba6478730fc": 2,
+    "t_4594e2324b278e": 2,
+    "t_7a86745e1fd264": 2,
+    "t_82b0c4289edccb": 2,
+    "t_aaf63f9bf3fba6": 2,
+    "t_b9f4e28ea7bae8": 2,
+    "t_d5679860dec8df": 2,
+    "t_da37e046ef32c3": 2
+  }
+}

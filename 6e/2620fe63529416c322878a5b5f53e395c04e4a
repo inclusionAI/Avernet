@@ -1,0 +1,21 @@
+simulator/build-inputs.json
+  s_56403c8ca358c3::t_f90d19096e7319 294
+simulator/modules/mock-services/docker/Dockerfile
+  s_56403c8ca358c3::t_e67a1991683d9f 23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "6e2620fe63529416c322878a5b5f53e395c04e4a",
+  "prompts": {},
+  "sessions": {
+    "s_56403c8ca358c3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a284bb-ed2d-7450-8c36-03b8998847e2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+apps/backend/tests/e2e/test_collab_recovery_golden.py
+  h_9d7cfd405752f5 1-356
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "f7bdd2df07f5e3be3a27af4c84d8e1c11da6cec2",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

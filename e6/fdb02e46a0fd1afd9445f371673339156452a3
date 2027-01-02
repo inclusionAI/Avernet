@@ -1,0 +1,30 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair/tests/test_model_output.py
+  s_dde3eb6c018d9a::t_0204e100beb38e 1-24,26-54
+  s_dde3eb6c018d9a::t_5bf2201acd850e 25
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair/scripts/repair_runtime/model_output.py
+  s_dde3eb6c018d9a::t_5bf2201acd850e 123
+  s_dde3eb6c018d9a::t_0204e100beb38e 30,75-76,90-96,100-104,106-110,119-122,124-128
+  s_dde3eb6c018d9a::t_69b7e7ec28ae1c 129-130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e6fdb02e46a0fd1afd9445f371673339156452a3",
+  "prompts": {},
+  "sessions": {
+    "s_dde3eb6c018d9a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26545-d846-7082-8258-abe41e4f10c8",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0204e100beb38e": 18,
+    "t_030273ccf26fcc": 18,
+    "t_5bf2201acd850e": 18,
+    "t_7ca6a5c9bd10b5": 18
+  }
+}

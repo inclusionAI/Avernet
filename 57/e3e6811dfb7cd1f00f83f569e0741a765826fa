@@ -1,0 +1,38 @@
+apps/evolverun/clawweb/package-lock.json
+  h_bb3ca6fb13c5df 757-797,2688-2789,2799-2835,2862-2891,2957-2978,3010-3015,3091-3099,3105-3121,3155-3172,3225-3236,3330-3358,3438-3443,3536-3574,3751-3801,3810-3815,3893-3902,3904-3933,4008-4016,4107-4192,4226-4260,4352-4397,4503-4515,4615-4629,4678-4683,4698-4713,4722-4753,4762-4770,4819-4835,4892-4907,4925-4936,4946-4972,4984-4998,5191-5201,5217-5230,5270-5348,5354-5386,5396-5410,5419-5433,5442-5460,5470-5509,5538-5615,5621-5681,5849-5860,6130-6135,6146-6224,7423-7431,7451-7479,7537-7554,7625-7633,7720-7728,8039-8074,8089-8130,8210-8271,8366-8390,8396-8434,8528-8578,8796-8808,8837-8844,8873-8877,8879-8927,9229-9237,9277-9295,9359-9431,9437-9458,9481-9498,9604-9621,9699-9708,9973-10063,10295-10392,11331,11335,11338
+apps/evolverun/clawweb/public/modules/workflow/docs/approval-workbench.md
+  h_bb3ca6fb13c5df 33-38
+apps/evolverun/clawweb/public/modules/workflow/package.json
+  h_bb3ca6fb13c5df 48
+apps/evolverun/clawweb/public/modules/workflow/web/components/FrozenPackVersionViewer.tsx
+  h_bb3ca6fb13c5df 3
+apps/evolverun/clawweb/public/modules/workflow/web/components/ScriptFilesTab.tsx
+  h_bb3ca6fb13c5df 4-5
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/ApprovalWorkbench.tsx
+  h_bb3ca6fb13c5df 3-4,40,50-51,57-59,67,117-118
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/ApprovalWorkbenchExportButton.tsx
+  h_bb3ca6fb13c5df 1-72
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/ApprovalWorkbenchFields.tsx
+  h_bb3ca6fb13c5df 20,23,25-39,44-46
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/ApprovalWorkbench.export.test.tsx
+  h_bb3ca6fb13c5df 1-192
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/approval-workbook.test.ts
+  h_bb3ca6fb13c5df 1-160
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/approval-workbench-search.ts
+  h_bb3ca6fb13c5df 1-45
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/approval-workbook.ts
+  h_bb3ca6fb13c5df 1-71
+apps/evolverun/clawweb/public/modules/workflow/web/utils/download-local-blob.ts
+  h_bb3ca6fb13c5df 1-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "57e3e6811dfb7cd1f00f83f569e0741a765826fa",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

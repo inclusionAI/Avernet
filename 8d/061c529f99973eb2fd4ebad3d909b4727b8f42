@@ -1,0 +1,24 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-recovery-handbook/common/message-delivery/handbook.md
+  h_b601d8706f5d44 21-23
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/mcp_server.py
+  h_b601d8706f5d44 136-144,204-211
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_bcs_session.py
+  h_b601d8706f5d44 1-27
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/recovery-bcs-session.test.ts
+  h_b601d8706f5d44 1-60
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/services/recovery-bcs-session.ts
+  h_b601d8706f5d44 1-54
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/session-recovery-runtime.ts
+  h_b601d8706f5d44 23,101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "8d061c529f99973eb2fd4ebad3d909b4727b8f42",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

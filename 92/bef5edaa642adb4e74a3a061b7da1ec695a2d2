@@ -1,0 +1,21 @@
+apps/bcs/crates/bootstrap/bcs/tests/e2e_ensure_agent_code_preservation.rs
+  s_55e8352393a620::t_9e0200ec2ffe8c 761-762,791-796,801-806
+apps/bcs/crates/bootstrap/bcs/src/server/server_run.rs
+  s_55e8352393a620::t_9e0200ec2ffe8c 641-656
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "92bef5edaa642adb4e74a3a061b7da1ec695a2d2",
+  "prompts": {},
+  "sessions": {
+    "s_55e8352393a620": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c6ed-9416-7681-b508-094fd6a0e1a3",
+        "model": "DeepSeek-V4.1-Flash-1214"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}

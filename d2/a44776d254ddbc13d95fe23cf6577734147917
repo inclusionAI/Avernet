@@ -1,0 +1,40 @@
+simulator/docs/rsi-user-guide.zh-CN.md
+  s_c78e35598d02f2::t_25dc27eb49754a 26,570,578-579,647
+simulator/docs/rsi-benchmarks.md
+  s_c78e35598d02f2::t_4e35de8dd086b9 58,62
+  s_c78e35598d02f2::t_25dc27eb49754a 8,13,37-43,46-57,59-61,63-67
+  s_c78e35598d02f2::t_0fddae2cd170e5 44-45
+simulator/modules/evolution/manifest/ifeval.yaml
+  s_c78e35598d02f2::t_f0ea2d0bb11c7a 1-43
+simulator/modules/evolution/README.md
+  s_c78e35598d02f2::t_25dc27eb49754a 14
+simulator/docs/rsi-local-avernet.md
+  s_c78e35598d02f2::t_25dc27eb49754a 57
+simulator/modules/evolution/simulator_models.py
+  s_c78e35598d02f2::t_c55dd6b2f779f6 62,139-140
+simulator/modules/evolution/simulator_verification.py
+  s_c78e35598d02f2::t_f0ea2d0bb11c7a 43
+simulator/modules/evolution/manifest/pod.yaml
+  s_c78e35598d02f2::t_c55dd6b2f779f6 147
+simulator/modules/evolution/simulator_platform.py
+  s_c78e35598d02f2::t_f0ea2d0bb11c7a 505-511,515,520
+  s_c78e35598d02f2::t_c55dd6b2f779f6 512-514,516-519
+simulator/tests/test_simulator_verification.py
+  s_c78e35598d02f2::t_2beb385ab9ca02 361-369
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d2a44776d254ddbc13d95fe23cf6577734147917",
+  "prompts": {},
+  "sessions": {
+    "s_c78e35598d02f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22bdb-7f67-76c3-beaa-444497f807d0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

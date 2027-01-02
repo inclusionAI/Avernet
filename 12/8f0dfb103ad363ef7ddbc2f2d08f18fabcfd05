@@ -1,0 +1,29 @@
+apps/frontend-nextgen/src/hooks/useBotPins.ts
+  s_98713a19b49d8f::t_61bba004b4602f 10-17,46,48-53,60-65,67-71,73,77-78,92-100,103,105,107,112-113,118-124,129-140,143,146-148,150-153,156-158,236-240,243-254
+apps/frontend-nextgen/src/hooks/useBotWorkshop.ts
+  s_98713a19b49d8f::t_3dd9c3d126eecf 50-57,69,100-103,174
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationSidebar.tsx
+  s_98713a19b49d8f::t_365ca3ec5d193e 13,95-100,190-202
+apps/frontend-nextgen/test/hooks/useBotPins.test.tsx
+  s_98713a19b49d8f::t_3b94e6967d0649 72-118
+apps/frontend-nextgen/test/hooks/useBotWorkshop.test.tsx
+  s_98713a19b49d8f::t_ba7adf13887856 9,43-45,90-102
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/ConversationSidebar.test.tsx
+  s_98713a19b49d8f::t_b72e5d38ced086 29-37,39,54-56,119-162
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "128f0dfb103ad363ef7ddbc2f2d08f18fabcfd05",
+  "prompts": {},
+  "sessions": {
+    "s_98713a19b49d8f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bb97-16bd-70c3-a380-5558510eb265",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "pub_teamclaw_credential <pub_teamclaw_credential@antgroup.com>"
+    }
+  }
+}

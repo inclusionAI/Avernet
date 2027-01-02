@@ -1,0 +1,18 @@
+autocoding/skills/teamclaw-simulator-feature/SKILL.md
+  h_a129abc57ede46 3,9,14,17-21,26,29,31,39-40,87
+autocoding/skills/teamclaw-simulator-feature/scripts/preview_tags.py
+  h_a129abc57ede46 2,6-10,18,20,44-46,56-57,61-65
+autocoding/skills/teamclaw-simulator-feature/tests/test_preview_tags.py
+  h_a129abc57ede46 48,56,60,64,70,78,81,100,103,105,108-109,111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "981caa18cd9fdbed91828847fd27cf7a138e9117",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

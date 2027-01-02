@@ -1,0 +1,32 @@
+apps/bcs/crates/services/bcs-bot-store/CONTEXT.md
+  s_55e8352393a620::t_a231a051b59e22 37-39,227-232
+  s_55e8352393a620::t_4ff29e3ea5a6b3 40-41,226
+apps/bcs/crates/tools/bcs-admin/src/migrate_mysql_chain_tests.rs
+  s_55e8352393a620::t_3cda603d9e8078 471,479,493-496,510-513,686-688,694-695,697,759,779-783,785-788
+  s_55e8352393a620::t_3c726b5c275190 784
+  s_55e8352393a620::t_eea0f2c54e36e4 789
+apps/bcs/docs/agent-code-column-lookup-rollout.md
+  s_55e8352393a620::t_d9596f1dff1afe 62-67
+  s_55e8352393a620::t_a231a051b59e22 56-61
+apps/bcs/crates/services/bcs-bot-store/src/lib.rs
+  s_55e8352393a620::t_fed389bb637950 227,229,232-233
+  s_55e8352393a620::t_3c726b5c275190 103-106,114-116,125,135-141,143,222-226,230-231
+apps/bcs/crates/services/bcs-bot-store/tests/conformance_agent_registration.rs
+  s_55e8352393a620::t_0f1348e6e59a31 354-359
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "9e5c86ebed3667ed08a09bff5b24a515640820cd",
+  "prompts": {},
+  "sessions": {
+    "s_55e8352393a620": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c6ed-9416-7681-b508-094fd6a0e1a3",
+        "model": "DeepSeek-V4.1-Flash-1214"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}

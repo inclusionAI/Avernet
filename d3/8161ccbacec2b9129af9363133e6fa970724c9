@@ -1,0 +1,38 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/bot-configuration.ts
+  h_0cbcb3d8ebfa69 13,153-186
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/insight.ts
+  h_0cbcb3d8ebfa69 633
+apps/evolverun/clawweb/public/modules/clawinsight/docs/bot-diagnosis-recovery-config.md
+  h_0cbcb3d8ebfa69 18-19,429-430,434,436-438
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/bot-config-service.ts
+  h_0cbcb3d8ebfa69 1-2,47,51-55,57-58
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/insight/agent-auth.ts
+  h_0cbcb3d8ebfa69 77-86,88,99,103,126
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/__tests__/bot-config.test.ts
+  h_0cbcb3d8ebfa69 514-541
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/diagnosis-policy.ts
+  h_0cbcb3d8ebfa69 13-22
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/__tests__/diagnosis-scope.test.ts
+  h_0cbcb3d8ebfa69 1,30,105-107,115-126,130-152,264-308
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/monitoring.ts
+  h_0cbcb3d8ebfa69 4,34-35,66-74
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/diagnosis-scope.ts
+  h_0cbcb3d8ebfa69 16,21-30,33,61,75,80
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/__tests__/monitoring.test.ts
+  h_0cbcb3d8ebfa69 425-427
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/legacy-configuration.ts
+  h_0cbcb3d8ebfa69 169-170,172-181
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/diagnosis-sync.ts
+  h_0cbcb3d8ebfa69 6,10,13,23,27,35-36,40-42,47,55-59,61,63-64,73,88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d38161ccbacec2b9129af9363133e6fa970724c9",
+  "prompts": {},
+  "humans": {
+    "h_0cbcb3d8ebfa69": {
+      "author": "2001wjh <wangjianheng.wjh@antgroup.com>"
+    }
+  }
+}

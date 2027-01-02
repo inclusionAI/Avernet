@@ -1,0 +1,42 @@
+apps/evolverun/specs/2026-12-23-clawweb-recovery-aicoding/spec.md
+  s_1841bf10e5c265::t_ae61120f9e4ec6 1-12,14-39,41-54,56,58
+  s_6dc51c33913a45::t_0ffbdb9b0a3839 13,40,55,57,59-61
+.github/auto-merge/clawweb-recovery.yml
+  h_b601d8706f5d44 1-114
+tests/e2e/test_clawweb_recovery_policy.py
+  h_b601d8706f5d44 1-51
+.github/CODEOWNERS
+  s_6dc51c33913a45::t_08775913be57fb 194
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "131634ec8c5488beb746573fafd31732ef9249b9",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_1841bf10e5c265": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a212-0026-7922-bee5-f56fe61bd542",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    },
+    "s_6dc51c33913a45": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a6b9-02ec-78e0-b0ce-442a0fbfc587",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_0ffbdb9b0a3839": 12
+  }
+}

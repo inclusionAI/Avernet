@@ -1,0 +1,18 @@
+simulator/scripts/bcs-e2e-licenses.py
+  h_61281d7158529e 147-154
+simulator/scripts/bcs_e2e_public_login.py
+  h_61281d7158529e 292-303,306-311,314-315
+simulator/scripts/bootstrap-bots.py
+  h_61281d7158529e 564-571
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6cb5dc992b08017c1f160d7eb9be7b05fa48d45e",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

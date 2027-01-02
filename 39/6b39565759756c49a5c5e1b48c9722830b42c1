@@ -1,0 +1,18 @@
+apps/evolution/README.md
+  h_d4c664c87f7cc5 48
+apps/evolution/src/avernet_evolution/plugins/mount_subagents.py
+  h_d4c664c87f7cc5 131-132
+apps/evolution/tests/unit/evolution_strategy/test_aicoding_rsi_strategy.py
+  h_d4c664c87f7cc5 12-13,371-372,456,468-469,477-481
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "396b39565759756c49a5c5e1b48c9722830b42c1",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

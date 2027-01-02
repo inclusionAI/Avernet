@@ -1,0 +1,100 @@
+CONTEXT-MAP.md
+  h_a129abc57ede46 20
+docs/runbooks/simulator-feature-verification.md
+  h_a129abc57ede46 36-39,308-309,329,842,1251,1337,1340-1341,1346
+simulator/.simulator.conf.example
+  h_a129abc57ede46 15,67,69
+simulator/AGENTS.md
+  h_a129abc57ede46 6,13,75-85,169,219-221,269,360,379-380,391-393,591,858,879-882,1110-1116,1132,1589-1590,1624,1795,1940-1941,2027
+simulator/bcn/README.md
+  h_a129abc57ede46 365-367,369-371,468
+simulator/docs/colima-k3s.md
+  h_a129abc57ede46 1-8,10-42,44-76
+simulator/docs/native-k3s.md
+  h_a129abc57ede46 242,335,347
+simulator/justfile
+  h_a129abc57ede46 13,33,58,92-95,138,167,254,391
+simulator/modules/baas/fake-acli/README.md
+  h_a129abc57ede46 11,14,19
+simulator/modules/bcs-distributed/README.md
+  h_a129abc57ede46 9-10,19-20,158-164
+simulator/reliability/AGENTS.md
+  h_a129abc57ede46 36-38,232-235
+simulator/reliability/chaoslab/src/chaoslab/integrations/local_images.py
+  h_a129abc57ede46 26,90-91,98,108,112,121-122,134,136,146
+simulator/reliability/chaoslab/tests/unit/contracts/test_local_images.py
+  h_a129abc57ede46 31-33,65-68,79-82,123,130,142
+simulator/scripts/cluster/backends/colima-k8s.sh
+  h_a129abc57ede46 2,4,14,18,21-22
+simulator/scripts/cluster/backends/contract.sh
+  h_a129abc57ede46 7
+simulator/scripts/bcs-distributed.sh
+  h_a129abc57ede46 122-126,150
+simulator/scripts/bcs-e2e/bcs_e2e_bootstrap.sh
+  h_a129abc57ede46 72,98
+simulator/scripts/image/build.sh
+  h_a129abc57ede46 191-193,219-220,223,231,483,680
+simulator/scripts/image/clear-cache.sh
+  h_a129abc57ede46 12-14,374,381,384-385,395-396,438-439
+simulator/scripts/cluster-common.sh
+  h_a129abc57ede46 40-58,400,402,418-419,422-423,426-428,1425,1427-1451,1456-1457,1475,1481-1484,1509,1916,1925-1930,2023-2024,2031,2044,2088,2156-2185
+simulator/scripts/cluster/colima-install.sh
+  h_a129abc57ede46 5
+simulator/scripts/cluster/colima-k3s-context.sh
+  h_a129abc57ede46 1-4,6-22,24-48
+simulator/scripts/cluster/colima-k3s-guest.sh
+  h_a129abc57ede46 1-49
+simulator/scripts/cluster/colima-k3s-ports.sh
+  h_a129abc57ede46 1-5,7-32
+simulator/scripts/cluster/colima-start.sh
+  h_a129abc57ede46 20-30,32,34,36-56,59-60,62-67,69,71-73,75,77-82,85,88-97,99-136,138-143,145-155
+simulator/scripts/down.sh
+  h_a129abc57ede46 186
+simulator/scripts/image/ensure-k3s-system-images.sh
+  h_a129abc57ede46 4-6
+simulator/scripts/help.sh
+  h_a129abc57ede46 62,88-89,291-292,304-305,310
+simulator/scripts/cluster/install-apparmor-profile.sh
+  h_a129abc57ede46 6,17,48-63,65
+simulator/scripts/image/k3s-snapshotter.py
+  h_a129abc57ede46 17,62-69,96-99
+simulator/scripts/cluster/native-k3s.sh
+  h_a129abc57ede46 2,9,16,35,52,56-71,74-78,94-117,119-120,125-137,148-156,161,163-176,178-183,188-203,216,224-225,227,236-237,239,241-248,250,252-254,261-264,277-278,284-285,294-295,310-313
+simulator/scripts/deploy/plan.sh
+  h_a129abc57ede46 136,155-156,166,171-180,184,189-192,211-229,235,282-285,454-455,460-464,519-524,571,573
+simulator/scripts/cluster/prereqs-check.sh
+  h_a129abc57ede46 61,65-67,69-70
+simulator/scripts/image/probe-arca-rootfs.sh
+  h_a129abc57ede46 26-28
+simulator/scripts/image/registry-login.sh
+  h_a129abc57ede46 8
+simulator/scripts/deploy/start-service.sh
+  h_a129abc57ede46 50
+simulator/scripts/cluster/switch-context.sh
+  h_a129abc57ede46 11-12
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 201,383-390,501,592,1193,1532,2588,2593,2596,2603,2970,2975,3038,3043,3091-3092,3099,3321-3331,3336-3341,3445,3448,3451,3454,3456,3458,3460,3607-3608,3611,3614,3662,3801-3802,3811,3997,3999,4015,4186,4210,4227,4240-4246,4258-4259,4292,4323,4325,4340,4353,4355,4368,4378,4381,4394,4403,4407,4419,4446,4449-4454,4517,4649,4666,4700,4703
+simulator/scripts/tests/test_apparmor.py
+  h_a129abc57ede46 37-38,74-75,95,140,147,157,160,173,179,187,250
+simulator/scripts/tests/test_native_k3s.py
+  h_a129abc57ede46 47-52,62,77,82,99-100,102,107-110,124,204-229,255-259,263-265,271,274-276,279,325-342,387-391
+simulator/scripts/tests/test_ob_managed.py
+  h_a129abc57ede46 321-322
+simulator/scripts/tests/test_os_backend.py
+  h_a129abc57ede46 44,50-51,72,74,76,175-183,192-204,223-224,238,272,278-283,324,328,347-349,351-356,368,383
+simulator/scripts/tests/test_plan_native_info.sh
+  h_a129abc57ede46 20-23,52-55,64,146-162
+simulator/scripts/cluster/vm-dns-host.sh
+  h_a129abc57ede46 32,37,50,55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b2ec412baec81bc18dd028a441fb1d74d2275ca1",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

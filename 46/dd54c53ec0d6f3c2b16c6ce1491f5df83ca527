@@ -1,0 +1,33 @@
+simulator/scripts/backend-e2e/README.md
+  s_c8cf6c78b7c17b::t_878964106bd074 10-17,30-33,40-43
+simulator/scripts/backend-e2e/avernet_simulator_fixtures.py
+  s_c8cf6c78b7c17b::t_322b100c043422 9,12,25,29,33-36,170-171,174-195,197-206,208-209,212-215,217-218,221-223,226-228
+simulator/scripts/backend-e2e/catalog.sh
+  s_c8cf6c78b7c17b::t_7cce97ff4b16b2 6-7,10-11,16-20
+simulator/scripts/backend-e2e/init.sh
+  s_c8cf6c78b7c17b::t_a85fa546babc74 1-21
+simulator/scripts/backend-e2e/project.sh
+  s_c8cf6c78b7c17b::t_6d59c7e2e05cef 4-9,11-16,20
+simulator/scripts/backend-e2e/simulator_bootstrap.py
+  s_c8cf6c78b7c17b::t_ec2d24f229427a 1-81
+simulator/scripts/backend-e2e/test_bootstrap.py
+  s_c8cf6c78b7c17b::t_699365bc142d63 1-134
+simulator/scripts/backend-e2e/test_fixtures.py
+  s_c8cf6c78b7c17b::t_bac85c887e7a8c 4,65-84,86-88,90-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "46dd54c53ec0d6f3c2b16c6ce1491f5df83ca527",
+  "prompts": {},
+  "sessions": {
+    "s_c8cf6c78b7c17b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fa1-7c64-7760-9341-b8e85e6186a4",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

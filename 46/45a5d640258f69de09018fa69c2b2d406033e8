@@ -1,0 +1,25 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/work_orders/converter.py
+  s_4bfe940a7f7e7f::t_78615233f76b47 203-204,221
+apps/backend/tests/community/adapters/http/openapi_v1/work_orders/test_bot_editor_summary.py
+  s_4bfe940a7f7e7f::t_b2b76d4bfe8037 32-44
+apps/frontend-nextgen/src/services/botWorkshop/botManagementService.ts
+  s_4bfe940a7f7e7f::t_0ff402f98ad0be 1,147
+apps/frontend-nextgen/test/services/botWorkshop/botManagementService.test.ts
+  s_4bfe940a7f7e7f::t_21ba8d5d23b840 1,135-137,139,142-145,149-150
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "4645a5d640258f69de09018fa69c2b2d406033e8",
+  "prompts": {},
+  "sessions": {
+    "s_4bfe940a7f7e7f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282b9-2ac3-7af3-97cb-1c88d07465c0",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+apps/bcs/crates/services/bcs-session-store/tests/conformance_session_repo.rs
+  s_2675d481268306::t_bc3ad39a5a265d 1565-1570
+  s_2675d481268306::t_12c8be52e24557 1593-1596
+  s_2675d481268306::t_3944cadcbceee6 1718,1722-1726
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9ca4f0f031307f3e4429c2e2d486c90f308e6ae1",
+  "prompts": {},
+  "sessions": {
+    "s_2675d481268306": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e7c01274-72db-40e3-8454-d08281788829",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_12c8be52e24557": 1,
+    "t_3944cadcbceee6": 1,
+    "t_bc3ad39a5a265d": 1
+  }
+}

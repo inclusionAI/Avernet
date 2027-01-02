@@ -1,0 +1,50 @@
+apps/evolution/.aci/arca_bot.yml
+  h_d4c664c87f7cc5 1-31
+apps/evolution/.aci/backend-pre-deploy.yml
+  h_d4c664c87f7cc5 1-96
+apps/evolution/.aci/rsi-plugin-publish.aci.yml
+  h_d4c664c87f7cc5 1-130
+apps/evolution/.aci/rsi-sandbox-base-build.aci.yml
+  h_d4c664c87f7cc5 1-61
+apps/evolution/README.md
+  h_d4c664c87f7cc5 1-25
+apps/evolution/ci/rsi/checkout.sh
+  h_d4c664c87f7cc5 1-10
+apps/evolution/ci/rsi/oci.py
+  h_d4c664c87f7cc5 1-233
+apps/evolution/ci/rsi/prepare-host.sh
+  h_d4c664c87f7cc5 1-20
+apps/evolution/ci/rsi/publish.py
+  h_d4c664c87f7cc5 1-37
+apps/evolution/ci/rsi/release.py
+  h_d4c664c87f7cc5 1-367
+apps/evolution/ci/rsi/runner.sh
+  h_d4c664c87f7cc5 1-41
+apps/evolution/ci/rsi/test_pipeline.py
+  h_d4c664c87f7cc5 1-261
+apps/evolution/ci/rsi/verify-base.sh
+  h_d4c664c87f7cc5 1-18
+apps/evolution/conf/docker/rsi/plugin/Dockerfile
+  h_d4c664c87f7cc5 1-40
+apps/evolution/conf/docker/rsi/sandbox-base/Dockerfile
+  h_d4c664c87f7cc5 1-31
+apps/evolution/plugins/README.md
+  h_d4c664c87f7cc5 1-21
+apps/evolution/plugins/arca-first-run.md
+  h_d4c664c87f7cc5 1-57
+apps/evolution/plugins/first-run-sop.zh-CN.md
+  h_d4c664c87f7cc5 1-118
+apps/evolution/plugins/releases.json
+  h_d4c664c87f7cc5 1-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e5d79f91e8aadef68d4b9bc420cc74d9ff49518b",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

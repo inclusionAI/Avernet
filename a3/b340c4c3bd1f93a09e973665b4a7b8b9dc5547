@@ -1,0 +1,25 @@
+apps/backend/tests/community/core/evolution_runs/test_snapshot_evaluation.py
+  s_0c2c33cfe0f596::t_adb05342bd54b2 1-235
+apps/evolution/README.md
+  s_0c2c33cfe0f596::t_a0a982b033ceb8 45,48-49
+apps/evolution/src/avernet_evolution/workspace.py
+  s_0c2c33cfe0f596::t_12e406c5feb376 48-49,52-70
+apps/evolution/tests/contracts/test_mounted_capabilities.py
+  s_0c2c33cfe0f596::t_3db5b2639c69b9 250-275
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "a3b340c4c3bd1f93a09e973665b4a7b8b9dc5547",
+  "prompts": {},
+  "sessions": {
+    "s_0c2c33cfe0f596": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28886-39ee-7ab3-b3a3-338a6263cf8c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

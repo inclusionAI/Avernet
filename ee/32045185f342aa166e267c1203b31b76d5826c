@@ -1,0 +1,91 @@
+apps/baas/tests/unit/core/service/bot_run/test_exact_run_abort.py
+  s_a740b4cb67057a::t_bb4dbbc9884dfe 1-7,12-16,25-26,29,32,36-45,49-77,92,94-96,102,108,117-142,146-151
+  s_a740b4cb67057a::t_433972a9794d09 192-242
+  s_a740b4cb67057a::t_ed0342ea41c45d 8-11,17-24,27-28,30-31,33-35,46-48,78-91,93,97-101,103-107,109-116,143-145,152-191
+apps/baas/tests/unit/core/service/bot_run/test_abort_service.py
+  s_a740b4cb67057a::t_ed0342ea41c45d 17-19
+  s_a740b4cb67057a::t_ec3119833599df 7-10,28
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client.py
+  s_a740b4cb67057a::t_a6405089f5dd47 359,376
+  s_a740b4cb67057a::t_9654c993953773 375,377-397
+  s_a740b4cb67057a::t_8b83adb64935be 398,644
+apps/baas/tests/architecture/check_protocols/api/bot_runtime/check_bot_run_abort_service.py
+  s_a740b4cb67057a::t_0557a7aef6f3b9 1-6,10-11,18-21
+  s_a740b4cb67057a::t_9654c993953773 7-9
+  s_a740b4cb67057a::t_fb76af6a228979 12-17
+apps/baas/src/secbaas/community/core/repository/bot_run_queue/_orm_repository.py
+  s_a740b4cb67057a::t_9654c993953773 134
+apps/baas/src/secbaas/community/core/service/bot_run/_abort_service.py
+  s_a740b4cb67057a::t_8e8ebe4632a393 5-6,21-23,25-29
+apps/baas/src/secbaas/community/core/service/bot_run/_task_message_dispatcher.py
+  s_a740b4cb67057a::t_bb4dbbc9884dfe 72-77,79-82,255-256,325-326
+  s_a740b4cb67057a::t_8e8ebe4632a393 51-71,78,125,217,389-390
+apps/baas/tests/e2e/FEATURE-MAP.md
+  s_a740b4cb67057a::t_6b4eb2a0f2cd74 18
+apps/baas/src/secbaas/community/api/bot_runtime/_protocols.py
+  s_a740b4cb67057a::t_8e8ebe4632a393 220-223
+  s_a740b4cb67057a::t_1d59f63b3c862c 213,215-217
+apps/baas/src/secbaas/community/core/repository/bot_run/_orm_repository.py
+  s_a740b4cb67057a::t_8e8ebe4632a393 80-83
+apps/baas/src/secbaas/community/core/service/bot_run/_worker_abort.py
+  s_a740b4cb67057a::t_9654c993953773 1-36,39-143
+  s_a740b4cb67057a::t_54a41cc9fb3518 37-38
+apps/baas/tests/architecture/architecture-baseline.json
+  s_a740b4cb67057a::t_fb76af6a228979 67,77,215,253
+apps/baas/src/secbaas/community/core/service/bot_run/_internal_protocols.py
+  s_a740b4cb67057a::t_8e8ebe4632a393 444-447
+apps/baas/src/secbaas/community/core/service/bot_run/_worker.py
+  s_a740b4cb67057a::t_9654c993953773 52-53,106,305,307-317,319-321,357
+apps/baas/tests/unit/core/service/bot_run/test_worker_timeout.py
+  s_a740b4cb67057a::t_bb4dbbc9884dfe 501
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/run_router.py
+  s_a740b4cb67057a::t_8e8ebe4632a393 33,266-268,314
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_events.py
+  s_a740b4cb67057a::t_ed0342ea41c45d 307-312
+  s_a740b4cb67057a::t_5185eecc902df3 305-306,313-314
+apps/baas/tests/unit/adapters/web/open_api/test_run_router.py
+  s_a740b4cb67057a::t_ed0342ea41c45d 639,658
+  s_a740b4cb67057a::t_95234ebd8702e9 530,536,542,554,560,565,574,580,585,599,605,619,625
+apps/baas/tests/e2e/contracts/test_runtime_policy_golden.py
+  s_a740b4cb67057a::t_8e8ebe4632a393 114-120,128-138,142
+  s_a740b4cb67057a::t_ed0342ea41c45d 30-32,121-127,139-141
+apps/baas/src/secbaas/community/bootstrap/_core_services.py
+  s_a740b4cb67057a::t_8e8ebe4632a393 814
+apps/baas/tests/unit/core/service/bot_run/test_worker.py
+  s_a740b4cb67057a::t_bb4dbbc9884dfe 249
+apps/baas/docs/async-chat-transports.md
+  s_a740b4cb67057a::t_0557a7aef6f3b9 154-178
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_events.py
+  s_a740b4cb67057a::t_ed0342ea41c45d 97-109
+  s_a740b4cb67057a::t_66efb9546640b2 96
+apps/baas/src/secbaas/community/core/service/bot_run/_run_outcome.py
+  s_a740b4cb67057a::t_c973d7a4fd8fd3 95-97,130,133-135,150-152
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ee32045185f342aa166e267c1203b31b76d5826c",
+  "prompts": {},
+  "sessions": {
+    "s_a740b4cb67057a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a274de-9665-7273-af12-9d0a5a8431d1",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0557a7aef6f3b9": 1,
+    "t_40ee8b2f49f048": 1,
+    "t_433972a9794d09": 1,
+    "t_6b4eb2a0f2cd74": 1,
+    "t_8e8ebe4632a393": 1,
+    "t_9654c993953773": 1,
+    "t_a6405089f5dd47": 1,
+    "t_bb4dbbc9884dfe": 1,
+    "t_ed0342ea41c45d": 1,
+    "t_fb76af6a228979": 1
+  }
+}

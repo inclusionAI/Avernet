@@ -1,0 +1,32 @@
+tests/e2e/avernet_e2e/domain_registry.py
+  s_f5a3a62b8a5732::t_3c08dd8959ac13 153-154,175-176,212-213,347
+  s_f5a3a62b8a5732::t_66e47d102765cd 31-35,251-256,268-273
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_f5a3a62b8a5732::t_66e47d102765cd 9,21,215
+apps/backend/tests/e2e/test_skill_center_golden.py
+  s_f5a3a62b8a5732::t_3c08dd8959ac13 14
+apps/backend/tests/e2e/test_c2_readback_golden.py
+  s_f5a3a62b8a5732::t_3c08dd8959ac13 13
+apps/backend/tests/e2e/test_auth_golden.py
+  s_f5a3a62b8a5732::t_3c08dd8959ac13 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "9cdb45b4ea012beeb38b6970b7db0f9a6303c8da",
+  "prompts": {},
+  "sessions": {
+    "s_f5a3a62b8a5732": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27593-e1f8-77d3-876c-1268a27f8a21",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3c08dd8959ac13": 1,
+    "t_66e47d102765cd": 1
+  }
+}

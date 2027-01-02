@@ -1,0 +1,35 @@
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/shutdown_hook.rs
+  s_64a7c1d7255982::t_40419751ed6c8a 5,63-65,70
+  s_64a7c1d7255982::t_f21080ef6677ac 30,59,77-82,87,107,122,127,131
+apps/agentclawscs/docker/bcnworker/scripts/admin/bin/start.sh
+  s_64a7c1d7255982::t_f21080ef6677ac 7
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/main.rs
+  s_64a7c1d7255982::t_f21080ef6677ac 119
+apps/agentclawscs/docker/bcnworker/Dockerfile
+  s_64a7c1d7255982::t_f21080ef6677ac 9,11
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/dev_process.rs
+  s_64a7c1d7255982::t_40419751ed6c8a 74
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_64a7c1d7255982::t_f21080ef6677ac 89-106
+  s_64a7c1d7255982::t_40419751ed6c8a 40
+apps/agentclawscs/docker/bcnworker/scripts/admin/bin/preStop.sh
+  s_64a7c1d7255982::t_f21080ef6677ac 4
+apps/agentclawscs/docker/bcnworker/scripts/admin/bin/health.sh
+  s_64a7c1d7255982::t_40419751ed6c8a 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "935ed39da02bb93ffe7630413dc2777cb65be885",
+  "prompts": {},
+  "sessions": {
+    "s_64a7c1d7255982": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21302-a515-7f10-8bae-1a51fe8e47d1",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

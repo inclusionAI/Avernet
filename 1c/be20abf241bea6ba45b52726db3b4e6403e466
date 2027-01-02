@@ -1,0 +1,28 @@
+apps/backend/src/agentclaw/community/core/service_bot/services/bot_build_service.py
+  s_75edd83b4e0b9b::t_93c35593f1ef70 128-139
+  s_75edd83b4e0b9b::t_d521cef5cdad75 978,986-989,995-996,1032-1041
+  s_75edd83b4e0b9b::t_f094a51cc66091 1492-1501
+apps/backend/tests/community/core/service_bot/services/test_bot_build_service_rsync_vanish.py
+  s_75edd83b4e0b9b::t_4fc0db56345869 1-2,4-181
+  s_75edd83b4e0b9b::t_bf0d110109cf39 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1cbe20abf241bea6ba45b52726db3b4e6403e466",
+  "prompts": {},
+  "sessions": {
+    "s_75edd83b4e0b9b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cec245ca-5f2b-4ff7-879e-7e0e6a1f379b",
+        "model": "GLM-5.3"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_4fc0db56345869": 1,
+    "t_bf0d110109cf39": 1
+  }
+}

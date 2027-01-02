@@ -1,0 +1,34 @@
+apps/backend/src/agentclaw/community/adapters/http/bot_chat/otel_router.py
+  h_7a798d84ef6599 9,12,22
+apps/backend/src/agentclaw/community/adapters/http/bot_chat/relation_router.py
+  h_7a798d84ef6599 5,8,13
+apps/backend/src/agentclaw/community/adapters/http/bot_chat/router.py
+  h_7a798d84ef6599 5,18
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bot_logs/router.py
+  h_7a798d84ef6599 9,39
+apps/backend/src/agentclaw/community/core/bot_chat/log_database.py
+  h_7a798d84ef6599 1-52
+apps/backend/src/agentclaw/community/core/bot_chat/query_support.py
+  h_7a798d84ef6599 351,354
+apps/backend/src/agentclaw/community/core/evolution_runs/experience_exporter.py
+  h_7a798d84ef6599 20,107
+apps/backend/src/agentclaw/community/core/repository/implementations/chat/db.py
+  h_7a798d84ef6599 43,112-113,468,470,487,521,534,551-552,556,578,635,671-672,699,737,765-766,800,807,813,816,822,832
+apps/backend/src/agentclaw/community/core/repository/implementations/chat/db_writes.py
+  h_7a798d84ef6599 80,160,204
+apps/backend/src/agentclaw/community/core/repository/implementations/chat/open.py
+  h_7a798d84ef6599 37,101-102,159,183,200,222,257,274,288,297-298,323,331,355,370-371,373,443,464,481,503,514,520,527
+apps/backend/tests/community/core/bot_chat/test_log_database.py
+  h_7a798d84ef6599 1-158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "5042a0ff88dcf78534f3984c8d4ba33417e7c554",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

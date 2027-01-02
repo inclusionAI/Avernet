@@ -1,0 +1,22 @@
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/progress_sync_mixin.py
+  s_481a57512977d3::t_c7b949a8943aaa 854-857
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c90b399a46b8a7732870ce2f906e595e83a95e03",
+  "prompts": {},
+  "sessions": {
+    "s_481a57512977d3": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "02b9dc3a-703d-431b-8abd-d5b697e24deb",
+        "model": "glink/GLM-5.2:glink_domestic"
+      },
+      "human_author": "rudyLi <fengdian.lf@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_c7b949a8943aaa": 63
+  }
+}

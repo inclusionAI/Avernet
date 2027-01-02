@@ -1,0 +1,1098 @@
+apps/evolverun/bench-case/bcn-bench-case/local/task_12_react_hook_form_parallel_development/case.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 349-351
+docs/specs/pipeline/openapi-bot-public-catalog/002-code-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-95
+singlebox/agents/6bots_undercover_game_profile/referee/skills/undercover-game-referee/tests/test_bcs_environment.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-28
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/compression-repository-arm.test.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-92
+apps/evolverun/bench-case/bcn-bench-case/local/task_13_release_queue_oversub/runtime/release/local.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 88-90
+apps/backend/tests/community/core/channel/test_bcn_channel_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 12,143-158
+  s_a72bdf412ae229::t_407b18f4eb11dc 159-160
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_peer.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-136
+apps/backend/tests/community/core/evolution_runs/test_bot_catalog_http.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 139,141-142
+apps/baas/tests/unit/core/service/bot_run/test_serializing_executor.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 150-170
+apps/frontend-nextgen/src/components/DingTalkCallbackNotice.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-42
+apps/baas/docs/flows/session-reads.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 40-41,46-52,70
+apps/baas/src/secbaas/community/plugins/bot_service/local/_local_plugin.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 59
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/repair-v2/index.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 52,54,86
+apps/backend/src/agentclaw/community/adapters/http/service_bot/router_publish.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 15-18,309,323-326,332
+apps/evolverun/clawweb/public/modules/workflow/web/pages/RunDetail.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 25,134-141,143,145,148-149,151,316,440,461,498-502
+apps/backend/tests/community/core/service_bot/services/test_ext_state_compose.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 205-218
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/compression-repository.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 7-8,33,126,244,249-254,285-286,293-296,302,307-308,319,329-332,335,394,399-410,429-430,432-434,436,443,448-454,495,557,568,578,583-584,588-590,616-617,703-704,761,763-779
+docs/specs/pipeline/hybrid-singlebox-defaults/009-pr-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-56
+apps/backend/src/agentclaw/community/core/devices/repository/record.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 11-12,63-79
+  s_a72bdf412ae229::t_b0408353dbc386 80
+apps/backend/src/agentclaw/community/core/devices/services/device_instance_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 30-32,169,227,232,310-311,324-340,347,352,357,361,462,472,475-479
+docs/specs/pipeline/caller-iam-multi-target-refresh/001-spec-output.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-91
+docs/specs/pipeline/openapi-bot-public-bcs-join/003b-regression-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-81
+apps/backend/tests/community/plugins/prod/test_baas_device_filesystem_path_mapper.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 15,49,76-79,92-95,112
+apps/evolverun/bench-case/bcn-bench-case/local/task_15_wedding_brunch_shopping/runtime/shopping/runtime.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 49-52,69-72
+apps/backend/tests/e2e/test_swarm_definitions.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 19,21,24-26,51-55,80,84,87-88,100
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/bcs_lifecycle.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-45
+apps/backend/tests/e2e/test_evaluation.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 159-160
+apps/backend/src/agentclaw/community/core/agentswarm/repository/agent/impl.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 15-16,40,213
+apps/backend/tests/community/core/desktop_bot/services/test_desktop_bot_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 2991-3046
+apps/frontend-nextgen/src/hooks/useTaskEscortWorkflowBindings.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 11-15,43
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/RunArchivePanel.integration.test.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 16
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/compression-read-events.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 57-58,242-246,306-310,329,331,333-347,353-354,357,367,371-373,488-496,498-500,506-514,551-564,568,574-580,582,587-592,596-598,605-606
+apps/backend/tests/community/adapters/http/openapi_v1/test_openapi_error_schema.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 62-71
+docs/specs/pipeline/openapi-bot-public-catalog/001-spec-output.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-126
+docs/specs/bcn-auto-start-restart-rel20261015/003-review-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-71
+apps/backend/src/agentclaw/community/core/devices/services/binding_identity.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1,3,6-9,12-14,20-23,31-33,36-109
+apps/backend/tests/community/core/agentswarm/orchestration/orchestrator/test_orchestrator.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 101-125,422-517,617,622-623,641-709,1696-1770
+  s_a72bdf412ae229::t_cd2c2d8d565abe 1771
+apps/backend/src/agentclaw/community/adapters/http/service_bot/eval_env_selection.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-18
+apps/evolverun/bench-case/bcn-bench-case/local/task_10_scheduling_two_windows/case.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 343-345
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/references/lifecycle.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-16
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/references/local.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1,3,5-8,10,12-14
+apps/backend/src/agentclaw/community/plugins/local/service_bot_eval.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 136-137,152,166
+apps/bcs/crates/bootstrap/bcs/src/server/ws_dispatch.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 206-437
+apps/baas/docs/adr/README.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 47-48,59
+apps/baas/src/secbaas/community/plugins/bot_service/real/_plugin.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 200,209-210,216-217,262-268,281-282,305-309
+apps/evolverun/clawweb/public/modules/workflow/web/components/CompressionPanel.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 339,448,469-471,492,594-598,615,788
+apps/backend/src/agentclaw/community/core/devices/services/README.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 110-118
+apps/evolverun/docs/clawweb/specs/clawinsight-repair-v2.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 99-102,213
+apps/frontend-nextgen/src/pages/Workspace/hooks/useGroupManagement.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 181-183
+docs/specs/2026-10-22-bot-knowledge-authorization-enablement/spec.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-30
+docs/specs/pipeline/openapi-bot-public-bcs-join/003-review-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-65
+apps/backend/src/agentclaw/community/core/devices/README.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 6-15
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/session_router.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 6,9,37,42-43,49-64,71,75-79,83,87,135,151,157,256,269,315,330,336,441,457,463,601,618
+apps/baas/src/secbaas/community/plugins/bot_service/stub/_stub_plugin.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 36
+docs/specs/pipeline/openapi-bot-catalog-is-friend-passthrough/001-spec-output.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-82
+apps/backend/tests/community/core/evolution_runs/test_standard_tasks.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-264
+apps/backend/src/agentclaw/community/core/service_bot/services/bot_publish_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 11,45-47,79,81,97,142,153,165,254,306,319,321,325,418,435,446,456,463,479,500,503,515,518-525,536-537,547,552,556,587,602,615,618,630,672,694,724,740-751,756,761-762,849,970,1076,1134,1140,1180,1193,1255,1327,1337,1400,1421,1433,1436,1547,1549,1592
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/common/envelope.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 56,62-68,73
+apps/bcs/crates/adapters/http/bcs-http/src/error.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 39-45,84,110-111
+apps/evolution/src/avernet_evolution/core/evolution_strategy/path_glob.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-45
+docs/specs/pipeline/claude-hybrid-manual-env/003b-regression-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-23
+apps/baas/src/secbaas/community/core/service/bot_run/_noop_message_dispatcher.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 50,72,99
+apps/backend/src/agentclaw/community/core/service_bot/services/bot_build_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 58,129-140,809-813,978,986-989,995-996,1032-1041,1492-1501
+apps/backend/tests/community/core/session_resources/test_engine_files.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 17,160-161
+apps/backend/tests/community/core/service_bot/services/test_service_bot_eval_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 505-588
+apps/bcs/crates/tools/bcs-cli/tests/command_contracts/session.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 57
+apps/backend/src/agentclaw/community/core/agentswarm/runtime/handler/impl.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 393-394,731-732
+apps/backend/src/agentclaw/community/core/devices/services/device_service_router.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 863,868-870,878,883-885
+docs/specs/super-admin-instance-restart/009-pr-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-26
+apps/evolverun/bench-case/bcn-bench-case/local/task_11_click_parallel_development/case.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 348-350
+apps/evolverun/bench-case/bcn-bench-case/inhouse/task_03_inhouse_peer_connectivity/case.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 9,17,21,25,39,55,64
+apps/bcs/crates/adapters/ws/bcs-ws/src/web/handler.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 16,239-262
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/CompressionDashboardCoverage.integration.test.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-84
+docs/specs/pipeline/openapi-bot-catalog-relax-discover-search/009-pr-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-51
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/resources/router.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 226,230-231
+apps/frontend-nextgen/src/services/backendApi/harnessFlow/overviewController.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 2,117-122,124,128-131
+apps/baas/tests/unit/adapters/web/open_api/test_message_result_and_abort.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 366-391
+  s_a72bdf412ae229::t_354ccd0146b64d 365
+docs/specs/pipeline/openapi-bot-public-catalog/009-pr-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-133
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/inhouse.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 14,139-146,170-177,191,223-231,234,249-256,274-277,308-316
+apps/gateway/tests/unit/config/test_rsi_routes.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 39-40
+apps/backend/src/agentclaw/community/core/services/resource_file_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 47,387-388,402,409-410
+apps/backend/tests/community/plugins/prod/test_teclaw_device_filesystem.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 255-381
+apps/backend/src/agentclaw/community/core/evolution_runs/control/loop_gain.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-76
+apps/evolverun/bench-case/bcn-bench-case/local/task_18_second_weekend_rally_travel/runtime/travel/support/server.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 8,25,43,58-61,63-67
+apps/backend/tests/community/core/devices/services/test_a2a_proxy_connection.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 43-45,49
+apps/bcs/crates/adapters/ws/bcs-ws/tests/metrics_lifecycle.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 45-64
+apps/bcs/crates/tools/bcs-cli/src/cli/tests/session.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 1,234-241
+singlebox/agents/6bots_undercover_game_profile/referee/skills/undercover-game-referee/tests/test_public_result.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 42,67
+apps/backend/tests/community/core/devices/services/test_eval_binding_resolver.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 105-129,291
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/CompressionFieldParity.integration.test.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 4-6,11-15,33-38,42,44,46-47,49-68,72-73,91-180,185-187,205-207,220
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/operation_runner.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 33
+docs/specs/pipeline/claude-hybrid-manual-env/001-spec-output.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-22
+apps/backend/tests/community/core/devices/services/test_multi_instance.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 175-178,182-184,226,292,301,309,317,325,333,359-361,378,390,397
+apps/backend/tests/community/core/skill_center/test_recovering_bot_runtime_projector.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 124-167
+  s_a72bdf412ae229::t_8dd15a014617ff 123
+docs/specs/pipeline/openapi-session-files/014-minimal-openapi-binding-wiring.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-32
+apps/baas/tests/unit/adapters/web/open_api/test_eval_env_context.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-398
+apps/bcs/crates/services/bcs-bot-store/tests/conformance_bot_repo.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 17-20,39,80,123,174,223,352,419,445,511,561,576,594,611,638,702,779
+apps/bcs/crates/adapters/ws/bcs-ws/src/shared/mod.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 12-24
+apps/frontend-nextgen/test/domain/taskEscortWorkflowBinding.test.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 105-122
+apps/backend/tests/community/adapters/http/service_bot/test_router_publish_coverage.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 7,233-283
+  s_a72bdf412ae229::t_b87dc62e6213f0 284-285
+apps/backend/tests/community/core/bot_dormant/test_internal_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 26,36,46,54,79-80,82-83,86-91,239-495
+  s_a72bdf412ae229::t_43a426cb4bdd28 496-497
+apps/bcs/crates/services/bcs-bot-store/src/a2a.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 306-313,319
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useBotManagementNavigation.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 43
+apps/evolverun/bench-case/bcn-bench-case/local/task_16_silent_side_shopping/runtime/shopping/local.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 117-119
+docs/specs/super-admin-instance-restart/001-plan.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-19
+apps/evolverun/bench-case/bcn-bench-case/local/task_07_acquisition_decision/case.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 341-343
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/CompressionEvidenceViews.test.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 1,5,10,44-45,50-52,57,77-80,85-120,125,129,147-157
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_runner.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 204-206,212-225
+  s_a72bdf412ae229::t_7ae42df50d639a 226
+apps/backend/docs/openapi-v1/README.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1867-1875
+apps/baas/src/secbaas/community/api/device_manage/_device_facade_config.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 352,373
+docs/specs/2026-10-22-bot-knowledge-authorization-enablement/plan.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-31
+apps/baas/docs/diagnostics/README.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 15-17
+apps/bcs/crates/services/bcs-bot-store/src/lib.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 103-104,113,137,229,234
+apps/backend/src/agentclaw/community/plugin_api/service_bot_eval.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 102-103,114,124
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/ChannelFormModal.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 8,74,76-80,96,100-102,224-228
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/bot_repo_port.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 103
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/actor_ops.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 47-59,96-98,122-178,201-210,249-251
+singlebox/agents/6bots_undercover_game_profile/referee/RULES.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 6,22-24,28
+docs/specs/pipeline/openapi-bot-catalog-bcs-metadata-passthrough/001-spec-output.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-110
+docs/specs/pipeline/cc-oc-local-model/009-pr-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-48
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_inhouse.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 105-114,119-132,181,183-184,188-189
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/common/error.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 6,14,18-22,144,344,346
+apps/backend/tests/community/adapters/http/openapi_v1/test_service_env_endpoints.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 91-92,103,108
+apps/frontend-nextgen/src/components/Workspace/ConversationComposerHost.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 14,16
+apps/evolverun/bench-case/bcn-bench-case/local/task_16_silent_side_shopping/runtime/shopping/server.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 8,25,43,58-61,63-67
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatPanel.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 74,85,482-483
+apps/frontend-nextgen/test/hooks/useWorkflowRunCard.test.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 160-190
+docs/specs/service-bot-cron-target-routing/002-build-code-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-8
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/common/mod.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 3,22-23
+apps/baas/tests/unit/core/service/bot_run/test_stream_disconnect.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 4,24,116-179
+  s_a72bdf412ae229::t_de87f0dfa6d948 180-181
+apps/backend/tests/community/core/agentswarm/runtime/handler/test_swarm_slice.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 242,246-247
+apps/evolverun/bench-case/bcn-bench-case/local/task_12_react_hook_form_parallel_development/runtime/coding_lib/runtime.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 21-23,38-42,49-50
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/adapters/local/peer.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-104
+apps/backend/tests/community/di/test_singlebox_devices.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 34-37,41,52
+apps/frontend-nextgen/test/pages/Workspace/components/ManagePanel/DingTalkConfigPanel.test.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-147
+apps/baas/src/secbaas/community/core/service/bot_run/_baas_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 63,385,516,1078
+apps/frontend-nextgen/test/components/BotWorkshop/TaskEscortFlowConfig.bindingErrors.test.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 49
+apps/proxy/tests/unit/test_proxypass_security.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-178
+apps/backend/src/agentclaw/community/core/cron/protocols.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 103
+docs/specs/pipeline/openapi-bot-public-bcs-join/009-pr-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-46
+apps/backend/src/agentclaw/community/core/agentswarm/repository/decode.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 65-99
+apps/baas/docs/flows/message-result-polling.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 20-30
+apps/bcs/crates/service-api/bcs-service-api/src/application/channel.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 27-30
+apps/backend/docs/diagnostics/httpx-send-hook-wrapper.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 31
+apps/evolution/src/avernet_evolution/core/evolution_strategy/models.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 12-13,150-153
+apps/bcs/crates/bootstrap/bcs/tests/e2e_ensure_agent_code_preservation.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-810
+apps/evolverun/bench-case/bcn-bench-case/local/task_17_insulin_single_room_travel/runtime/travel/support/local.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 117-119
+apps/backend/tests/community/core/service_bot/services/test_baas_service_get_http_info.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 8,26,144-150,152-182,186,188-201,203
+docs/specs/pipeline/caller-iam-multi-target-refresh/003b-regression-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-44
+docs/specs/pipeline/claude-hybrid-manual-env/003-review-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-23
+apps/frontend-nextgen/test/components/BotWorkshop/TaskEscortFlowConfig.bindingFixtures.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 44,58,70-77,88-99
+apps/baas/src/secbaas/community/bootstrap/_core_services.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 757
+apps/evolverun/clawweb/public/modules/workflow/web/api/compression-observability-hooks.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 3,12-13,18,20,22-23,27,30-34
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/RunDetailSuggestionLink.test.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 88-89
+apps/baas/tests/unit/adapters/web/test_gateway_message_router.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 4,7,13-14,17-24,74-177
+apps/baas/src/secbaas/community/core/service/bot_run/_stream_disconnect.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 6,191-216
+  s_a72bdf412ae229::t_eacf98254639fb 217-218
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 225
+docs/specs/pipeline/rel20260806-rebase-on-dev/009-pr-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-46
+docs/specs/pipeline/caller-iam-multi-target-refresh/002-code-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-36
+apps/frontend-nextgen/test/components/BotWorkshop/DebugChatPanel.workflowRun.test.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 5,7,19-21,26-31,60-62,76-77,80-149,160,174-177
+apps/baas/docs/adr/0025-enterprise-message-rate-limiter-zcache.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 4
+docs/specs/pipeline/openapi-bot-catalog-bcs-metadata-passthrough/010-bcn-search-reachability-qa.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-25
+docs/specs/pipeline/openapi-bot-catalog-relax-discover-search/001-spec-output.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-169
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_connection.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 389-390,410-413
+apps/backend/src/agentclaw/community/core/devices/services/device_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1016-1031,1075,1503,1519
+apps/backend/src/agentclaw/community/core/evolution_runs/control/README.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 11-57,523-524,533-536,904-918,923,946-961,1016,1019-1048
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_symlink_listener.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 27-34,49-64,282-295
+  s_a72bdf412ae229::t_afcd69dc0e34e4 296
+apps/bcs/crates/services/bcs-bot-store/tests/support/agent_code_backfill.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-73
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/responses.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 320,812,815
+apps/backend/tests/community/core/skill_center/services/test_skill_symlink_listener.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 248-288
+docs/specs/pipeline/merchant-hybrid-base-on-dev/001-spec-output.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-68
+apps/backend/src/agentclaw/community/core/service_bot/protocols.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 17
+apps/backend/tests/community/endpoints/test_agentswarm_definition_endpoints.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 19-22,27,30-47,115-120
+docs/specs/pipeline/openapi-session-files/015-review-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-18
+apps/backend/tests/community/adapters/http/resources/test_files_router_checked_listing.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-100
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_strategies.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 53-54,154-157,180-182,184,186-188
+apps/baas/src/secbaas/community/core/service/bot_run/_eval_env_headers.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-153
+apps/bcs/crates/services/bcs-bot/src/application/onboarding_tests/ownership.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 175-211
+  s_a72bdf412ae229::t_5d0f617c087d8a 174
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/adapters/local/evidence.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 11,38-50,52
+apps/backend/tests/community/adapters/http/agentswarm/principal_doubles.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-157
+apps/baas/tests/unit/core/service/bot_run/test_worker_abort.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 461-606
+apps/evolverun/bench-case/bcn-bench-case/local/task_14_release_queue_volunteer/runtime/release/local.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 88-90
+apps/baas/src/secbaas/community/core/service/bot_run/_queue_task_message_dispatcher.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 36-37,123,145-152,172,190-197,221,243-250,476-477,480-483
+apps/baas/src/secbaas/community/core/service/paas/_teclaw_paas_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 114
+apps/evolverun/bench-case/bcn-bench-case/local/task_13_release_queue_oversub/case.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 336-338
+apps/backend/tests/community/adapters/http/agentswarm/test_identity_source_http.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 20,23-29,42-57,79-83,87
+apps/frontend-nextgen/src/services/backendApi/workflows/taskEscortWorkflowBindingController.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 4-5,44,60-68,84,181-185,200,203-214,216-231,241-244
+docs/specs/pipeline/openapi-bot-public-bcs-join/001-spec-output.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-71
+docs/specs/pipeline/openapi-bot-catalog-is-friend-passthrough/002-code-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-48
+apps/backend/src/agentclaw/community/core/channel/errors.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 3-5,27-35,38-41
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/eval_publish_mixin.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 55,70-71,81,131,157-159,161-162,178,180-182
+apps/bcs/crates/services/bcs-bot-store/tests/common/bot_provider.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 7,10
+docs/specs/pipeline/collab-member-smart-recommend/001-spec-output.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-220
+apps/frontend-nextgen/test/components/BotWorkshop/BcnChannelPanel.test.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 4-5,8,11,35-44,77-176
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/errors_payloads.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 20,43-47
+apps/baas/src/secbaas/community/spi/bot_service/_protocols.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 35-41,49
+apps/baas/src/secbaas/community/adapters/web/routers/gateway/message_router.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 38,152-157,240-244
+apps/backend/tests/community/core/evolution_runs/test_repo_best_of_n.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-107
+apps/evolverun/bench-case/bcn-bench-case/README.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 3,7,11,18,43,45-47,49,54-56
+apps/bcs/crates/services/bcs-channel/src/service.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 585,590-593
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/RunDetailSubworkflow.test.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 17
+apps/backend/src/agentclaw/community/core/devices/services/device_filesystem.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 73-102
+apps/bcs/crates/adapters/http/bcs-http/src/routes/channel.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 174,177-211,438-439
+apps/evolverun/bench-case/bcn-bench-case/local/task_17_insulin_single_room_travel/runtime/travel/support/runtime.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 49-52,69-72
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/core/runner.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 7,33-37,42,63-69,102-103,116-122,130-131,161-164
+apps/baas/tests/unit/adapters/web/open_api/test_session_read_routing.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 46,55,218-236
+apps/backend/src/agentclaw/community/core/evolution_runs/control/auto_draft.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 10,85,88-97,100-101,108-109
+apps/backend/tests/community/plugins/prod/test_baas_device_filesystem.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 49-52,57-61,233-236,243-247,452-455,459-462,537-539,541-545,549-554,707-1111
+apps/backend/tests/e2e/test_mounted_rsi.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 12-20,93-101
+docs/specs/pipeline/session-file-engine-direct/001-spec-output.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-54
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/CompressionPanel.test.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 104-116,355
+apps/proxy/tests/e2e/asgi/baseline/test_baseline.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 70-73,75
+apps/backend/src/agentclaw/community/core/session_resources/engine_files.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 27,105-106,190-191,200-201
+apps/backend/src/agentclaw/community/adapters/http/agentswarm/router.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 4,13-19,108-111,125,131-136,197-204,213,302,326,347,354,364,368,372,376,380,386,395,402,414,418,428,436,438,443,446,456,459,467,487,502,508,511,513,523,525-528,535,598,601,801,806,813,821,826,836,839,855,858,868,871,903,909,918,927,935,940,950,954,958
+docs/specs/pipeline/openapi-bot-public-bcs-join/002-code-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-122
+apps/bcs/crates/services/bcs-channel/src/tests/bindings.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 4-31
+  s_a72bdf412ae229::t_ab49ecff101794 3
+apps/bcs/crates/services/bcs-bot/tests/agent_code_column_lookup.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-444
+apps/baas/src/secbaas/community/plugins/bot/teclaw/_stub.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 53
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/adapters/local/runtime.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 2,4,23-24,51-52,56-57,68-83,107,122-124,127,131-132,159
+apps/frontend-nextgen/src/services/botWorkshop/botBcnChannelService.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 5
+apps/backend/src/agentclaw/community/adapters/http/error_logging.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 46,317-347,358-367,372
+apps/backend/src/agentclaw/community/core/evolution_runs/control/publication.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 5,28-31,65-79
+apps/bcs/scripts/e2e-test/cli-stories.sh
+  s_a72bdf412ae229::t_8c8687cb2a8408 323-324,393,395,398,402-403,506
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/RunDetailEvolutionKnowledgeAccess.test.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-102
+apps/backend/tests/community/contracts/test_eval_env_target.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-97
+apps/backend/tests/community/core/agentswarm/runtime/store/test_slice_store.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 14,28,48-51,91-127,739-791,851-870
+  s_a72bdf412ae229::t_b906375b2070c0 871
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/RunDetailLayout.test.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 22-23
+docs/specs/pipeline/merchant-hybrid-base-on-dev/009-pr-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-59
+docs/specs/pipeline/openapi-bot-catalog-bcs-metadata-passthrough/011-bcn-search-authenticated-qa.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-27
+docs/specs/2026-10-22-bot-knowledge-authorization-enablement/tasks.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-60
+apps/bcs/crates/tools/bcs-cli/bcs-coordination/references/session.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 20
+apps/backend/src/agentclaw/community/core/agentswarm/orchestration/orchestrator/impl.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 5,25-27,69-75,170,186-193,217-220,229,258-263,266,317-321,342-345,374-376,378-379,416,424-425,471,515,557,561-565,669-670,720-723,738-754,761,770,799-802,814,836-837,840-843,870-871,880-895
+  s_a72bdf412ae229::t_7ace665cb7ad87 896
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/repair-v2.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 34,43-45
+apps/proxy/tests/integration/test_routes_branches.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 85,89-95,101,106,109-308
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/dto/channel.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 80-81
+apps/evolverun/bench-case/bcn-bench-case/local/task_18_second_weekend_rally_travel/case.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 333-335
+docs/specs/service-bot-cron-target-routing/001-spec-output.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-157
+apps/evolverun/bench-case/bcn-bench-case/local/task_13_release_queue_oversub/runtime/release/runtime.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 27-31,41-44
+docs/specs/pipeline/openapi-bot-public-catalog/006-regression-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-85
+singlebox/agents/6bots_undercover_game_profile/referee/skills/undercover-game-referee/tests/test_prompt_contracts.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 76,120
+apps/backend/src/agentclaw/community/core/evolution_runs/control/task_config.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-346
+apps/backend/src/agentclaw/community/core/devices/services/baas_device_filesystem.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 15,29,51-74,135-202,281,434,499-515
+apps/evolverun/bench-case/bcn-bench-case/local/task_08_traffic_accident/case.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 341-343
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/SKILL.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 3,8-10,14,22,31,35-43,45-47,54
+apps/frontend-nextgen/test/capabilities/conversationComposer.test.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 10,59-88,92
+docs/specs/pipeline/bcs-provider-attributes-columns/003b-regression-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-15
+apps/backend/tests/community/core/evolution_runs/test_published_rsi.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 11,110-114
+docs/specs/service-bot-cron-target-routing/003-review-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-40
+apps/frontend-nextgen/test/components/BotWorkshop/TaskEscortFlowConfig.WorkflowBindingPanel.test.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 8,343,349-351,359-461,498,511-512,566
+apps/evolverun/bench-case/bcn-bench-case/local/task_18_second_weekend_rally_travel/runtime/travel/support/runtime.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 49-52,69-72
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/compression-repository-parity.test.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-2,4-6,9-43,45-303,340-347
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/registry_storage.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 11,46,64,74-84,171,181-184,187-192,194-201,203-210,377-384,395,399-400,402,407
+apps/baas/src/secbaas/community/core/service/bot_run/_bot_run_utils.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 399-400
+apps/backend/tests/community/adapters/http/openapi_v1/test_service_eval_router.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-25
+apps/backend/tests/community/core/agentswarm/repository/audit/test_authz_audit.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 40,301,304,312,317,329,339,350,360,371,381,393,407
+apps/baas/tests/unit/core/service/bot_run/test_eval_env_routing.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-288
+apps/bcs/crates/bootstrap/bcs/src/server/server_construct.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 629
+apps/backend/tests/community/core/agentswarm/repository/test_message_repository.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 15,18,184-237
+  s_a72bdf412ae229::t_4d774185ae5f3c 238
+singlebox/agents/6bots_undercover_game_profile/referee/skills/undercover-game-referee/SKILL.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 52,55,74
+apps/backend/tests/community/core/skill_center/test_local_skill_package_storage_io.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 211-213,218-220
+docs/specs/pipeline/openapi-bot-public-bcs-join/004-implementation-plan.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-32
+apps/backend/tests/community/core/agentswarm/test_wire_e2e.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 52-59,72-75,191-200,272-275
+docs/specs/bcn-auto-start-restart-rel20261015/003b-regression-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-88
+apps/backend/src/agentclaw/community/core/evolution_runs/control/review.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 112,133-134
+apps/backend/src/agentclaw/community/core/evolution_runs/control/bot_access.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 25-26,68-82,101
+apps/backend/src/agentclaw/community/core/evolution_runs/control/catalog.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 10,55-59
+apps/backend/tests/community/core/devices/services/test_local_device_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 948,956-958
+apps/backend/tests/community/core/agentswarm/orchestration/test_decision_parser.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 221-247
+apps/bcs/crates/services/bcs-bot-store/CONTEXT.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 19-50,138-141,227-228,230-231
+apps/frontend-nextgen/src/services/workspace/botManagementPreflight.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 34-37
+apps/backend/src/agentclaw/community/plugins/local/eval_env/_noop_binding_resolver.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 34
+docs/specs/pipeline/openapi-bot-catalog-relax-discover-search/003-review-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-65
+docs/specs/pipeline/session-file-sharing-dev-rebase/009-pr-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-47
+docs/specs/service-bot-cron-target-routing/011-runtime-unavailable-message.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-9
+singlebox/agents/6bots_undercover_game_profile/referee/OUTPUT.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 9
+apps/baas/src/secbaas/community/api/device_manage/_device_config.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 115
+apps/evolverun/clawweb/public/modules/workflow/web/api/compression-observability-model.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 102,375,379,425
+singlebox/agents/6bots_undercover_game_profile/README.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 275
+apps/bcs/crates/tools/bcs-cli/src/main.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 340
+apps/backend/tests/community/endpoints/test_openapi_service_envs.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 240,251
+apps/frontend-nextgen/test/services/backendApi/workflows/taskEscortWorkflowBindingController.test.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-105
+apps/backend/tests/community/core/devices/services/test_baas_connection_unavailable.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 23-27,32,47-51,55
+docs/specs/pipeline/openapi-session-files/002-code-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-19
+apps/backend/tests/community/core/engine_runtime/test_relay.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 17-18,41,607-666,1236-1402
+apps/backend/tests/community/core/evolution_runs/test_bot_best_of_n.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-263
+apps/backend/src/agentclaw/community/core/evolution_runs/control/gain.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-185
+apps/bcs/crates/adapters/ws/bcs-ws/src/bot/handler.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 19,446-449,480-482,605-615
+  s_a72bdf412ae229::t_1fce9eb5c28541 616-617
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/compression-repository-fixture.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 17-18
+apps/evolverun/bench-case/bcn-bench-case/local/task_17_insulin_single_room_travel/case.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 333-335
+apps/gateway/configs/schemas/bcn.openapi.json
+  s_a72bdf412ae229::t_8c8687cb2a8408 1
+apps/evolverun/bench-case/bcn-bench-case/local/task_14_release_queue_volunteer/case.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 336-338
+docs/specs/service-bot-cron-target-routing/002-backend-code-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-38
+docs/specs/pipeline/openapi-bot-catalog-relax-discover-search/002-code-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-54
+apps/bcs/crates/tools/bcs-cli/tests/command_contracts/bot_group.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 367-368,373
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/channel.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 14,92-93,126,128-142,172,188-191,204
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/CompressionSteps.integration.test.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 38
+apps/backend/src/agentclaw/community/api/publish_flow_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 55-56,61-62
+apps/backend/src/agentclaw/community/di/modules/service_bot_module.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 40,546-551
+docs/specs/service-bot-cron-target-routing/013-device-uuid-unification.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-15
+apps/bcs/crates/bootstrap/bcs/tests/integration_friend_cutover/bot_policy/session_flows.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 5,10,13,19-113
+apps/backend/src/agentclaw/community/core/bot_dormant/README.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 118-123
+apps/backend/src/agentclaw/community/core/bot_dormant/internal_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 7-10,15-19,51-52,58,88-90,129-185,205-206,210-213,220-222,224,234-235
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/inhouse_judge.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 64
+apps/backend/tests/community/core/service_bot/services/test_service_publication_facade.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 183-186
+apps/backend/tests/community/plugins/community/test_device_adapter_transport.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 11-14,16-18,24,220-221,223,229-348,370,413
+apps/baas/tests/unit/core/service/bot_run/test_runner.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 159,168,1358-1395,1871-1942
+apps/backend/src/agentclaw/community/core/evolution_runs/control/workbench.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-264
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/core/peer.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-36
+apps/backend/src/agentclaw/community/core/service_bot/services/baas_request_id.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-18
+apps/backend/src/agentclaw/community/core/agentswarm/orchestration/state/impl.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 10,44-47
+apps/backend/tests/community/core/agentswarm/repository/test_storage.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 5,8,574-638
+  s_a72bdf412ae229::t_82cce05e1197b2 639-640
+apps/frontend-nextgen/src/components/Workspace/WorkflowRunCard/README.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 44-48,90-95,113-115,119
+apps/backend/src/agentclaw/community/core/evolution_runs/control/selection.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 3-4,94-101,113-115,121,124-127,133,143,148-169,173-174,179-185,190-198,210
+apps/evolverun/bench-case/bcn-bench-case/local/task_18_second_weekend_rally_travel/runtime/travel/support/local.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 117-119
+apps/backend/src/agentclaw/community/core/engine_runtime/relay.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 76,469-473,484-488
+docs/superpowers/plans/2026-08-21-bcs-catalog-search.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 11,125-126
+apps/baas/src/secbaas/community/core/service/bot_run/_task_message_dispatcher.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 28,36,68,70,74,81,121,160,174,176,188-191,217-226,299
+apps/backend/src/agentclaw/community/core/agentswarm/orchestration/decision_parser.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 148-151,157,175
+apps/backend/src/agentclaw/community/core/service_bot/services/baas_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 4448-4460,4462-4479,4485-4492,4495-4496
+docs/specs/bcn-auto-start-restart-rel20261015/002-code-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-49
+apps/backend/src/agentclaw/community/core/agentswarm/runtime/store/impl.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 51,56-72,188-193,207,564-578,590,773-774,781-796,888-890
+docs/specs/pipeline/session-file-engine-direct/002-code-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-30
+apps/baas/docs/adr/0026-zcache-tbase-ratelimiter-message-admission.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-103
+apps/backend/src/agentclaw/community/core/agentswarm/README.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 176-206
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_loop.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 30,332,336,503-511,600-618,668,688-700,702-706,718,725
+apps/bcs/crates/adapters/http/bcs-api-http/CONTEXT.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 29-38
+apps/backend/src/agentclaw/community/core/devices/services/baas_connection_guard.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 50-51,70-76
+  s_a72bdf412ae229::t_22b4374bf223db 77
+docs/specs/pipeline/bcs-provider-attributes-columns/002-code-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-33
+apps/backend/src/agentclaw/community/core/channel/services/bcn_channel_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 19,38-55,90-98
+apps/backend/src/agentclaw/community/core/devices/services/baas_invoke_transport.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 107-116,233-243,299-309,311-312
+apps/evolverun/clawweb/public/modules/workflow/docs/compression-observability.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 51,53,55-56
+apps/bcs/crates/adapters/ws/bcs-ws/tests/web_frame_compat/diagnostics.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 2,91,94-96,98-103,105-111,114,126,130-131,133,137-145,150-173,204-422
+singlebox/agents/6bots_undercover_game_profile/referee/skills/undercover-game-referee/references/commands.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 20,58,106,295
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/channels/bcn_schemas.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 8-28
+apps/baas/docs/flows/eval-environment-routing.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-136
+apps/backend/src/agentclaw/community/plugins/community/device_adapter_transport.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 18-23,31,65-81,154-157,159,208-211,213,253-256,258
+apps/backend/tests/community/adapters/http/agentswarm/test_definition_routes.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 14,131
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/prompts/report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 7,9
+apps/frontend-nextgen/src/services/taskEscortWorkflowBinding.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 28-44
+singlebox/agents/6bots_undercover_game_profile/referee/skills/undercover-game-referee/references/boards.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 14
+apps/backend/tests/community/core/agentswarm/runtime/handler/test_failed_ref_failfast.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 31,731-768
+apps/backend/src/agentclaw/community/core/evolution_runs/control/views.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 7,128-137,165-166,182-186,194-198,638-642,687-692
+apps/frontend-nextgen/test/components/Workspace/WorkflowRunCard/errorNotifications.test.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-82
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/DetailDebugChat.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 3,8,17-18,33
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/BcnChannelPanel.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 1,10,60
+apps/backend/src/agentclaw/community/plugin_api/device_adapter_transport.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 34-37,101-102,129-134,148-159
+apps/evolverun/clawweb/public/modules/workflow/web/components/CompressionEvidenceViews.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 1,149-159,166,177-178,186,188,193,195,199-221,323,327-328,431-432,451,525,554
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/model.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 134-145,157,170
+apps/backend/src/agentclaw/community/core/evolution_runs/control/loop_policy.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-91
+docs/specs/pipeline/openapi-bot-public-catalog/003-review-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-63
+apps/backend/src/agentclaw/community/di/modules/infrastructure/test/eval_env.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 3-4,26,28
+apps/bcs/scripts/e2e-test/stories.sh
+  s_a72bdf412ae229::t_8c8687cb2a8408 400,490-500
+  s_a72bdf412ae229::t_fc8efec365c304 501
+docs/specs/pipeline/openapi-bot-catalog-relax-discover-search/003b-regression-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-67
+apps/evolverun/bench-case/bcn-bench-case/local/task_11_click_parallel_development/runtime/coding_lib/runtime.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 21-23,38-42,49-50
+docs/specs/service-bot-cron-target-routing/012-operator-id-rename.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-20
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/message_router.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 5,47,69-74,105-106,134-137,195-200,247-248,276,308-312,558-559,607
+apps/bcs/tests/openapi/test_channel_binding_v1_contract.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 45-55
+singlebox/agents/6bots_undercover_game_profile/referee/skills/undercover-game-referee/scripts/undercover.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 68,157,975,1397,1795
+apps/baas/src/secbaas/community/api/eval_env/_eval_env_context.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-49
+apps/backend/src/agentclaw/community/plugins/community/service_bot_eval.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 136-137,152,166
+apps/baas/src/secbaas/community/core/service/bot_run/_runner.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 63-67,73,116,120,190-191,266,335-336,443,608,743-745,771-775,1279-1293
+  s_a72bdf412ae229::t_9d8a20d4ca2a16 1294-1295
+apps/backend/src/agentclaw/community/adapters/http/resources/file_router.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 264,267-269
+apps/backend/tests/community/adapters/http/devices/test_released_baas_connection.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 14-16,19-20
+apps/backend/tests/community/adapters/http/openapi_v1/resources/test_delete_workspace_path.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 41-43
+apps/baas/docs/flows/rate-limit.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 30-32,46,48,110-116,128,149
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/CompressionArm.integration.test.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 25
+apps/bcs/scripts/e2e-test/caller_execution_story.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 152-205,228,231-234,560
+docs/specs/pipeline/claude-hybrid-manual-env/002-code-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-32
+apps/evolverun/bench-case/bcn-bench-case/local/task_15_wedding_brunch_shopping/runtime/shopping/server.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 8,25,43,58-61,63-67
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/service_eval/router.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 21,30,39-47,268,284-287,296,316-319,328
+apps/baas/tests/architecture/architecture-baseline.json
+  s_a72bdf412ae229::t_8c8687cb2a8408 51-52,56,70,74-75,78,84,97,122-123,130-131,137-139,226-228,234,241-242,246-249,265,422,424,460-461
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/common/channel_target.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-50
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/compression-results/ExperimentResultsRecords.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 241
+apps/frontend-nextgen/src/components/Workspace/WorkflowRunCard/index.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 11,17,22,27
+apps/backend/src/agentclaw/community/core/agentswarm/config/settings.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 169-173,214-215
+apps/frontend-nextgen/src/services/workspace/channelBindingService.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 12,35,156-161,184-185,188
+apps/bcs/crates/tools/bcs-admin/src/migrate_mysql_chain_tests.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 19-21,242-244,463-862
+  s_a72bdf412ae229::t_e8468af3b97cd3 863
+apps/backend/tests/community/adapters/http/openapi_v1/resources/test_list_workspace_path.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 90-98,143-193
+apps/bcs/crates/bootstrap/bcs/src/server/server_run.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 641-656
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/README.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 3,7,43,46-67,80,84,95
+apps/backend/src/agentclaw/community/plugin_api/eval_env/_eval_binding_resolver.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 28,42-43,48
+apps/backend/tests/community/core/devices/services/test_baas_device_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 410-434,441,445,468,484,496,509,518,543,556,570,595-601,603,624,638,652,656,678,682,696,724,747,776,794,811,829,846
+apps/backend/tests/community/core/agentswarm/config/test_settings.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 122-123,132
+apps/proxy/tests/integration/test_ws_routes.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 24-29,36-39,143-231,422
+apps/backend/tests/community/core/evolution_runs/test_datasets.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 249-301
+docs/specs/pipeline/claude-hybrid-manual-env/009-pr-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-45
+apps/backend/src/agentclaw/community/core/devices/services/teclaw_device_filesystem.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 80-82,86-120,124-133,139-143,202-204,219-230,263-267,269-277,290-291,294-295
+docs/specs/pipeline/openapi-bot-public-bcs-join/005-bcs-search-integration-spec.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-23
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/compression-results/ExperimentResultsSupport.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 89
+apps/bcs/crates/bootstrap/bcs/tests/integration_friend_cutover/bot_policy.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 62-63,69,103,579
+apps/backend/tests/community/core/evolution_runs/test_mounted_http.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 112-114,444-451
+apps/frontend-nextgen/src/components/BotWorkshop/TaskEscortFlowConfig/WorkflowBindingCard.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 12,16,72-75,77-81,91,100-102,106-109,130,200,204,239,254-256,319-320,322-331,346,371,380-381,384,388-389
+apps/baas/src/secbaas/community/spi/bot/teclaw/_protocols.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 42,54
+apps/baas/src/secbaas/community/core/service/paas/_facade.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 287
+apps/evolverun/bench-case/bcn-bench-case/local/task_14_release_queue_volunteer/runtime/release/runtime.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 27-31,41-44
+apps/frontend-nextgen/docs/architecture/platform-ui-extensions.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 19-24
+apps/backend/src/agentclaw/community/adapters/http/rsi.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 64-72,136-142,255,264-268,273-282,284,287-300,312-325,390-392,394-435,506-579
+apps/evolverun/bench-case/bcn-bench-case/local/task_17_insulin_single_room_travel/runtime/travel/support/server.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 8,25,43,58-61,63-67
+apps/evolverun/bench-case/bcn-bench-case/local/task_09_scheduling_four_windows/case.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 343-345
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/service_eval/schemas.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 8,101-117,130-136
+apps/backend/src/agentclaw/community/core/evolution_runs/control/service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 17-27,39-40,209-212,215,288,452-457,459-469,511-521,538,541-544,547-550,562-568,602-609
+apps/baas/tests/unit/adapters/web/open_api/test_message_router.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 23,416-443,739-793
+  s_a72bdf412ae229::t_da1c25c5cf07a3 794
+apps/backend/tests/community/adapters/http/agentswarm/test_http_adapter.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 31-34,196,204,352-389,833,835-837,842-843,846,848,854
+apps/backend/tests/community/core/service_bot/services/publish_flow/test_eval_publish_external_params.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 9,11,22-24,72-73,294-295,297-298,301,304,308-309,316-317,476-518
+apps/backend/tests/community/adapters/http/devices/test_multi_instance_router.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 93-96,107-110,146-149
+apps/backend/src/agentclaw/community/core/devices/services/local_device_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 796
+apps/bcs/specs/2026-09-22-bot-self-lookup/spec.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 36-51,94-97,102-104
+apps/evolverun/bench-case/bcn-bench-case/local/task_14_release_queue_volunteer/runtime/release/server.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 7,16,28,42-52
+apps/frontend-nextgen/src/services/backendApi/collaboration/channelBindingController.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 2-3,84,102,106,108-111
+apps/backend/src/agentclaw/community/core/evolution_runs/control/policy.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 60-64
+apps/baas/tests/unit/core/repository/bot_run_queue/test_bot_run_queue.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 454-499
+apps/backend/src/agentclaw/community/core/skill_center/services/recovering_bot_runtime_projector.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 21-28,35-44,93,95,149,151,235-240,244-250
+  s_a72bdf412ae229::t_3ce133ed0caa73 251
+apps/backend/tests/community/plugins/prod/test_baas_invoke_transport.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 79-80,155-188
+  s_a72bdf412ae229::t_b35d11286e7556 189-190
+docs/specs/2026-10-22-bot-knowledge-authorization-enablement/review-repair-validation.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-126
+docs/specs/pipeline/openapi-session-files/009-pr-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-54
+apps/bcs/crates/services/bcs-bot-store/tests/support/streaming_regressions.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 100,115,132,143,171,174,188,195,213,230,252,331
+docs/specs/bcn-auto-start-restart-rel20261015/implementation-plan.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-10
+apps/proxy/tests/integration/test_app.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 83-86,88-89,94,97-100,102,105-108,113-179
+apps/evolution/tests/unit/evolution_strategy/test_task_glob.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-35
+apps/baas/tests/unit/core/service/bot_run/test_exact_run_abort.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 52-112
+docs/specs/pipeline/caller-iam-multi-target-refresh/003-review-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-40
+apps/backend/src/agentclaw/community/core/service_bot/services/standard_eval_snapshots.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 11-12
+apps/backend/tests/community/core/evolution_runs/test_bot_run_policy.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 44-45,66-67,85-95,117-118,171-182
+apps/backend/src/agentclaw/community/core/evolution_runs/control/datasets.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 8,20-40,51-58,136-141,238-277
+docs/specs/2026-09-21-bbs-browse-loop/HANDOFF.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-280
+apps/baas/src/secbaas/community/core/service/device_manage/_eval_env_target.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-23
+apps/backend/src/agentclaw/community/core/agentswarm/domain/models/specs.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 38-41
+docs/specs/pipeline/openapi-bot-catalog-bcs-metadata-passthrough/002-code-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-48
+apps/backend/tests/community/endpoints/test_openapi_mounted_rsi.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 55-63,113-118,137,145-146,296-318
+apps/baas/src/secbaas/community/core/service/device_manage/_device_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1024-1025,1046-1051,1059-1062
+  s_a72bdf412ae229::t_bf4de9fb98e7be 1063
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/repair-v2/task-service.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 14-15,65-79,91,150-157,160-170
+apps/backend/src/agentclaw/community/core/desktop_bot/services/desktop_publish_lifecycle.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 555-561,563,567
+apps/backend/src/agentclaw/community/core/service_bot/README.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 13-30,465-467
+  s_a72bdf412ae229::t_0979cbe2aaa344 468
+apps/backend/tests/community/adapters/http/openapi_v1/test_responses.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 631,640,644-647,649-653,656-664
+apps/evolverun/bench-case/bcn-bench-case/local/task_15_wedding_brunch_shopping/runtime/shopping/local.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 117-119
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/RunDetailAnalysisProgress.test.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 75-76
+apps/frontend-nextgen/README.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 42-48,55-64
+  s_a72bdf412ae229::t_b28109f452363f 65
+apps/backend/tests/community/adapters/http/agentswarm/test_authorization_surface.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 18,146,595,674
+apps/backend/src/agentclaw/community/core/service_bot/services/service_publication_facade.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 409-414,423,425-426,474
+apps/backend/tests/community/core/service_bot/services/test_bot_build_service_rsync_vanish.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-181
+apps/backend/tests/community/core/service_bot/services/test_bot_build_service_teclaw_routing.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 10,15,126,128-155
+apps/bcs/scripts/e2e-test/cli_error_paths_story.sh
+  s_a72bdf412ae229::t_8c8687cb2a8408 167
+apps/frontend-nextgen/src/pages/Workspace/components/ManagePanel/DingTalkConfigPanel.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 1,70,75,101-112,244,290-294,306-307
+apps/frontend-nextgen/src/hooks/useWorkflowRunCard/reader.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 76,83
+docs/specs/pipeline/openapi-bot-catalog-bcs-metadata-passthrough/009-pr-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-42
+docs/specs/pipeline/openapi-bot-public-catalog/005-gateway-review-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-70
+apps/backend/src/agentclaw/community/core/service_bot/services/deploy/engine_ext_stage.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 121-124,126-130,134
+apps/frontend-nextgen/src/services/backendApi/bots/botBcnChannelController.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-2,43-44,48-57
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/eval_selectors.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-146
+docs/specs/pipeline/bcs-provider-attributes-columns/009-pr-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-43
+apps/bcs/docs/agent-code-column-lookup-rollout.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-288
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_session_files.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1017-1331
+apps/backend/src/agentclaw/community/core/agentswarm/orchestration/guards/impl.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 46-49,54-63,65-79,84-85,88-124
+  s_a72bdf412ae229::t_85263bfc7fb236 125
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/__tests__/repair-v2.test.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 9,127-128,133-136,150,156,161,174-175,177,182,188-189,194-244,246-250,255,261
+docs/specs/bcn-auto-start-restart-rel20261015/009-pr-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-32
+apps/baas/src/secbaas/community/core/service/bot_run/_internal_protocols.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 307,329,347,371,388
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/RunDetailHistoricalDag.test.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 16
+apps/baas/docs/flows/bot-binding-lookup.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 20-24,83,96
+apps/evolverun/bench-case/bcn-bench-case/local/task_04_peer_connectivity/case.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 11-12,16,21,54,73,90,92-99
+apps/proxy/src/sandboxproxy/community/adapters/web/routes.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 6,33,51-52,55-61,75-85,90,101-105,111-119,125-130,237-302
+  s_a72bdf412ae229::t_527fd94c61b1f6 303-304
+docs/specs/pipeline/bcs-provider-attributes-columns/003-review-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-20
+apps/backend/tests/community/adapters/http/agentswarm/test_bot_ref_roster.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 22,195
+apps/backend/src/agentclaw/community/core/service_bot/services/service_bot_eval_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 371-399,418,456-457,462,465-474,478,603,830,844,856,867,880
+apps/backend/src/agentclaw/community/api/service_bot_eval.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 130,140
+apps/backend/src/agentclaw/community/core/agentswarm/repository/message/impl.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 10-12,35-36,43,96
+apps/backend/src/agentclaw/community/core/devices/services/baas_device_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 11-15,43-46,859-864,868,974-975
+singlebox/agents/6bots_undercover_game_profile/referee/skills/undercover-game-referee/references/phase-machine.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 8,171-172
+apps/baas/src/secbaas/community/api/eval_env/__init__.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 7,16
+apps/frontend-nextgen/src/services/dingTalkBindingError.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-61
+apps/backend/tests/community/core/resources/test_resource_file_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1255-1322
+apps/bcs/crates/bootstrap/bcs/src/server/server_infrastructure.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 831
+docs/specs/pipeline/session-file-sharing/009-pr-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-45
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/agent_registration.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 4,23-28,32-34,36
+apps/backend/tests/community/adapters/cli/agentswarm/test_cli.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 32-34,110-114
+apps/backend/src/agentclaw/community/adapters/http/app.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 300,773-776
+docs/specs/pipeline/collab-member-smart-recommend/002-code-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-104
+apps/frontend-nextgen/src/domain/taskEscortWorkflowBinding.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 37-38,74,118-138,150-151,161-165
+apps/backend/src/agentclaw/community/core/skills_pool/runtime.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 5,56-77,444,448,649,653,860,886-966
+apps/backend/src/agentclaw/community/core/evolution_runs/control/bot_run_policy.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 3,24-28,42,51-52,57-65,67-73
+apps/bcs/README.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 17
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/agent_bots.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 12-13,21,31-32
+docs/specs/bcn-auto-start-restart-rel20261015/001-spec-output.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-184
+apps/evolverun/bench-case/bcn-bench-case/local/task_15_wedding_brunch_shopping/case.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 334-336
+apps/bcs/crates/bootstrap/bcs/tests/caller_channel/README.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 25-31
+apps/evolverun/clawweb/public/modules/workflow/web/api/__tests__/compression-observability-model.test.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-37
+docs/specs/service-bot-cron-target-routing/014-ci-sqlite-disposal.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-13
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/ContextCompressionExperimentView.test.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 95,109-111
+apps/backend/src/agentclaw/community/core/evolution_runs/control/submissions.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 6,17,32,64-73,174,176,178,231-235,268-331,341-350,445,496,506-513,597
+apps/backend/tests/community/adapters/http/test_error_logging.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 28,34-37,306-337
+apps/evolverun/bench-case/bcn-bench-case/local/task_16_silent_side_shopping/runtime/shopping/runtime.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 49-52,69-72
+docs/specs/pipeline/bcs-internal-bot-attributes/009-pr-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-53
+apps/bcs/crates/adapters/http/bcs-http/CONTEXT.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 104-115
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_lifecycle.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-87
+apps/backend/src/agentclaw/community/adapters/http/devices/router.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1019-1020,1022,1025,1034-1040,1077-1078,1080,1083,1092-1097
+  s_a72bdf412ae229::t_5dcf29dc9a3f7f 1098
+apps/backend/tests/community/core/devices/services/test_baas_released_connection.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 8-11,21-22,37-39,51-53,67,69-73,78
+apps/bcs/crates/services/bcs-bot-store/tests/conformance_agent_registration.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 1,18,25,41,85-86,88,90-92,94-99,101-114,117-411,465,468,471-474,487-490,517
+docs/specs/pipeline/bcs-provider-attributes-columns/001-spec-output.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-26
+apps/evolverun/bench-case/bcn-bench-case/case.template.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 18,60,62
+apps/bcs/api-contracts/v1/openapi/channel-bindings.yaml
+  s_a72bdf412ae229::t_8c8687cb2a8408 162-165,249-253
+apps/backend/tests/community/di/test_service_bot_module_bindings.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 5-8,10-12,16,24-77
+apps/baas/docs/flows/README.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 9
+apps/baas/src/secbaas/community/core/service/bot_run/_executor.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 53-56,159,191-192,345-347
+apps/backend/tests/community/core/service_bot/services/test_bot_publish_service.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 70-93,3655,3709-3710,3736-3737,3764,3793
+apps/frontend-nextgen/src/components/Workspace/WorkflowRunCard/messageRenderers.tsx
+  s_a72bdf412ae229::t_8c8687cb2a8408 7
+singlebox/agents/6bots_undercover_game_profile/referee/TOOLS.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 7,12-13
+apps/backend/tests/community/adapters/http/openapi_v1/channels/test_bcn_handlers.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 3-6,27-29,93-137
+  s_a72bdf412ae229::t_f07443d67b3df1 138-139
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/common/state.rs
+  s_a72bdf412ae229::t_8c8687cb2a8408 4,52-53,109-110,198-214
+  s_a72bdf412ae229::t_93ebfbf1f65dbe 215-217
+docs/specs/pipeline/session-resource-upstream-errors/009-pr-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-50
+apps/evolverun/bench-case/bcn-bench-case/local/task_13_release_queue_oversub/runtime/release/server.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 7,16,28,42-52
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/channels/bcn_router.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 15,32-37,70-93
+apps/backend/src/agentclaw/community/core/evolution_runs/control/rounds.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1,3,14-18,20-21,24,26-44,56-110,116,119,123-131,142-144,146-147
+apps/evolverun/bench-case/bcn-bench-case/local/task_16_silent_side_shopping/case.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 334-336
+apps/baas/src/secbaas/community/core/service/bot_run/_binding_resolver.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 12,24,27,63-65,73,83,96-103
+apps/backend/tests/community/core/devices/services/test_device_connection_and_instances_authz.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-528
+apps/backend/tests/community/core/skills_pool/test_runtime.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 5,13,237-334,886-1225
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_peer_cutoff.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-129
+apps/baas/tests/unit/core/service/bot_run/test_task_message_dispatcher.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 359-392
+  s_a72bdf412ae229::t_9dd278db92b855 358
+apps/frontend-nextgen/src/hooks/useWorkflowRunCard.ts
+  s_a72bdf412ae229::t_8c8687cb2a8408 9
+docs/specs/pipeline/openapi-bot-public-catalog/004-gateway-report.md
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-119
+apps/backend/src/agentclaw/community/core/evolution_runs/control/auto_pr.py
+  s_a72bdf412ae229::t_8c8687cb2a8408 1-116
+apps/gateway/configs/schemas/bots.openapi.json
+  s_a72bdf412ae229::t_53e17ebbaca719 35224-35265,35350-35370,35431-35468,128465-128473,128477,128481,129542-129571,129770-129843,129857-129917,129920-129922,129961-129991,131291-131832
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "ab080ef86e6d03a0cb00d133bbd97833e26d195b",
+  "prompts": {},
+  "sessions": {
+    "s_a72bdf412ae229": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "399e18b7-179c-45ee-b59f-2d2c40cdc9c0",
+        "model": "gemini-4-neon-low"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4ca5ae7e43d5c7": 14,
+    "t_815c32111abcc3": 14,
+    "t_8c8687cb2a8408": 14
+  }
+}

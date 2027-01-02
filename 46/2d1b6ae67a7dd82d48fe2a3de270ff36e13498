@@ -1,0 +1,16 @@
+apps/evolverun/clawweb/internal/docker/Dockerfile
+  h_5f06d4d8b4bdd5 69
+apps/evolverun/clawweb/scripts/ci/tests/nginx-image-tempdir.test.mjs
+  h_5f06d4d8b4bdd5 1-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "462d1b6ae67a7dd82d48fe2a3de270ff36e13498",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

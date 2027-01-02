@@ -1,0 +1,32 @@
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/lib.rs
+  h_17d626b26a0ddc 465,477,481,492,539,554
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/resolve.rs
+  h_17d626b26a0ddc 154,635-637,1301,1314-1334,1485
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/schema.rs
+  h_17d626b26a0ddc 216
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/secrets.rs
+  h_17d626b26a0ddc 19,56,60,70,86-96,139-140,181-199,203-205
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  h_17d626b26a0ddc 65,85
+apps/bcs-internal/crates/bootstrap/bcs-runtime-internal/src/runtime.rs
+  h_17d626b26a0ddc 208,237
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/cell.rs
+  h_17d626b26a0ddc 33,53-57,62-68,103,108-116
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/lib.rs
+  h_17d626b26a0ddc 80,91,133
+apps/bcs-internal/dist-configs/dist-config-pre.toml
+  h_17d626b26a0ddc 31-39
+apps/bcs-internal/dist-configs/dist-config-prod.toml
+  h_17d626b26a0ddc 34-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ec0b776e7fa1f03c587d4b4257ab7f95ce589454",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

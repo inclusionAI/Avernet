@@ -1,0 +1,112 @@
+apps/bcs/api-contracts/v1/openapi/connections.yaml
+  s_4f769a9d7c1ae5::t_bf2da98be28326 32
+apps/bcs/api-contracts/v1/openapi/collaboration-definitions.yaml
+  s_4f769a9d7c1ae5::t_bf2da98be28326 318
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/common/envelope.rs
+  s_4f769a9d7c1ae5::t_07fca3f3c9750b 1-4,7-15,22-23,32-40,47-50
+apps/bcs/crates/adapters/http/bcs-api-http/Cargo.toml
+  s_4f769a9d7c1ae5::t_07fca3f3c9750b 20
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/group_session_connection.rs
+  s_4f769a9d7c1ae5::t_07fca3f3c9750b 66
+apps/bcs/api-contracts/v1/openapi/group-context.yaml
+  s_4f769a9d7c1ae5::t_bf2da98be28326 85,186,284,385,495,603
+apps/bcs/api-contracts/v1/openapi/invite-codes.yaml
+  s_4f769a9d7c1ae5::t_bf2da98be28326 27
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/common/mod.rs
+  s_4f769a9d7c1ae5::t_07fca3f3c9750b 20
+apps/gateway/configs/schemas/bcn.openapi.json
+  s_4f769a9d7c1ae5::t_387d7540c1c5dd 1
+apps/bcs/api-contracts/v1/openapi/auth.yaml
+  s_4f769a9d7c1ae5::t_bf2da98be28326 34,65,84
+apps/bcs/crates/bootstrap/bcs/Cargo.toml
+  s_4f769a9d7c1ae5::t_9b02e2579b89c0 102
+apps/bcs/api-contracts/v1/authentication/contract.md
+  s_4f769a9d7c1ae5::t_b3a8c304b7451e 19-21
+apps/bcs/api-contracts/v1/internal/agent-self.yaml
+  s_4f769a9d7c1ae5::t_bf2da98be28326 59
+apps/bcs/api-contracts/v1/internal/bot-self.yaml
+  s_4f769a9d7c1ae5::t_bf2da98be28326 165
+apps/bcs/api-contracts/v1/openapi/bot-authority.yaml
+  s_4f769a9d7c1ae5::t_bf2da98be28326 84,121,184,218,309,328,362
+apps/bcs/api-contracts/v1/openapi/manifest.yaml
+  s_4f769a9d7c1ae5::t_bf2da98be28326 40
+apps/bcs/crates/bootstrap/bcs/src/server/network_tracing_tests.rs
+  s_4f769a9d7c1ae5::t_f404c42b8df992 2-5,19-22,48-54,56,58-59,65-91,96,99,101-103,106-108,111-114,118
+  s_4f769a9d7c1ae5::t_4efd5958d6644c 55,57,60-64,92-95,97-98,100,104-105,109-110,115-117
+apps/bcs/api-contracts/v1/openapi/state-machine-runs.yaml
+  s_4f769a9d7c1ae5::t_bf2da98be28326 467,502,517,532,547,564
+apps/bcs/crates/plugin-api/bcs-tracing-api/src/log_correlation.rs
+  s_4f769a9d7c1ae5::t_07fca3f3c9750b 27-30
+apps/bcs/api-contracts/v1/internal/invite-codes.yaml
+  s_4f769a9d7c1ae5::t_bf2da98be28326 40
+apps/bcs/crates/plugin-api/bcs-tracing-api/src/lib.rs
+  s_4f769a9d7c1ae5::t_07fca3f3c9750b 166-171
+apps/bcs/crates/bootstrap/bcs/src/server/v1_http_tracing.rs
+  s_4f769a9d7c1ae5::t_9b02e2579b89c0 1-50
+apps/bcs/api-contracts/README.md
+  s_4f769a9d7c1ae5::t_b3a8c304b7451e 48-53
+apps/bcs/crates/adapters/http/bcs-api-http/CONTEXT.md
+  s_4f769a9d7c1ae5::t_b3a8c304b7451e 57-59,89
+apps/bcs/crates/bootstrap/bcs/src/server.rs
+  s_4f769a9d7c1ae5::t_9b02e2579b89c0 190
+apps/bcs/crates/bootstrap/bcs/src/telemetry.rs
+  s_4f769a9d7c1ae5::t_9b02e2579b89c0 107,121,123,128,132,137,143-145
+  s_4f769a9d7c1ae5::t_c984270306637d 146
+apps/bcs/crates/bootstrap/bcs/src/lib.rs
+  s_4f769a9d7c1ae5::t_9b02e2579b89c0 284
+apps/bcs/crates/bootstrap/bcs/src/server/server_run.rs
+  s_4f769a9d7c1ae5::t_9b02e2579b89c0 230,232-238,329,336-340,373-380,383,460,463-467,532
+apps/bcs/api-contracts/v1/openapi/channel-bindings.yaml
+  s_4f769a9d7c1ae5::t_bf2da98be28326 174,185,197
+apps/bcs/api-contracts/v1/openapi/event-subscriptions.yaml
+  s_4f769a9d7c1ae5::t_bf2da98be28326 228,241,262,283,317,338,357,376
+apps/bcs/api-contracts/a2a/agent_card_management/v1/README.md
+  s_4f769a9d7c1ae5::t_f404c42b8df992 20-22
+apps/bcs/api-contracts/v1/openapi/sessions.yaml
+  s_4f769a9d7c1ae5::t_bf2da98be28326 131
+apps/bcs/api-contracts/v1/internal/collaboration-drafts.yaml
+  s_4f769a9d7c1ae5::t_bf2da98be28326 50,65
+apps/bcs/scripts/validate_openapi_contract.py
+  s_4f769a9d7c1ae5::t_b3a8c304b7451e 212-215
+apps/bcs/crates/auxiliary/bcs-network-tracing/CONTEXT.md
+  s_4f769a9d7c1ae5::t_b3a8c304b7451e 78-81
+apps/bcs/api-contracts/v1/openapi/collaboration-templates.yaml
+  s_4f769a9d7c1ae5::t_bf2da98be28326 142,181
+apps/bcs/api-contracts/v1/openapi/session-files.yaml
+  s_4f769a9d7c1ae5::t_bf2da98be28326 78,104,138,160,180,208
+apps/bcs/api-contracts/v1/shared.yaml
+  s_4f769a9d7c1ae5::t_bf2da98be28326 43
+  s_4f769a9d7c1ae5::t_b3a8c304b7451e 5-14
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/common/error.rs
+  s_4f769a9d7c1ae5::t_07fca3f3c9750b 51-54,57-58
+apps/bcs/api-contracts/v1/openapi/channel-conversations.yaml
+  s_4f769a9d7c1ae5::t_bf2da98be28326 30
+apps/bcs/api-contracts/v1/openapi/human.yaml
+  s_4f769a9d7c1ae5::t_bf2da98be28326 20
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/mod.rs
+  s_4f769a9d7c1ae5::t_07fca3f3c9750b 57
+apps/bcs/crates/adapters/http/bcs-api-http/tests/a2a_routes.rs
+  s_4f769a9d7c1ae5::t_f404c42b8df992 159-181
+apps/bcs/crates/auxiliary/bcs-network-tracing/src/lib.rs
+  s_4f769a9d7c1ae5::t_07fca3f3c9750b 12-15,28,61-63
+apps/gateway/configs/schemas/bcn.internal.openapi.json
+  s_4f769a9d7c1ae5::t_387d7540c1c5dd 1
+apps/bcs/api-contracts/v1/domain-models.yaml
+  s_4f769a9d7c1ae5::t_24bba2d8f0a1cb 460,479,498,517,536,1136,1155,1174,1202,1892,2197,2216,2235,2256,2275,2294,2313,2332,2351,2370,2389,2408,2427,2446,2466,2485,2504,2523,2542
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f939c427416d148ce52c2641a0a4fa3eeda0c783",
+  "prompts": {},
+  "sessions": {
+    "s_4f769a9d7c1ae5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22a64-1aae-77e2-82ff-26ded4ee111f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Zimin Zhang <zhangzimin.zzm@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,34 @@
+docs/specs/simulator-mcp-mocks.md
+  h_a129abc57ede46 43-52,57-63,65-66,74-78,120-126
+simulator/modules/mcp-real-proxy/README.md
+  h_a129abc57ede46 1-23,129-135,139-148
+simulator/modules/mcp-real-proxy/manifest/pod.yaml
+  h_a129abc57ede46 1,6-16,18-23,28,70,73-82,88-94
+simulator/modules/mcp-real-proxy/proxy/server.js
+  h_a129abc57ede46 1,3-15,18,27-30,107-150,152-155,160-198,296-298,310-326,337,341,383-414,419,429,436-438,444-562
+simulator/modules/mcp-real-proxy/tests/selftest.sh
+  h_a129abc57ede46 4-18,20-22,27-28,32,75-121,126-127,153,158-180,182-196,238-251,266-267,279
+simulator/modules/mock-services/README.md
+  h_a129abc57ede46 190-204,220,223-225,229-239
+simulator/modules/mock-services/config/seed.json
+  h_a129abc57ede46 63,79-156,163
+simulator/modules/mock-services/mock_services/services/mcp_fixture.py
+  h_a129abc57ede46 9-20,31-36,39-45,47,49-53,142-150,152-153,164,167-171,209,332,335-338,347,349,355,358-359,371-374,386,388-389
+simulator/modules/mock-services/mock_services/services/mcp_server.py
+  h_a129abc57ede46 216-219,222-223
+simulator/modules/mock-services/tests/unit/test_mcp.py
+  h_a129abc57ede46 49,51-52,56-58,61,177,182,184,186-187,229-233,236-254,258,265-266,269,304-305,308-313,324-326,329,335,340-344,359,380,388,390,409-412,414-420,431-433,435,439
+simulator/scripts/mcp-manage.sh
+  h_a129abc57ede46 2,4-14,17-20,27-30,37-40,49,114-127,130,133-135,139-143,146-147,151-153,158-160,165,168,173,181-190,193,195,208-232,237,241-243,246-257
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "92ead1b59587e5f757e5400b4bb3745e7051a5fd",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

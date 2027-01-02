@@ -1,0 +1,16 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/evolve-artifact-stores.ts
+  h_7a798d84ef6599 1-44
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_7a798d84ef6599 127,620-621
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "1bc73ed7225d74a856707032a05af808b89d0213",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

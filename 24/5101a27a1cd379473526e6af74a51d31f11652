@@ -1,0 +1,22 @@
+apps/backend/tests/corp/di/test_managed_cli_integration.py
+  s_0813b48e77b64d::t_ef8196ec47cb42 18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "245101a27a1cd379473526e6af74a51d31f11652",
+  "prompts": {},
+  "sessions": {
+    "s_0813b48e77b64d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fc0-2b63-7cf1-8944-439383bf051f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1fb44911b6bf2d": 2
+  }
+}

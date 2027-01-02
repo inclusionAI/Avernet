@@ -1,0 +1,31 @@
+apps/bcs/crates/services/bcs-bot/tests/agent_code_column_lookup.rs
+  s_5f70a341172263::t_0cdc53d8409976 5-7,222-224,439-443
+  s_5f70a341172263::t_d6cbc3c750f5d5 444
+apps/bcs/docs/agent-code-column-lookup-rollout.md
+  s_5f70a341172263::t_ff88ccb54aef6a 78-97,99,102,106-107,110-113,115-118,120-123,127-131,133,137-138,140,144,147,151-152,156-159,161-164,166-170,174-178,180,184-186,188,192,194-196,201,204-205,208-209,213-214,217,220,223,226-227,231,236-237,241,244
+  s_5f70a341172263::t_0cdc53d8409976 108-109,119,136,153-155,165,183,206-207,215-216,228-230,238-240
+apps/bcs/crates/tools/bcs-admin/src/migrate_mysql_chain_tests.rs
+  s_5f70a341172263::t_0cdc53d8409976 19-21,244
+apps/bcs/crates/services/bcs-bot-store/tests/support/agent_code_backfill.rs
+  s_5f70a341172263::t_cba7c02be1c4ac 2,53,59-62
+  s_5f70a341172263::t_0cdc53d8409976 1,3-52,54-58,63-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "70766f58e2bbe991c81416188343779c18900086",
+  "prompts": {},
+  "sessions": {
+    "s_5f70a341172263": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c70b-d708-7051-81b6-6c6da8092e37",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_cba7c02be1c4ac": 1
+  }
+}

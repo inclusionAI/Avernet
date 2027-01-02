@@ -1,0 +1,63 @@
+apps/bcs/crates/tools/bcs-admin/src/migrate_regression_tests.rs
+  s_ea7cb3c2146cdd::t_b62dcb24db793e 6-7
+  s_ea7cb3c2146cdd::t_38c6e795d823c9 124
+apps/bcs/crates/tools/bcs-admin/src/migrate_016_tests.rs
+  s_ea7cb3c2146cdd::t_bc90a70ddafe29 15
+apps/bcs/crates/tools/bcs-admin/src/migrate.rs
+  s_ea7cb3c2146cdd::t_d2d0ae5974aac7 935
+  s_ea7cb3c2146cdd::t_edaf053295b942 735-739
+  s_ea7cb3c2146cdd::t_d1b5ee2b31d446 869-876
+  s_ea7cb3c2146cdd::t_0c7ab196a8bb9e 168-172
+  s_ea7cb3c2146cdd::t_49b0d2267df6d5 898-899
+  s_ea7cb3c2146cdd::t_b6376c3c116f09 77-85
+  s_ea7cb3c2146cdd::t_e707f6912a42c6 756-759
+  s_ea7cb3c2146cdd::t_a0fc328e3c7071 100,105-114,117,126-127
+  s_ea7cb3c2146cdd::t_655f8ddc849dc4 861-868,877-897,900-934,936-983
+apps/bcs/crates/tools/bcs-admin/src/migrate/tests.rs
+  s_ea7cb3c2146cdd::t_d5eaf5a027e99a 438-495
+  s_ea7cb3c2146cdd::t_8d27612efce835 29
+apps/bcs/crates/tools/bcs-admin/src/migrate_fixed_loop_tests.rs
+  s_ea7cb3c2146cdd::t_0e4bc782c2efcc 30
+apps/bcs/crates/tools/bcs-admin/src/migrate_human_input_index_tests.rs
+  s_ea7cb3c2146cdd::t_5cd6dd5eccbd52 14
+apps/bcs/crates/tools/bcs-admin/src/migrate_mysql_chain_tests.rs
+  s_ea7cb3c2146cdd::t_364bfac48b5e3c 376-395
+  s_ea7cb3c2146cdd::t_4da4fa5216f869 62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "48f96d765cf3ddc66fad97113d5cfdd895d78fe5",
+  "prompts": {},
+  "sessions": {
+    "s_ea7cb3c2146cdd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "17d5ae06-bcd8-4bf2-ab3a-79675323f714",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0c7ab196a8bb9e": 1,
+    "t_0e4bc782c2efcc": 1,
+    "t_364bfac48b5e3c": 1,
+    "t_38c6e795d823c9": 1,
+    "t_49b0d2267df6d5": 1,
+    "t_4da4fa5216f869": 1,
+    "t_5cd6dd5eccbd52": 1,
+    "t_655f8ddc849dc4": 1,
+    "t_8d27612efce835": 1,
+    "t_948192eff2b525": 1,
+    "t_a0fc328e3c7071": 1,
+    "t_b62dcb24db793e": 1,
+    "t_b6376c3c116f09": 1,
+    "t_bc90a70ddafe29": 1,
+    "t_d1b5ee2b31d446": 1,
+    "t_d2d0ae5974aac7": 1,
+    "t_d5eaf5a027e99a": 1,
+    "t_e707f6912a42c6": 1,
+    "t_edaf053295b942": 1
+  }
+}

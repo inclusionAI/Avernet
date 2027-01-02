@@ -1,0 +1,32 @@
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/main.rs
+  s_77838c58e8255d::t_2596624e3cf762 62-66,69-71
+  s_77838c58e8255d::t_c628858c797b02 67-68
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_77838c58e8255d::t_2596624e3cf762 88-95
+apps/agentclawscs/docker/bcnworker/scripts/admin/bin/preStop.sh
+  s_77838c58e8255d::t_2596624e3cf762 1-30
+apps/agentclawscs/docker/bcnworker/Dockerfile
+  s_77838c58e8255d::t_2596624e3cf762 9,11-12
+apps/agentclawscs/docker/bcnworker/scripts/admin/bin/start.sh
+  s_77838c58e8255d::t_45dd5b92d9cb8a 6-7
+apps/bcs-internal/.aci/bcs-worker-build.aci.yml
+  s_77838c58e8255d::t_e55a85e8ef0592 44
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/shutdown_hook.rs
+  s_77838c58e8255d::t_2c6fceaa3ba8a2 1-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "099658ca1353c7f7345a4bb656cc8e04de036ed1",
+  "prompts": {},
+  "sessions": {
+    "s_77838c58e8255d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a210a1-5473-7400-8d2d-910b5e8261e8",
+        "model": "lingyuan/gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

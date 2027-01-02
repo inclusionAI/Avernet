@@ -1,0 +1,44 @@
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilityMembers.tsx
+  s_4da4d519b1ebe5::t_8fe411d7990dd5 225-226
+  s_4da4d519b1ebe5::t_c7e5eb315e4259 18,63,107,208,224
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilitySetManager.tsx
+  s_4da4d519b1ebe5::t_c7e5eb315e4259 216-218
+  s_4da4d519b1ebe5::t_8fe411d7990dd5 223
+apps/frontend-nextgen/test/components/BotWorkshop/CapabilitySetManager.cli.test.tsx
+  s_4da4d519b1ebe5::t_8ecdf0c4b6a96b 178,180-185,239-240,242-256
+  s_4da4d519b1ebe5::t_c7e5eb315e4259 241
+  s_4da4d519b1ebe5::t_c76d102b398fd1 257
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilitySetPicker.tsx
+  s_59cb022e2981ea::t_d069ac80b73b30 45-60
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CliMarketPicker.tsx
+  s_59cb022e2981ea::t_a2832903c1ed5a 81-82,129,133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "3685f724290842559be374a890d0c9af1c119081",
+  "prompts": {},
+  "sessions": {
+    "s_4da4d519b1ebe5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2821b-3cfa-70c3-9f24-1ce3a99a53d6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_59cb022e2981ea": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27dfa-3c8c-7761-83cd-1fcd077474ae",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_8ecdf0c4b6a96b": 1,
+    "t_8fe411d7990dd5": 1,
+    "t_c7e5eb315e4259": 1
+  }
+}

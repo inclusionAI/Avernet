@@ -1,0 +1,31 @@
+apps/backend/src/agentclaw/community/core/knowledge_management/README.md
+  s_752e31c1ce4812::t_9dfd5c722a211b 315-320
+apps/backend/tests/community/knowledge_management/test_suggested_queries_http.py
+  s_752e31c1ce4812::t_074ef59e2a080f 25,35-39,58-107,147,153-154
+apps/backend/src/agentclaw/community/adapters/http/knowledge_management/content_router.py
+  s_752e31c1ce4812::t_db2a767ae2d092 37,59-61
+  s_752e31c1ce4812::t_9dfd5c722a211b 3,9-10,38,62-84,87-89,96-98
+apps/backend/src/agentclaw/community/adapters/http/knowledge_management/content_schemas.py
+  s_752e31c1ce4812::t_9dfd5c722a211b 6-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "898329e4480c50d0e5ddea6163db503adcce275d",
+  "prompts": {},
+  "sessions": {
+    "s_752e31c1ce4812": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c13d-6fd0-7e91-bc1a-5e29fbfa40c7",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "qiaoyifan <28057829+qiaoyifan@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_074ef59e2a080f": 2,
+    "t_9dfd5c722a211b": 2,
+    "t_db2a767ae2d092": 2
+  }
+}

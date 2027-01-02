@@ -1,0 +1,27 @@
+apps/backend/docs/openapi-v1/README.md
+  s_59cb022e2981ea::t_866750349fa9cd 1994
+apps/backend/docs/openapi-v1/README.zh-CN.md
+  s_59cb022e2981ea::t_fe9eace30ffecf 981
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/deprecated/__init__.py
+  s_59cb022e2981ea::t_3454c939461917 117-122,128
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/middleware.py
+  s_59cb022e2981ea::t_ebb124adbefa1e 19-20,35,147
+apps/backend/tests/community/adapters/http/openapi_v1/test_deprecation_headers.py
+  s_59cb022e2981ea::t_595fccdbfeb008 25,38,42,57,71,90,101-117,132,191,246
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "95c3e50606e0e011654fe292f45add22e478a0ea",
+  "prompts": {},
+  "sessions": {
+    "s_59cb022e2981ea": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27dfa-3c8c-7761-83cd-1fcd077474ae",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,53 @@
+apps/backend/src/agentclaw/community/adapters/http/rsi.py
+  s_0c2c33cfe0f596::t_a8c48f193994c3 89-104,114,229,234,240
+apps/backend/src/agentclaw/community/core/evolution_runs/README.md
+  s_0c2c33cfe0f596::t_132d3653dc0910 27-28
+apps/backend/src/agentclaw/community/core/evolution_runs/baas_eval_env_runtime.py
+  s_0c2c33cfe0f596::t_ab897018406f7d 13,137-138,140,147,196-197,248-249
+apps/backend/src/agentclaw/community/core/evolution_runs/control/README.md
+  s_0c2c33cfe0f596::t_d2064fde807f8a 157-206
+apps/backend/src/agentclaw/community/core/evolution_runs/control/bot_catalog.py
+  s_0c2c33cfe0f596::t_76e2dd7da8f91d 1-223
+apps/backend/src/agentclaw/community/core/evolution_runs/control/bot_evaluation.py
+  s_0c2c33cfe0f596::t_5440da2784fd0f 34-35,109-110,147-152,159,167-169,182-186,219-263,276,282,429-434,484,487,534-536,538-540
+apps/backend/src/agentclaw/community/core/evolution_runs/control/bot_judge.py
+  s_0c2c33cfe0f596::t_1b0515441b47a3 1-58
+apps/backend/src/agentclaw/community/core/evolution_runs/control/policy.py
+  s_0c2c33cfe0f596::t_a727ee359bd394 33-34
+apps/backend/src/agentclaw/community/core/evolution_runs/control/review.py
+  s_0c2c33cfe0f596::t_73abbccd611297 25-34,36
+apps/backend/src/agentclaw/community/core/evolution_runs/control/service.py
+  s_0c2c33cfe0f596::t_12f5fdac52ccec 16,24,178-184,287-288
+apps/backend/src/agentclaw/community/core/evolution_runs/control/submissions.py
+  s_0c2c33cfe0f596::t_583f2165fe6d8c 13,68,73-74,258,268,288-290,339,341,343-344
+apps/backend/src/agentclaw/community/core/evolution_runs/control/views.py
+  s_0c2c33cfe0f596::t_8938f26d62e9b8 225-230,233-236,296-303,339-349
+apps/backend/tests/community/core/evolution_runs/test_bot_evaluation.py
+  s_0c2c33cfe0f596::t_beca83f18249c1 185-186,218,230-234,269-270,295-336,338,343,360-392
+apps/backend/tests/community/core/evolution_runs/test_mounted_http.py
+  s_0c2c33cfe0f596::t_081862a0e94362 167,199,479-481,497-500,915-1112
+apps/evolution/scripts/README.md
+  s_0c2c33cfe0f596::t_97afc645090d50 38-55
+apps/evolution/scripts/mt_bench_input.py
+  s_0c2c33cfe0f596::t_0bec973487c628 1-47
+apps/gateway/configs/schemas/bots.openapi.json
+  s_0c2c33cfe0f596::t_4246e3d282b94c 130547-130922
+apps/gateway/tests/unit/config/test_rsi_routes.py
+  s_0c2c33cfe0f596::t_6adbd99367d3c0 43-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "4d996cdaa00ed907d0d2c84f704a6586ee414944",
+  "prompts": {},
+  "sessions": {
+    "s_0c2c33cfe0f596": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28886-39ee-7ab3-b3a3-338a6263cf8c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+apps/backend/src/agentclaw/community/core/repository/implementations/task/todos/todo_repository.py
+  h_059e888e5e4e82 446-447,450-454,456,462-470
+apps/backend/src/agentclaw/community/core/repository/protocols/task/todos.py
+  h_059e888e5e4e82 83-84,86-99
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_059e888e5e4e82 20-53,400,434,457
+apps/backend/src/agentclaw/community/core/task/todos/resource_control.py
+  h_059e888e5e4e82 1-63
+apps/backend/src/agentclaw/community/core/task/todos/scheduler.py
+  h_059e888e5e4e82 21,39,45,106,144-198
+apps/backend/src/agentclaw/community/di/modules/task/todo_bindings.py
+  h_059e888e5e4e82 52-54,136,212,750,752-753
+apps/backend/tests/community/core/task/todos/test_todo_resource_control.py
+  h_059e888e5e4e82 1-147
+apps/backend/tests/community/core/task/todos/test_todo_scheduler.py
+  h_059e888e5e4e82 73-76,78-82,138-142,185,211,229,246,266,276,285,295,319-337
+apps/backend/tests/community/di/test_task_todo_bindings.py
+  h_059e888e5e4e82 37-45,408-431
+apps/backend/tests/community/repository/task/todos/test_todo_resource_scheduling.py
+  h_059e888e5e4e82 1-297
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2fe36089b28c32632e5e185225ac56df42819ab5",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

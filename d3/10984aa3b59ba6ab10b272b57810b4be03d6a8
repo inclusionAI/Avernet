@@ -1,0 +1,40 @@
+simulator/docs/bcs-e2e.md
+  h_61281d7158529e 196-254,293-295
+simulator/AGENTS.md
+  h_61281d7158529e 1655-1661
+simulator/scripts/tests/test_bcs_e2e_coverage.py
+  h_61281d7158529e 1-233
+simulator/modules/bcs/docker/coverage-build.sh
+  h_61281d7158529e 1-19
+simulator/modules/bcs/docker/Dockerfile
+  h_61281d7158529e 61-63,67-74,77-78,83,114-115,123-133,200-202
+simulator/scripts/tests/test_bcs_e2e_oneclick.py
+  h_61281d7158529e 142,153,157,172-177
+simulator/modules/bcs/docker/coverage-runtime.py
+  h_61281d7158529e 1-57
+simulator/scripts/bcs-e2e-run.sh
+  h_61281d7158529e 23,427-432,745,748,759-765
+simulator/modules/bcs/docker/coverage-report.py
+  h_61281d7158529e 1-64
+simulator/scripts/cluster-common.sh
+  h_61281d7158529e 2170-2173
+simulator/scripts/bcs_e2e_coverage.py
+  h_61281d7158529e 1-140
+simulator/scripts/bcs_e2e_isolated.py
+  h_61281d7158529e 26,292-293,321-323,376-377,380-394,397-406
+simulator/build-inputs.json
+  h_61281d7158529e 94,105-108,129,133
+simulator/scripts/tests/test_build_receipt.py
+  h_61281d7158529e 300-303,328-337,339,343,355,361
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d310984aa3b59ba6ab10b272b57810b4be03d6a8",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

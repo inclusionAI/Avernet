@@ -1,0 +1,18 @@
+apps/backend/src/agentclaw/community/core/service_bot/services/baas_service.py
+  h_9d7cfd405752f5 111-138,1145-1147,1324-1326,1441,1444-1446,1650,1653-1655,1729,1732-1734,2124-2125,2128-2130,2214,2217-2219,2275-2276,2279-2281,2431,2440-2442,2640-2642,2645,2647,2653,2737,2740-2742,2787-2788,2791-2793,2951,2954-2956,3342,3345-3347,3402,3405-3407,3482,3485-3487,3627,3714-3716,4431,4434-4436,4628,4631-4633
+apps/backend/tests/community/core/service_bot/services/test_baas_service_html_sanitize.py
+  h_9d7cfd405752f5 1-83
+apps/backend/tests/community/core/service_bot/services/test_baas_service_ws_info_logging.py
+  h_9d7cfd405752f5 224-281
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "eb10ae1e091a962870fc378dc0efdb0a0b9d930f",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

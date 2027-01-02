@@ -1,0 +1,22 @@
+simulator/modules/backend/config/application-local-k8s.yaml
+  s_6a65e1215daa61::t_1a86fff9e50835 351-355,358-359,362
+  s_6a65e1215daa61::t_dd606cabe22dc0 349-350,356-357,360-361
+simulator/modules/backend/manifest/pod.yaml
+  s_6a65e1215daa61::t_a2bf257dfc3e72 251-258
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f4a44b89cbdd6da34c7bf09e2d97584ad4f73e0c",
+  "prompts": {},
+  "sessions": {
+    "s_6a65e1215daa61": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "432eb123-20cf-43d5-ba1d-2bb5a3a95c38",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

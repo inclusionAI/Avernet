@@ -1,0 +1,84 @@
+apps/frontend-nextgen/test/components/Workspace/ChatPanel/BotModelSelector.test.tsx
+  s_6b98ab0ee037d8::t_5c928340488a35 80
+  s_6b98ab0ee037d8::t_09af35768781e0 78-79,81-87
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotModels.ts
+  s_6b98ab0ee037d8::t_441af119b4fb43 47
+  s_6b98ab0ee037d8::t_49a54f20c3c331 12-13
+  s_6b98ab0ee037d8::t_1a4e51c3681f8a 80-95,98,101
+apps/frontend-nextgen/src/shell/AppSidebar.tsx
+  s_5af1f866d3f39e::t_de805a6bdff5b3 127-132,134-146
+  s_5af1f866d3f39e::t_a5f875fe6514e7 4
+apps/frontend-nextgen/test/pages/Workspace/hooks/useBotModels.test.tsx
+  s_6b98ab0ee037d8::t_4f9e29dbc97699 47
+  s_6b98ab0ee037d8::t_b9dc6ed0b995d8 143
+  s_6b98ab0ee037d8::t_16f5a3564bf341 15
+  s_6b98ab0ee037d8::t_b3e96fbc22db0f 115,117
+  s_6b98ab0ee037d8::t_d897703bb35e7e 139-140
+  s_6b98ab0ee037d8::t_1983e17127ea83 112,116,128,131,133-138,141-142,144-153
+  s_6b98ab0ee037d8::t_5e9cee9c5de862 129-130,132
+  s_6b98ab0ee037d8::t_68b12a438758c3 154-155
+apps/frontend-nextgen/src/components/Workspace/ChatPanel/BotModelSelector.tsx
+  s_6b98ab0ee037d8::t_254a48831112a0 6,13-14,20,29,34,40-44
+  s_6b98ab0ee037d8::t_c49f5a761a5813 139-141,148
+apps/frontend-nextgen/test/pages/Workspace/components/ResizableWorkspaceSidebar.test.tsx
+  s_5af1f866d3f39e::t_e766dba7db73f8 96
+  s_5af1f866d3f39e::t_d8a32d53ba4dba 90,114
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatPanel.tsx
+  s_6b98ab0ee037d8::t_3fa24b3d76d8f6 448
+apps/frontend-nextgen/src/pages/Workspace/components/ResizableWorkspaceSidebar.tsx
+  s_5af1f866d3f39e::t_7de9c2fbafb5e5 281
+  s_5af1f866d3f39e::t_3dee5b2794f67a 242,244
+  s_5af1f866d3f39e::t_a28ee3bc34ebba 275
+apps/frontend-nextgen/src/global.css
+  s_5af1f866d3f39e::t_9aede5e028b81c 23-45
+  s_6b98ab0ee037d8::t_3cc2745feef350 22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "4efac93f00b69c068fad0792d66b946f1fa507ce",
+  "prompts": {},
+  "sessions": {
+    "s_5af1f866d3f39e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2c187a20-fa11-46f1-be43-1d1ac2cb57cd",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_6b98ab0ee037d8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0f0f4c6e-b429-462d-9393-726b8782fc5e",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_09af35768781e0": 2,
+    "t_16f5a3564bf341": 2,
+    "t_1983e17127ea83": 2,
+    "t_1a4e51c3681f8a": 2,
+    "t_254a48831112a0": 2,
+    "t_3dee5b2794f67a": 2,
+    "t_3fa24b3d76d8f6": 3,
+    "t_441af119b4fb43": 2,
+    "t_49a54f20c3c331": 2,
+    "t_4f9e29dbc97699": 2,
+    "t_5c928340488a35": 2,
+    "t_5e9cee9c5de862": 2,
+    "t_7de9c2fbafb5e5": 2,
+    "t_9aede5e028b81c": 3,
+    "t_a28ee3bc34ebba": 2,
+    "t_a5f875fe6514e7": 3,
+    "t_b3e96fbc22db0f": 2,
+    "t_b9dc6ed0b995d8": 2,
+    "t_c49f5a761a5813": 2,
+    "t_d897703bb35e7e": 2,
+    "t_d8a32d53ba4dba": 2,
+    "t_de805a6bdff5b3": 3,
+    "t_e766dba7db73f8": 2
+  }
+}

@@ -1,0 +1,24 @@
+apps/backend/tests/community/endpoints/test_legacy_resource_reads.py
+  s_42bbb8a8fc72a0::t_4623e0f0b5a9ed 482-505
+apps/backend/src/agentclaw/community/adapters/http/resources/legacy_storage.py
+  s_42bbb8a8fc72a0::t_77d61ae8a7eba6 74-78,81-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ea0c867a3953650d08a80077a6392c210c0b1ea5",
+  "prompts": {},
+  "sessions": {
+    "s_42bbb8a8fc72a0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c1ca9d13-1ea4-4fd7-b262-2f1fd86e8094",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4623e0f0b5a9ed": 1
+  }
+}

@@ -1,0 +1,14 @@
+apps/frontend-nextgen/config/config.ts
+  h_d4c664c87f7cc5 89-105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bf12b194eba42eee5e5c5f51a01042f3722450f3",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

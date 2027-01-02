@@ -1,0 +1,94 @@
+singlebox/ci/tests/test_singlebox_coverage_workflow.py
+  s_358a1c1304983b::t_2ebc4746d6b4c0 213-225
+singlebox/ci/tests/test_singlebox_acceptance_orchestration.py
+  s_358a1c1304983b::t_2ebc4746d6b4c0 79-83
+singlebox/ci/tests/test_singlebox_parallel_pipeline.py
+  s_358a1c1304983b::t_eba70d642a4eac 167-168
+apps/bcs/scripts/e2e_coverage.sh
+  s_358a1c1304983b::t_50825ea9ceda27 43-47,141,145-146,296,324-325,331,333,336,372-375,378-389,401-412,427-429,527,543-544,553,560-561,567,578,608
+  s_358a1c1304983b::t_d0b166b9ed07d5 371,390-400,423-425
+singlebox/ci/bcs_coverage_prebuild.py
+  s_74232a33e3e566::t_b0ca0f803d3d4d 37-40
+  s_cbbdfc674f4367::t_d9aeda25a4f9a0 33-36,41-42,63
+  s_74232a33e3e566::t_fb1699e1d0f781 1-32,43-62,64-80
+  s_74232a33e3e566::t_819c3d480ffdee 81
+singlebox/modules/bcs.sh
+  s_74232a33e3e566::t_c860057c72424e 758-761,782-784
+.github/workflows/singlebox-coverage.yml
+  s_358a1c1304983b::t_50825ea9ceda27 242,249
+singlebox/ci/tests/test_singlebox_e2e_phases.py
+  s_358a1c1304983b::t_a78ecc66b5ef34 99
+  s_358a1c1304983b::t_2ebc4746d6b4c0 134-216
+singlebox/ci/singlebox_coverage.sh
+  s_74232a33e3e566::t_fb1699e1d0f781 32,71-97,328-329,346-356,360,363,370,375-377,391-395
+  s_358a1c1304983b::t_50825ea9ceda27 458-459,520,551,559,562,571,574,583-585,595
+  s_74232a33e3e566::t_12053d923ff38c 31
+singlebox/ci/tests/test_singlebox_startup_parallel.py
+  s_cbbdfc674f4367::t_dbbc2dc3c39de9 1-275,285,287,343,371,373,379-382,387-388,392-393,399,412,422-423,429-434,436-437,441-443,447,450,453,455-457
+  s_cbbdfc674f4367::t_68f9c6310cc5c3 276-278,282-284
+  s_cbbdfc674f4367::t_f48333b5ec5f9c 286
+  s_cbbdfc674f4367::t_39caad2080b8a3 288-290,340-342
+  s_cbbdfc674f4367::t_eca7364ce5882c 344-346,368-370
+  s_cbbdfc674f4367::t_bbec3370114863 372
+  s_cbbdfc674f4367::t_04776b4ec3af0b 374-378
+  s_cbbdfc674f4367::t_4148138a750230 383-386
+  s_cbbdfc674f4367::t_4ab2499fdb3fc7 389-391
+  s_cbbdfc674f4367::t_d13aea198f9183 394-398
+  s_cbbdfc674f4367::t_4a58134ec03f3a 400-402,409-411
+  s_cbbdfc674f4367::t_f1de5010b1c2ef 413-415,419-421
+  s_cbbdfc674f4367::t_8db21ba1768331 424-428
+  s_cbbdfc674f4367::t_2bb484d24a559c 435
+  s_cbbdfc674f4367::t_987322dde2134c 438-440
+  s_cbbdfc674f4367::t_50d2a4b43cdcf5 444-446
+  s_cbbdfc674f4367::t_c5298fe790b78a 448-449
+  s_cbbdfc674f4367::t_d4b0975bd46b60 451-452
+  s_cbbdfc674f4367::t_5d083f48d2343e 454
+  s_cbbdfc674f4367::t_c0e49f979f00ad 458
+singlebox/verity/test_singlebox_coverage_gate.sh
+  s_74232a33e3e566::t_fb1699e1d0f781 27
+  s_cbbdfc674f4367::t_2e2b9674fc4961 286,343,368,397,429,465,498,514,549,569
+apps/bcs/scripts/start_bcs_bots.sh
+  s_cbbdfc674f4367::t_d9aeda25a4f9a0 611,627,644,665,686-691
+  s_cbbdfc674f4367::t_f478d6d25a5a0d 608-610
+  s_cbbdfc674f4367::t_f570b47ac3d6b3 612-614,624-626
+  s_cbbdfc674f4367::t_b21f9b14a2c26a 628-630,641-643
+  s_cbbdfc674f4367::t_a70a8cfd250ab6 645-647,662-664
+  s_cbbdfc674f4367::t_25e06d3ee07ebe 666-668,683-685
+  s_cbbdfc674f4367::t_3bc2f71e7f74ae 692-694
+singlebox/modules/bcs_coverage.sh
+  s_74232a33e3e566::t_c860057c72424e 1-111
+singlebox/singlebox.sh
+  s_74232a33e3e566::t_c860057c72424e 510,723-726,854-856
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a5126ae1a502ed75381196a1cd8d19929aaaf887",
+  "prompts": {},
+  "sessions": {
+    "s_358a1c1304983b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273a6-b12b-72d3-b981-b0537ab48368",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": null
+    },
+    "s_74232a33e3e566": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2737d-727a-7d80-bd69-65a18be75ba9",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": null
+    },
+    "s_cbbdfc674f4367": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27381-c25b-7091-a37f-9bfcb3c0af5d",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": null
+    }
+  }
+}

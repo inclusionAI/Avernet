@@ -1,0 +1,30 @@
+autocoding/skills/teamclaw-cdo-patrol/SKILL.md
+  h_56e8fcc64455cc 57
+autocoding/skills/teamclaw-cdo-patrol/assets/coordination.example.json
+  h_56e8fcc64455cc 10-19,22-33
+autocoding/skills/teamclaw-cdo-patrol/references/coordination.md
+  h_56e8fcc64455cc 11,31-34
+autocoding/skills/teamclaw-cdo-patrol/references/workspace-layout.md
+  h_56e8fcc64455cc 36,39-68
+autocoding/skills/teamclaw-cdo-patrol/scripts/coordinate.py
+  h_56e8fcc64455cc 31-33,55-56
+autocoding/skills/teamclaw-cdo-patrol/scripts/patrollib/common.py
+  h_56e8fcc64455cc 1,8,54-81,83,85-93
+autocoding/skills/teamclaw-cdo-patrol/scripts/patrollib/sessions.py
+  h_56e8fcc64455cc 104-108
+autocoding/skills/teamclaw-cdo-patrol/scripts/patrollib/workspace.py
+  h_56e8fcc64455cc 1,9-13,16,31-91,219,235-281
+autocoding/skills/teamclaw-cdo-patrol/tests/test_workspace.py
+  h_56e8fcc64455cc 345,347-357,361-490
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "7a626c83b1aa54a2264fefc3cb7a3d0ba7c35f14",
+  "prompts": {},
+  "humans": {
+    "h_56e8fcc64455cc": {
+      "author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,79 @@
+singlebox/modules/bcs_bots.sh
+  s_4dfa9204adeb39::t_a600583a3ba896 34
+singlebox/modules/all.sh
+  s_4dfa9204adeb39::t_5bb70d3277e831 237
+singlebox/modules/claude_relays.sh
+  s_4dfa9204adeb39::t_aa52597612dc09 239,246-255
+singlebox/modules/bots_manifest.sh
+  s_4dfa9204adeb39::t_0af5063d5d306e 150-161,174,191-201,398-406
+  s_1fa51ce7f12c7f::t_2b06d6cf2dc762 407-408
+apps/bcs/scripts/e2e-test/cli-stories.sh
+  s_4dfa9204adeb39::t_4139ee28db4202 67,69-70,74-86,284-286,290-300,302
+apps/bcs/scripts/e2e-test/stories_provider_collaboration.sh
+  s_4dfa9204adeb39::t_a844b9ef6cc0fd 64-65,67-79,256-257,260-268,270-271,545-546,548-560
+apps/bcs/scripts/bcs_bots/plugin.sh
+  s_4dfa9204adeb39::t_807c6884012729 10-13,18-21,23,41
+docs/quick-start.md
+  s_4dfa9204adeb39::t_bce9262091022d 255-267
+singlebox/modules/bcsfuse.sh
+  s_4dfa9204adeb39::t_86460a83de2c89 416-434
+apps/bcs/scripts/ci/tests/test_legacy_bot_cleanup.py
+  s_4dfa9204adeb39::t_67b22133c22ef2 291-313,318-321,324-325
+  s_4dfa9204adeb39::t_4ee1db130d83d3 314-317,322-323
+singlebox/modules/bots.sh
+  s_4dfa9204adeb39::t_4d993186f7942a 84,86,91-96,211-213,218,225-226,228,235-236,242-244,246,397-400,405-406,412-418,420-424,431-452,477,483,486-502,504-505,509-510,513,517-520,522-523,526-528,531-553,556-560,565,567-570,587-591,870,1024-1031,1035-1038,1046-1048
+apps/bcs/scripts/e2e-test/cli_error_paths_story.sh
+  s_4dfa9204adeb39::t_924528755c981e 307-309,312-323,326,399-401,404-415,417
+singlebox/env/utils.sh
+  s_4dfa9204adeb39::t_736839509a556d 255-256,268-270,273-282,289,299,329-335,338-341,343
+docs/quick-start.zh-CN.md
+  s_4dfa9204adeb39::t_77847238ad851d 206-215
+singlebox/modules/claude_bots.sh
+  s_4dfa9204adeb39::t_528b2295ab7fdd 219,236-252
+singlebox/modules/hybrid.sh
+  s_4dfa9204adeb39::t_a98926dfe63250 535,549-561
+apps/bcs/scripts/e2e-test/stories.sh
+  s_4dfa9204adeb39::t_70b76c06ebb764 431-432,434-446,573,575,578-590,711,713,715-727
+singlebox/verity/test_singlebox_cleanup.py
+  s_4dfa9204adeb39::t_150f24c1964636 23,33-34
+  s_4dfa9204adeb39::t_0ee8d1650f9bb6 899-1234
+apps/bcs/scripts/ci/tests/test_bot_fixture.sh
+  s_4dfa9204adeb39::t_1aa6ee86d59506 337-338,421,423
+  s_4dfa9204adeb39::t_1e2133946871f4 52-53,332-336,339-349,422,424-425
+singlebox/singlebox.sh
+  s_4dfa9204adeb39::t_57ce6c20f16581 513-514
+singlebox/standalone.sh
+  s_4dfa9204adeb39::t_be6e016e0a59ce 34
+singlebox/modules/bcs.sh
+  s_4dfa9204adeb39::t_c24ac6e581bd28 797-816,821,878,880,893,902-904,921-922,924,930
+apps/bcs/scripts/start_bcs_bots.sh
+  s_4dfa9204adeb39::t_50a0680f3be9d4 253-259,261-271,938-940,956-958
+singlebox/modules/bcs_baas_provider.sh
+  s_4dfa9204adeb39::t_5a065388212cd6 342,350-353,356-358
+apps/bcs/scripts/e2e-test/bot_fixture.sh
+  s_4dfa9204adeb39::t_18ddefc7811373 192,210,253,285,300
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "ae4f13f4ccfd137f1ccabebd89b03f71a334eadb",
+  "prompts": {},
+  "sessions": {
+    "s_1fa51ce7f12c7f": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "8e008f5a-b5be-4c5b-9b84-6b4dd732a5cd",
+        "model": "gemini-4-neon-medium"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    },
+    "s_4dfa9204adeb39": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "f9219de7-36d0-4d16-832e-bcaf4097dd7d",
+        "model": "gemini-4-neon-medium"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}

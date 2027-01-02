@@ -1,0 +1,14 @@
+apps/backend/tests/community/core/bot_dormant/test_auto_governance_policy_and_lock.py
+  h_9d7cfd405752f5 291,297-298,303-305,330
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "83b989ba0574219dac53644b94bf4d2604d91f0a",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

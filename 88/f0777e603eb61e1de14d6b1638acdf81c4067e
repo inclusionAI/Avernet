@@ -1,0 +1,20 @@
+simulator/scripts/bcs-e2e-run.sh
+  h_61281d7158529e 570
+simulator/scripts/bcs_e2e_accounts.json
+  h_61281d7158529e 5,9-10,13-14,21
+simulator/scripts/bcs_e2e_accounts.py
+  h_61281d7158529e 51-62,64-68,70,72-76,80-89
+simulator/scripts/bcs_e2e_public_login.py
+  h_61281d7158529e 94-107,109-115,118-140,144-146,167-179,217-219,258
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "88f0777e603eb61e1de14d6b1638acdf81c4067e",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

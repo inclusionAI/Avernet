@@ -1,0 +1,31 @@
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_dc786aeea7a1c5::t_22748740817e5a 20
+apps/backend/tests/e2e/test_c2_readback_golden.py
+  s_dc786aeea7a1c5::t_f5284c2905609b 1-47,54-84,86-119,131-145,149-155,157,161-162,166-178,182,189-199,203-205,209-215
+  s_dc786aeea7a1c5::t_4ce9ca7829d85a 85,120-125,129-130
+  s_dc786aeea7a1c5::t_7ecfaea42b4f9c 48-53,146-148,158-160,163-165,179-181,183-188,200-202,206-208
+  s_dc786aeea7a1c5::t_7496b01b6ed66a 126-128,156
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "574d0d202617f945ed9adec6b10e1487007737bc",
+  "prompts": {},
+  "sessions": {
+    "s_dc786aeea7a1c5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27548-8d6e-75d1-b72b-03d81789d220",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_22748740817e5a": 1,
+    "t_4ce9ca7829d85a": 1,
+    "t_7496b01b6ed66a": 1,
+    "t_7ecfaea42b4f9c": 1,
+    "t_f5284c2905609b": 1
+  }
+}

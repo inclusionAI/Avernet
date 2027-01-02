@@ -1,0 +1,27 @@
+apps/baas/docs/adr/0020-exclusive-device-update.md
+  s_75f6c098b60728::t_8f16d0b7087e98 29-32
+apps/baas/tests/unit/adapters/web/test_bot_management_router.py
+  s_75f6c098b60728::t_3122a454f04cc8 2144-2191
+apps/baas/src/secbaas/community/adapters/web/routers/bot_service/management_router.py
+  s_75f6c098b60728::t_8f16d0b7087e98 621-633
+apps/backend/tests/community/core/service_bot/services/test_baas_service_http_methods.py
+  s_75f6c098b60728::t_3122a454f04cc8 532-558
+apps/backend/src/agentclaw/community/core/service_bot/services/baas_service.py
+  s_75f6c098b60728::t_8f16d0b7087e98 3103-3108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "634abf4aa5c100bc8ea9ab3d14ae3867ded037b4",
+  "prompts": {},
+  "sessions": {
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

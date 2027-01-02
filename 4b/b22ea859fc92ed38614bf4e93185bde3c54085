@@ -1,0 +1,34 @@
+apps/bcs/README.md
+  h_79ce6ccbd9fd24 249-251,254-256,258-260
+apps/bcs/migrations/README.md
+  h_79ce6ccbd9fd24 714-724,729,733
+apps/bcs/scripts/e2e-test/e2e.sh
+  h_79ce6ccbd9fd24 29-35
+apps/bcs/scripts/e2e-test/invitation_story.py
+  h_79ce6ccbd9fd24 14,18,20-23,36
+apps/bcs/scripts/e2e-test/recent_activity_sort_story.py
+  h_79ce6ccbd9fd24 17,23-27,43
+apps/bcs/scripts/local_principal_env.py
+  h_79ce6ccbd9fd24 6,28-37
+apps/bcs/scripts/start_bcs_bots.sh
+  h_79ce6ccbd9fd24 574-584
+apps/bcs/scripts/test_provider_e2e.sh
+  h_79ce6ccbd9fd24 145-149,155-156
+apps/gateway/scripts/test_live_bcs_forwarding.sh
+  h_79ce6ccbd9fd24 62-64
+singlebox/compat/bailian/e2e.py
+  h_79ce6ccbd9fd24 113-114
+singlebox/singlebox.sh
+  h_79ce6ccbd9fd24 323-329
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4bb22ea859fc92ed38614bf4e93185bde3c54085",
+  "prompts": {},
+  "humans": {
+    "h_79ce6ccbd9fd24": {
+      "author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+singlebox/verity/test_singlebox_bcs_runtime_config.sh
+  s_d9983e51f0a1b5::t_131e39f0cb8d48 201,203,205-206,211,215-217,219-220
+singlebox/modules/bcs_runtime_config.sh
+  s_d9983e51f0a1b5::t_131e39f0cb8d48 97,100-104,106,109-111,400
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "abc065a82a36359a6746b54b805af5d5eedb561a",
+  "prompts": {},
+  "sessions": {
+    "s_d9983e51f0a1b5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e1f-d066-7ae3-b4fd-2982bf86c99e",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_131e39f0cb8d48": 30
+  }
+}

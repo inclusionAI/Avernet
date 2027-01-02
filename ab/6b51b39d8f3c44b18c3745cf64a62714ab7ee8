@@ -1,0 +1,19 @@
+apps/backend/tests/corp/e2e/test_manifest_mcp_full_replace_flow.py
+  s_75f6c098b60728::t_b9805f9521e382 205-207,210-213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ab6b51b39d8f3c44b18c3745cf64a62714ab7ee8",
+  "prompts": {},
+  "sessions": {
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

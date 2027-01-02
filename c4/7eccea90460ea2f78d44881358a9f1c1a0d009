@@ -1,0 +1,37 @@
+apps/bcsfuse/docs/architecture/alipay-card-contract.md
+  s_c776def3c98393::t_5c842f5187b77f 60,67,71-73,76,79
+apps/bcsfuse/tests/deployment/test_zbcsfuse_runtime.py
+  s_c776def3c98393::t_07de37bc29e09c 232-234,236-237,258-260
+apps/bcsfuse/internal/zbcsfuse_internal/adapters/card_triple.py
+  s_c776def3c98393::t_07de37bc29e09c 6,12,26-28,32,34-35,46-47,49,51-56,58,60,129-136,138-141,156
+apps/bcsfuse/internal/bcsfuse_internal/bootstrap/zbcsfuse.py
+  s_c776def3c98393::t_07de37bc29e09c 97-99,344-348
+apps/bcsfuse/tests/alipay/test_card_triple.py
+  s_c776def3c98393::t_7157e2eb68ce05 34,85,89,96-98,102-103,105-106,113,115,117,122,126,136-138,144,146,149,200-206,210
+  s_c776def3c98393::t_07de37bc29e09c 44-48,90-93,99-101,141-143,168-173,191-195,207-209
+apps/bcsfuse/internal/zbcsfuse_internal/generated/card_management.proto
+  s_c776def3c98393::t_07de37bc29e09c 5
+apps/bcsfuse/internal/zbcsfuse_internal/generated/card_management_pb2_grpc.py
+  s_c776def3c98393::t_9d39a0f378c799 34,57,96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c47eccea90460ea2f78d44881358a9f1c1a0d009",
+  "prompts": {},
+  "sessions": {
+    "s_c776def3c98393": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254e2-451d-70c0-85fd-3d1d2af627ae",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_07de37bc29e09c": 14,
+    "t_5c842f5187b77f": 14,
+    "t_7157e2eb68ce05": 14
+  }
+}

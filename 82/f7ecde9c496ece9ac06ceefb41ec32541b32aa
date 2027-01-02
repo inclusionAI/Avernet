@@ -1,0 +1,32 @@
+apps/backend/tests/community/api/bot_management/test_router_part2.py
+  s_acc1984a8c197a::t_80fbc22192898f 481,487-491,546,566
+apps/backend/src/agentclaw/community/core/mcp/services/_defaults.py
+  s_acc1984a8c197a::t_33b9efcac94057 124-125,280-284
+apps/backend/tests/community/core/mcp/test_mcp_defaults_end_to_end.py
+  s_acc1984a8c197a::t_80fbc22192898f 101,187,236
+apps/backend/tests/community/core/mcp/test_defaults_per_engine.py
+  s_acc1984a8c197a::t_f51010a40c137f 70,78-79,178,258-259,271,273-317
+apps/backend/tests/community/core/mcp/services/test_sync_service.py
+  s_acc1984a8c197a::t_80fbc22192898f 498-502,576
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "82f7ecde9c496ece9ac06ceefb41ec32541b32aa",
+  "prompts": {},
+  "sessions": {
+    "s_acc1984a8c197a": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "46dde7b0-3c71-4eb8-9331-a59d1cf73685",
+        "model": "antchat/DeepSeek-V4.1-Flash-1214"
+      },
+      "human_author": "CapQing <honghu.hq@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_33b9efcac94057": 1,
+    "t_80fbc22192898f": 1,
+    "t_f51010a40c137f": 1
+  }
+}

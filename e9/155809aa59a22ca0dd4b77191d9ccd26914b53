@@ -1,0 +1,49 @@
+apps/bcs/crates/adapters/http/bcs-api-http/CONTEXT.md
+  s_1f855e42b9a323::t_663ce92ac84b0b 228-235
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/a2a/backfill.rs
+  s_1f855e42b9a323::t_f0a3a87e102b27 2,4,14-19,22-26,33
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/a2a/mod.rs
+  s_1f855e42b9a323::t_b4e0cc1ed02be4 17-18
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/mod.rs
+  s_1f855e42b9a323::t_c6040a4f4b0a65 56
+apps/bcs/crates/adapters/http/bcs-api-http/tests/agentcard_backfill.rs
+  s_1f855e42b9a323::t_e26a398be97c9e 18-19,27-30,74-83,133-141
+apps/bcs/crates/application/bcs-app-a2a-bot/CONTEXT.md
+  s_1f855e42b9a323::t_3ef1cc7c9679f4 151-153
+apps/bcs/crates/application/bcs-app-a2a-bot/src/backfill.rs
+  s_1f855e42b9a323::t_d800a67becfbe7 31-33
+apps/bcs/crates/application/bcs-app-a2a-bot/tests/conformance_agentcard_backfill.rs
+  s_1f855e42b9a323::t_35c1b5cc2c14f3 14,180,214-232,252,303,349,529,545
+apps/bcs/crates/service-api/bcs-service-api/src/application/a2a_bot.rs
+  s_1f855e42b9a323::t_c7de37ec039ac0 86-87
+apps/bcs/docs/bcsfuse-catalog.md
+  s_1f855e42b9a323::t_4ec3c7c6fc2a2b 94-95,97-101
+apps/bcs/docs/bot-provider-integration.md
+  s_1f855e42b9a323::t_653e2a08224ee5 112-126
+apps/bcs/docs/bot-provider-integration.zh-CN.md
+  s_1f855e42b9a323::t_5dd20355c3b9c1 113-124
+apps/bcs/scripts/adapters_endpoint_coverage.py
+  s_1f855e42b9a323::t_76165b7e4fd302 40-41,43
+apps/bcs/scripts/e2e-test/agentcard_generation_story.py
+  s_1f855e42b9a323::t_154b9ca33ee2b1 37,278,469,472-480,498
+apps/bcs/scripts/test_adapters_endpoint_coverage.py
+  s_1f855e42b9a323::t_5f93cadb82f7e6 67,72-74
+apps/bcs/scripts/test_agentcard_generation_story.py
+  s_1f855e42b9a323::t_6e5b4f0fe0a8c2 11-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e9155809aa59a22ca0dd4b77191d9ccd26914b53",
+  "prompts": {},
+  "sessions": {
+    "s_1f855e42b9a323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278d0-0f0e-7c10-83bf-86c46a09c3cf",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,48 @@
+apps/bcs-internal/crates/plugins/bcs-app-identity-oneid/src/tests/fixture.c
+  s_405f6041118eb1::t_5074e7b2560381 8
+apps/bcs-internal/specs/application-identity/spec.md
+  s_405f6041118eb1::t_5074e7b2560381 22
+apps/bcs-internal/configs/bcs-config-pre.toml
+  s_405f6041118eb1::t_5aa1e6a1d49bf3 99-116
+apps/bcs-internal/tests/test_sofa_rpc_packaging.py
+  s_405f6041118eb1::t_52c02a4e56711b 337-342
+apps/bcs-internal/crates/plugins/bcs-app-identity-oneid/src/lib.rs
+  s_405f6041118eb1::t_5074e7b2560381 25-27,50,132
+  s_405f6041118eb1::t_45bb6214293ccb 28-29,35,96,102-106,116,133-137
+apps/bcs-internal/bcn-configs/bcs-config-pre.toml
+  s_405f6041118eb1::t_45bb6214293ccb 60-76,133
+apps/bcs-internal/.aci/bcs-pre-deploy.aci.yml
+  s_405f6041118eb1::t_5aa1e6a1d49bf3 7-9,24,37-46,77,146
+apps/bcs-internal/crates/plugins/bcs-app-identity-oneid/CONTEXT.md
+  s_405f6041118eb1::t_52c02a4e56711b 40-56
+  s_405f6041118eb1::t_5074e7b2560381 12,25-28,36-37
+  s_405f6041118eb1::t_45bb6214293ccb 30-33
+apps/bcs-internal/README.md
+  s_405f6041118eb1::t_5074e7b2560381 20
+apps/bcs-internal/specs/application-identity/plan.md
+  s_405f6041118eb1::t_5074e7b2560381 10,26
+apps/bcs-internal/crates/plugins/bcs-app-identity-oneid/src/sdk.rs
+  s_405f6041118eb1::t_5074e7b2560381 16-17,29,75-76,80,88-91
+apps/bcs-internal/crates/plugins/bcs-app-identity-oneid/src/tests.rs
+  s_405f6041118eb1::t_5074e7b2560381 55,69,77,121-129,153,183,188,193,197,199,208,232
+  s_405f6041118eb1::t_45bb6214293ccb 31,37,44,130-148
+  s_405f6041118eb1::t_5320e608b246eb 149
+apps/bcs-internal/Cargo.lock
+  s_405f6041118eb1::t_80e8e300505f11 2398
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e76442b6658d30fbd960acea1ba337b8eb27295d",
+  "prompts": {},
+  "sessions": {
+    "s_405f6041118eb1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e4a4-3df3-7910-8f9f-0ef7f4920a3e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卓人 <hx410025@antgroup.com>"
+    }
+  }
+}

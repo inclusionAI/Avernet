@@ -1,0 +1,22 @@
+apps/gateway/configs/schemas/README.md
+  s_369d72b275548c::t_e5b3f10322037e 14-33
+apps/bcsfuse/tests/ci/test_public_openapi.py
+  s_369d72b275548c::t_e5b3f10322037e 1,3,11-39
+  s_369d72b275548c::t_6083ad4ca2801e 40-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "95a70a2b086ba1e20c7c9d4565dbb4d2ee7718a4",
+  "prompts": {},
+  "sessions": {
+    "s_369d72b275548c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20cd8-fbe1-78d3-b5c0-47fd76c46499",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,46 @@
+autocoding/skills/teamclaw-verifier/references/contract.md
+  h_a129abc57ede46 20
+simulator/docs/database-providers.md
+  h_a129abc57ede46 258-263
+simulator/docs/docker-perf.md
+  h_a129abc57ede46 3-8,19,44-46,116-123
+simulator/docs/native-k3s.md
+  h_a129abc57ede46 396-398,498-501
+simulator/reliability/AGENTS.md
+  h_a129abc57ede46 57-60,768-770
+simulator/reliability/chaoslab/tests/live/test_qdrant_replicas.py
+  h_a129abc57ede46 31-33,35,131-134
+simulator/reliability/chaoslab/tests/live/test_qdrant_storage.py
+  h_a129abc57ede46 36-38,40,53-55
+simulator/reliability/chaosmesh.sh
+  h_a129abc57ede46 103-104
+simulator/reliability/docs/bcn-inflight-recovery.md
+  h_a129abc57ede46 3-12
+simulator/reliability/docs/qdrant-delay-validation.md
+  h_a129abc57ede46 56,58-62
+simulator/reliability/docs/qdrant-replica-validation.md
+  h_a129abc57ede46 3-7,97-98
+simulator/reliability/docs/qdrant-storage-validation.md
+  h_a129abc57ede46 7
+simulator/reliability/docs/reporting-validation.md
+  h_a129abc57ede46 3-4
+simulator/scripts/down.sh
+  h_a129abc57ede46 6-7
+simulator/scripts/image/docker-perf-bench.sh
+  h_a129abc57ede46 109
+simulator/scripts/tests/test-clawweb-baseline.sh
+  h_a129abc57ede46 3-4
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 2633-2636
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7b33dcfd3164aa1bf342b946eeee475d4b201afd",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

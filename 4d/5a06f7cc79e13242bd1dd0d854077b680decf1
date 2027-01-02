@@ -1,0 +1,36 @@
+apps/baas/src/secbaas/community/core/service/publish_manage/_publish_service.py
+  s_75f6c098b60728::t_406486cbdd2f93 5276-5277,5282
+  s_75f6c098b60728::t_a9b5f4b1ce9128 5290-5291
+  s_75f6c098b60728::t_8d41f78f8d884f 4127-4134,5182-5186,5259-5275,5283-5289,5292-5295,6160-6164
+apps/baas/src/secbaas/community/core/service/device_manage/_device_service.py
+  s_75f6c098b60728::t_406486cbdd2f93 2081,2141-2147,2164,2173-2174,2199-2200
+  s_75f6c098b60728::t_d335feb730d464 2082-2083
+apps/baas/tests/unit/core/service/device_manage/test_start_hook_dispatcher.py
+  s_75f6c098b60728::t_406486cbdd2f93 529-540
+  s_75f6c098b60728::t_ff501662731c05 541-542
+apps/baas/tests/unit/core/service/publish_manage/test_publish_service.py
+  s_75f6c098b60728::t_406486cbdd2f93 11510-11544,11547
+  s_75f6c098b60728::t_0698c4349649c2 11507-11509,11545-11546,11548
+apps/baas/docs/adr/0020-exclusive-device-update.md
+  s_75f6c098b60728::t_01e7569aa13a14 39-41
+apps/baas/src/secbaas/community/api/publish_manage/_models.py
+  s_75f6c098b60728::t_dc33ad3227f5b7 603-605
+apps/baas/src/secbaas/community/core/service/paas/_start_hook_dispatcher.py
+  s_75f6c098b60728::t_f6e0575b4df4f2 66-68,153-155,252-253,288-290,401-402,426-429,443,474,495,515-516,547-551
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4d5a06f7cc79e13242bd1dd0d854077b680decf1",
+  "prompts": {},
+  "sessions": {
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

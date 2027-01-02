@@ -1,0 +1,18 @@
+apps/evolution/src/avernet_evolution/plugins/offline_step.py
+  h_7a798d84ef6599 36-39
+apps/frontend-nextgen/src/components/rsi/RsiPanel.tsx
+  h_7a798d84ef6599 33,47,325
+apps/frontend-nextgen/test/components/rsi/RsiPanel.test.tsx
+  h_7a798d84ef6599 167,169,172,179
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "3e649e747a720445bdd133b45f9d9f29bfee6a84",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

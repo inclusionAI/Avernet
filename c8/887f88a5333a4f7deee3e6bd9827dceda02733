@@ -1,0 +1,111 @@
+apps/frontend-nextgen/src/components/SkillPackageDropzone/SkillPackageDropzone.tsx
+  s_d7234e4f79686a::t_3676aa507c6869 1-10,18,20-42,44,47-63,65,68-69,75-102,116,122-124,126-137,151-181,184-190,193-195,211-225,227-236,238-259,261-268,270-301
+  s_d7234e4f79686a::t_2cce70a9e29661 11-17,19,43,45-46,64,66-67,70-74,103-115,117-121,125,138-150,182-183,191-192,196-210,226,237,260,269
+apps/frontend-nextgen/src/services/botWorkshop/botEditorService.ts
+  s_d7234e4f79686a::t_eda8c087d586fe 321-326
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/skills/router.py
+  s_d7234e4f79686a::t_92448106b3bde0 11,43,48,51-52,75,113,120-121,161-174,176-180,182-198
+  s_d7234e4f79686a::t_b91827584a7bb3 49-50,175,181
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/capabilitySetManagerTypes.ts
+  s_d7234e4f79686a::t_79dbf984f73d4d 26,29
+apps/backend/tests/community/adapters/http/openapi_v1/skills/test_upload_folder_multipart_limits.py
+  s_d7234e4f79686a::t_8c7760e2c2faaf 27-31,51-54
+  s_d7234e4f79686a::t_894fecd175ed73 1-26,32-50,55-80,82-168,170-186
+  s_d7234e4f79686a::t_faba9e9b943fd0 81
+  s_d7234e4f79686a::t_58d21763364e87 169
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilityPickerLocalSkills.tsx
+  s_d7234e4f79686a::t_ddfeb44bdc8a3c 1,10-14,17,22,25-35
+apps/frontend-nextgen/src/utils/skillPackageUpload.ts
+  s_d7234e4f79686a::t_285c5e9c51cf76 1-67,69-79,84-113,116-214
+  s_d7234e4f79686a::t_fa313dd28b2376 68,80-83,114-115
+apps/frontend-nextgen/src/services/backendApi/bots/botEditorController.ts
+  s_d7234e4f79686a::t_f0f7d33a251507 292
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/spaces/multipart_limits.py
+  s_d7234e4f79686a::t_e9c2d6dfa15079 46,54-56,95,140-144,211,217,231,233
+  s_d7234e4f79686a::t_106ad60472a274 49-53,80-83,86-87,89-94,96-97,105-106,134-135,145-167,216,230,232,234-235
+  s_40f6637592cd2c::t_2a0345d66c689a 168-169
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/LocalSkillsPanel.tsx
+  s_d7234e4f79686a::t_d88de49ca36a0e 19
+  s_d7234e4f79686a::t_3b905caa4a6da5 48-50
+apps/frontend-nextgen/test/components/BotWorkshop/useLocalSkillUploadError.test.tsx
+  s_d7234e4f79686a::t_d392755b383e57 7,16-20,22
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilityPanel.tsx
+  s_d7234e4f79686a::t_54f34589cfcc39 30
+  s_d7234e4f79686a::t_c81695b25508a8 78
+  s_d7234e4f79686a::t_fe212efeb12a4b 13-14
+  s_d7234e4f79686a::t_2fca1dafe4ced6 71-72
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/useLocalSkillFolderUpload.ts
+  s_d7234e4f79686a::t_2d703cd338b56c 3-4,7-8,13,17,19-21,25-42,48,51-52
+apps/frontend-nextgen/test/components/SkillPackageDropzone/SkillPackageDropzone.test.tsx
+  s_d7234e4f79686a::t_8c9eb2dd5355df 1-8,10-58,95-97,143-232
+  s_d7234e4f79686a::t_77f8f1b2e5a513 9
+  s_d7234e4f79686a::t_95912b490ba0af 59-94,98-142
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilitySetPicker.tsx
+  s_d7234e4f79686a::t_f593e6e3706f5e 45,111
+apps/frontend-nextgen/src/hooks/useBotEditor.ts
+  s_d7234e4f79686a::t_0b7bd629744912 158-163,165
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilityPickerModal.tsx
+  s_d7234e4f79686a::t_9ae644600d50fb 42,45,65,79-80,82,227-231
+apps/frontend-nextgen/src/hooks/useLocalSkillUploadError.ts
+  s_d7234e4f79686a::t_4cb04903d6ea97 3,11-14,20-28,30,32
+  s_d7234e4f79686a::t_11304ef9b95bbf 31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "c8887f88a5333a4f7deee3e6bd9827dceda02733",
+  "prompts": {},
+  "sessions": {
+    "s_40f6637592cd2c": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "b22e3d38-366b-4a84-9931-234f8059d7b5",
+        "model": "gemini-helium-high"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_d7234e4f79686a": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "c86decd5-7fd4-4bb7-bea9-20979978d037",
+        "model": "gemini-helium-high"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0b7bd629744912": 2,
+    "t_106ad60472a274": 2,
+    "t_11304ef9b95bbf": 2,
+    "t_285c5e9c51cf76": 2,
+    "t_2cce70a9e29661": 2,
+    "t_2d703cd338b56c": 2,
+    "t_2fca1dafe4ced6": 2,
+    "t_3676aa507c6869": 2,
+    "t_3b905caa4a6da5": 2,
+    "t_4cb04903d6ea97": 2,
+    "t_54f34589cfcc39": 2,
+    "t_58d21763364e87": 2,
+    "t_77f8f1b2e5a513": 2,
+    "t_79dbf984f73d4d": 2,
+    "t_894fecd175ed73": 2,
+    "t_8c7760e2c2faaf": 2,
+    "t_8c9eb2dd5355df": 2,
+    "t_92448106b3bde0": 2,
+    "t_95912b490ba0af": 2,
+    "t_9ae644600d50fb": 2,
+    "t_b71f8e888dc9d7": 2,
+    "t_b91827584a7bb3": 2,
+    "t_c81695b25508a8": 2,
+    "t_d392755b383e57": 2,
+    "t_d88de49ca36a0e": 2,
+    "t_ddfeb44bdc8a3c": 2,
+    "t_e9c2d6dfa15079": 2,
+    "t_eda8c087d586fe": 2,
+    "t_f0f7d33a251507": 2,
+    "t_f593e6e3706f5e": 2,
+    "t_fa313dd28b2376": 2,
+    "t_faba9e9b943fd0": 2,
+    "t_fe212efeb12a4b": 2
+  }
+}

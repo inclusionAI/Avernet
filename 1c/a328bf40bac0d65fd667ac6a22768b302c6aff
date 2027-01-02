@@ -1,0 +1,37 @@
+apps/backend/src/agentclaw/community/core/resources/search_policy.py
+  s_dff91eb9328eec::t_eacf26cf0515de 1-3,5-7,10-16,18-27
+  s_dff91eb9328eec::t_e2afa943f8ff6b 4,8-9,17
+apps/backend/src/agentclaw/community/core/services/resource_file_service.py
+  s_dff91eb9328eec::t_dca123f1566c8b 487,497,499-500,502-515
+  s_dff91eb9328eec::t_eacf26cf0515de 64-67,501,516
+apps/backend/src/agentclaw/community/adapters/http/resources/file_search_download_router.py
+  s_dff91eb9328eec::t_eacf26cf0515de 56-59,392-393
+  s_dff91eb9328eec::t_1794a55d82a20c 61-63
+  s_dff91eb9328eec::t_6ce957e2adbc69 60
+apps/backend/tests/community/core/resources/test_resource_file_search.py
+  s_dff91eb9328eec::t_0c488c26fd7ad2 1-87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "1ca328bf40bac0d65fd667ac6a22768b302c6aff",
+  "prompts": {},
+  "sessions": {
+    "s_dff91eb9328eec": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a08131-6f5d-7ec0-98ef-57f54596a8fd",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0c488c26fd7ad2": 17,
+    "t_1794a55d82a20c": 17,
+    "t_be9854868ce1b1": 17,
+    "t_dca123f1566c8b": 17,
+    "t_e2afa943f8ff6b": 17,
+    "t_eacf26cf0515de": 17
+  }
+}

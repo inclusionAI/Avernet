@@ -1,0 +1,24 @@
+apps/bcs-internal/README.md
+  h_10f6235a5d078a 116-120
+apps/bcs-internal/crates/plugins/bcs-channel-dingtalk/README.md
+  h_10f6235a5d078a 76-101
+apps/bcs-internal/crates/plugins/bcs-channel-dingtalk/src/caller_notice.rs
+  h_10f6235a5d078a 31
+apps/bcs-internal/crates/plugins/bcs-channel-dingtalk/src/inbound.rs
+  h_10f6235a5d078a 239-268,273-289
+apps/bcs-internal/crates/plugins/bcs-channel-dingtalk/src/lib.rs
+  h_10f6235a5d078a 208-210
+apps/bcs-internal/crates/plugins/bcs-channel-dingtalk/src/outbound.rs
+  h_10f6235a5d078a 46-50,118,151,165,185,202-232,844-859,867-869,881,1050-1051,1053,1059,1080,1084,2507-2609
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e4047858127f8a81ebbc7526e58239f46413d597",
+  "prompts": {},
+  "humans": {
+    "h_10f6235a5d078a": {
+      "author": "卓人 <hx410025@antgroup.com>"
+    }
+  }
+}

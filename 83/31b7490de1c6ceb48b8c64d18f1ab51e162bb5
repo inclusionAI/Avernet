@@ -1,0 +1,39 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/README.md
+  h_b601d8706f5d44 8,13,32-34
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/scripts/repair_v2.py
+  h_b601d8706f5d44 1
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/mcp_server.py
+  h_b601d8706f5d44 221
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/prompts.py
+  h_b601d8706f5d44 171,216
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/workspace.py
+  h_b601d8706f5d44 33-38,43-44,62
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_recovery_runner.py
+  h_b601d8706f5d44 22,30
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_repair_v2.py
+  h_b601d8706f5d44 3,5,12,14-20,26,30-31,65-74
+apps/evolverun/clawweb-skills/pytest.ini
+  h_b601d8706f5d44 2
+apps/evolverun/clawweb-skills/scripts/package_clawweb_ais_skills.sh
+  h_b601d8706f5d44 74-79,83,102-114,117-119
+apps/evolverun/clawweb-skills/scripts/package_internal_clawevolve_skills.sh
+  h_b601d8706f5d44 95
+apps/evolverun/clawweb-skills/tests/test_release_version_contract.py
+  h_b601d8706f5d44 31
+apps/evolverun/clawweb-skills/tests/test_skill_packages.py
+  h_b601d8706f5d44 1,13,18-19,28-29,35-62,96-97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "8331b7490de1c6ceb48b8c64d18f1ab51e162bb5",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0051be0e726fc3": 23
+  }
+}

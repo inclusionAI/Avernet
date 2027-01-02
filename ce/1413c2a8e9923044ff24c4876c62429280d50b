@@ -1,0 +1,30 @@
+apps/frontend-nextgen/test/taskEscortParity/workflowCreationPermissions.test.ts
+  s_e5b3127540bb4b::t_84aa82451768eb 3,67,71-75,77,83-88,101,105,112
+  s_e5b3127540bb4b::t_d176a2e8180c42 68-70,76,78-82
+apps/frontend-nextgen/src/services/backendApi/harnessFlow/workflowCreationPermissionController.ts
+  s_e5b3127540bb4b::t_168e60f2ea036d 2,12,20,22
+apps/frontend-nextgen/docs/task-escort-management-writes.md
+  s_e5b3127540bb4b::t_5fa7d5f1992c5d 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ce1413c2a8e9923044ff24c4876c62429280d50b",
+  "prompts": {},
+  "sessions": {
+    "s_e5b3127540bb4b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2797c-be3d-73f3-9d97-fb69b5114ed4",
+        "model": "GPT-6.2-ASTRA"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_168e60f2ea036d": 1,
+    "t_5fa7d5f1992c5d": 2,
+    "t_84aa82451768eb": 1,
+    "t_d176a2e8180c42": 3
+  }
+}

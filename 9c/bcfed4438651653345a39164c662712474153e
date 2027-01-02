@@ -1,0 +1,38 @@
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/ConversationBotItem.test.tsx
+  s_abdb1570177d4b::t_3e6b1036976f1e 2,92,94-98,115-119,159,161,165-169,172,181-182,217,221,226,239,298-305,307-308,312,314-316,320,343,991-1007
+  s_abdb1570177d4b::t_c042dfa30beff5 306,1008-1009
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationBotItem.tsx
+  s_abdb1570177d4b::t_ca8c97e9187536 149,166-176,194,212-216,229
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationBotItemLayout.ts
+  s_abdb1570177d4b::t_ca8c97e9187536 81,90,102
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationBotRuntimeBadge.tsx
+  s_abdb1570177d4b::t_faa3682c022b0a 8,12,23-24
+  s_abdb1570177d4b::t_ca8c97e9187536 28,33,35,37-44
+  s_abdb1570177d4b::t_d54a6ad05b6b56 27,29-32,34,36
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationBotItemActions.tsx
+  s_abdb1570177d4b::t_ca8c97e9187536 19,114
+  s_abdb1570177d4b::t_6dce2d653e77cc 10
+apps/frontend-nextgen/README.md
+  s_abdb1570177d4b::t_9646b10c602700 1062-1066
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "9cbcfed4438651653345a39164c662712474153e",
+  "prompts": {},
+  "sessions": {
+    "s_abdb1570177d4b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0b282-ff28-7120-9bb4-93105473a49e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3e6b1036976f1e": 35,
+    "t_ca8c97e9187536": 35,
+    "t_faa3682c022b0a": 35
+  }
+}

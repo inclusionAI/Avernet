@@ -1,0 +1,26 @@
+docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md
+  s_7d8dc54295e76b::t_69672a81e3ac7e 131
+apps/frontend-nextgen/README.md
+  s_7d8dc54295e76b::t_69672a81e3ac7e 114-116
+apps/frontend-nextgen/test/components/BotWorkshop/CapabilitySetManager.cli.test.tsx
+  s_7d8dc54295e76b::t_69672a81e3ac7e 211,213-216,219-223
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "31e0f5bac97d45a9ba1eb020bb8384b2a3421106",
+  "prompts": {},
+  "sessions": {
+    "s_7d8dc54295e76b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24c18-22a6-7442-b45f-a93f40c5b918",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_69672a81e3ac7e": 3
+  }
+}

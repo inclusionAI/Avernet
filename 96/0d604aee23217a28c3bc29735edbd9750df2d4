@@ -1,0 +1,19 @@
+apps/bcs/crates/bootstrap/bcs/src/server/state_default_tests.rs
+  s_89ba83fa2b4eb5::t_d4c0f3895fb579 95,98-100,133-135,169,172-174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "960d604aee23217a28c3bc29735edbd9750df2d4",
+  "prompts": {},
+  "sessions": {
+    "s_89ba83fa2b4eb5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a7d-4546-7ff3-be46-5b057f3572d9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}

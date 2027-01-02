@@ -1,0 +1,557 @@
+.github/workflows/e2e-gates.yml
+  s_e3fc65ba904acf::t_f28a507514f023 40,44-45,75-79,137-141
+CONTEXT-MAP.md
+  s_e3fc65ba904acf::t_be3edaa123f06e 14-16,33
+apps/baas/AGENTS.md
+  s_e3fc65ba904acf::t_99c1d72374d3df 37-42
+apps/baas/docs/adr/0005-gated-publish-pipeline.md
+  s_e3fc65ba904acf::t_806e2aef9d14d7 45-58
+apps/baas/docs/adr/README.md
+  s_e3fc65ba904acf::t_a5fb7961ba0db9 52-56,61,69
+apps/baas/docs/diagnostics/README.md
+  s_e3fc65ba904acf::t_9077cb7e54e037 9-10
+apps/baas/docs/diagnostics/publish-failures.md
+  s_e3fc65ba904acf::t_e57a9d82321b00 18
+apps/baas/docs/flows/README.md
+  s_e3fc65ba904acf::t_5f597ed68bd1cb 8
+apps/baas/docs/flows/caller-run-binding.md
+  s_e3fc65ba904acf::t_255299aac241a7 43-47
+apps/baas/docs/flows/message-result-polling.md
+  s_e3fc65ba904acf::t_205e4a11e34133 12-15
+apps/baas/docs/flows/publish-lifecycle.md
+  s_e3fc65ba904acf::t_2793a0812e64ea 31,33-37,50
+apps/baas/docs/flows/session-reads.md
+  s_e3fc65ba904acf::t_b4669848b3b785 1-63
+apps/baas/src/secbaas/community/core/repository/bot/_orm_repository.py
+  s_e3fc65ba904acf::t_7cbc9964512413 391-459
+apps/baas/src/secbaas/community/core/repository/bot/_protocol.py
+  s_e3fc65ba904acf::t_f542bc590e3a90 141-157
+apps/baas/src/secbaas/community/core/service/publish_manage/_publish_service.py
+  s_e3fc65ba904acf::t_eed57ce9562a98 256-391,2761-2768,4125-4156,5637-5640,5643-5648,5826-5834,5840-5844,5847-5849,5851-5858,5925-5942,5951-5992,6032-6036,6038-6041,6043-6063,6130-6143,6187-6195
+apps/baas/tests/README.md
+  s_e3fc65ba904acf::t_4805575f165509 68-69,73,318,321,354
+apps/baas/tests/architecture/architecture-baseline.json
+  s_e3fc65ba904acf::t_15009a5d7cfe90 34,55,58,69-70,74-75,78,91-92,96,122-123,131-132,189,220,227,241,243,250-251,263,267,360,365,376,381,384,390,458-461
+apps/baas/tests/e2e/asgi/mock_paas_failure/test_retry_reclaims_update_clone.py
+  s_e3fc65ba904acf::t_fa286839a5b89a 1-556
+apps/baas/tests/integration/core/service/test_publish_clone_lifecycle.py
+  s_e3fc65ba904acf::t_b8291a1e24949c 46,1002-1166
+apps/baas/tests/unit/core/repository/bot/test_orm_bot_repository.py
+  s_e3fc65ba904acf::t_a6bb66fae7bf90 1277-1351
+apps/baas/tests/unit/core/service/publish_manage/test_manual_device_retry.py
+  s_e3fc65ba904acf::t_7223d62f6420a2 311,316-323,326,328-336,426-664
+apps/baas/tests/unit/core/service/publish_manage/test_publish_service_coverage.py
+  s_e3fc65ba904acf::t_340ea2d0785d89 4215-4218,4240-4273
+apps/baas/tests/unit/core/service/publish_manage/test_retry_device_preconditions.py
+  s_e3fc65ba904acf::t_e2e650ac0d6abe 263,265-285,290-298
+apps/backend/AGENTS.md
+  s_e3fc65ba904acf::t_71533f24f8b97c 8-9
+apps/backend/README.md
+  s_e3fc65ba904acf::t_01c884271dae24 14,131
+apps/backend/docs/agents/existing-knowledge.md
+  s_e3fc65ba904acf::t_bc73b2cb0ff5e7 9-10,23,28,87-89,112-113,116,119-120,139,141
+apps/backend/docs/bot-config-manifest/user-manual.zh-CN.md
+  s_e3fc65ba904acf::t_17fec5bb16804a 1910
+apps/backend/docs/openapi-v1/service-bot-openapi-contract.zh-CN.md
+  s_e3fc65ba904acf::t_a39ce809372996 14,34-37,219-220
+apps/backend/specs/2026-09-16-distributed-relay-execution/bot-s1-s8-functional-contract.md
+  s_e3fc65ba904acf::t_4157467fb85ffa 716
+apps/backend/specs/2026-09-23-task-cli/end-to-end-relay-design.md
+  s_e3fc65ba904acf::t_691f7385c2d560 149
+apps/backend/src/agentclaw/community/adapters/http/aicoding/notify_router.py
+  s_e3fc65ba904acf::t_97a80f10bb1d1a 18-20,33,86-98,292,294-297,300,311-338
+apps/backend/src/agentclaw/community/adapters/http/app.py
+  s_e3fc65ba904acf::t_0a0ce3f69f24f7 327,357-358,360,487-488
+apps/backend/src/agentclaw/community/adapters/http/cron/router.py
+  s_e3fc65ba904acf::t_aa2b0d726863f4 28,33,134-152,164,168,170-173,186-201
+apps/backend/src/agentclaw/community/adapters/http/cron/schemas.py
+  s_e3fc65ba904acf::t_9d6ca5faa8d378 23-27
+apps/backend/src/agentclaw/community/adapters/http/mcp/router.py
+  s_e3fc65ba904acf::t_3786b51ca6907b 10-11,49-50,178-180,182,184-198,200
+apps/backend/src/agentclaw/community/adapters/http/mcp/schemas.py
+  s_e3fc65ba904acf::t_58a150f62f4bda 30
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/config_manifest.py
+  s_e3fc65ba904acf::t_d9edb0c9fa6c89 186,219
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/config_manifest_apply.py
+  s_e3fc65ba904acf::t_5f92f415d602e7 170,188
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/mcp/router.py
+  s_e3fc65ba904acf::t_d234cdd64ad01c 474
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/responses.py
+  s_e3fc65ba904acf::t_64345b4ca9e2e6 305,645,945
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/bot_team_schemas.py
+  s_e3fc65ba904acf::t_d927b06a113e05 57-61,102,114
+apps/backend/src/agentclaw/community/adapters/http/skill_center/skill_auth.py
+  s_e3fc65ba904acf::t_54bf1a429ba5c1 18,74,77-78,92,99-100,117,120-121,135,142-143
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/README.md
+  s_e3fc65ba904acf::t_0b76b592359e40 323-374,376-378
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/collaboration_templates.py
+  s_e3fc65ba904acf::t_076c60c25fc1a5 5,20,26-84,138-175
+apps/backend/src/agentclaw/community/api/README.md
+  s_e3fc65ba904acf::t_c991c1eca5bb5c 111,172
+apps/backend/src/agentclaw/community/core/README.md
+  s_e3fc65ba904acf::t_99a9c3b6cd08bf 34
+apps/backend/src/agentclaw/community/core/acli_clis/README.md
+  s_e3fc65ba904acf::t_38a62e29585371 55-60
+apps/backend/src/agentclaw/community/core/agentswarm/README.md
+  s_e3fc65ba904acf::t_49bf09d9b27af1 38,527
+apps/backend/src/agentclaw/community/core/aicoding/README.md
+  s_e3fc65ba904acf::t_91028d942935cb 15
+apps/backend/src/agentclaw/community/core/apply_engine/README.md
+  s_e3fc65ba904acf::t_cfe934c3bebbd8 119-125
+apps/backend/src/agentclaw/community/core/apply_engine/context.py
+  s_e3fc65ba904acf::t_b8c9f2e3c8851d 70,87,111,136-143
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/capabilities.py
+  s_e3fc65ba904acf::t_fbf4bcc8ef4e3a 81,90,101,112
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/identity.py
+  s_e3fc65ba904acf::t_bf9cdc011a2549 201-202,206,210,214
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/mcp.py
+  s_e3fc65ba904acf::t_ea1ff391286efa 108,140
+apps/backend/src/agentclaw/community/core/apply_engine/run/context_builder.py
+  s_e3fc65ba904acf::t_0e033d5ba2a003 47,63,65
+apps/backend/src/agentclaw/community/core/apply_engine/run/service.py
+  s_e3fc65ba904acf::t_1338e53433b4f0 264-267
+apps/backend/src/agentclaw/community/core/auth/README.md
+  s_e3fc65ba904acf::t_7b7f51e90c92c4 3,8,10,19
+apps/backend/src/agentclaw/community/core/bot_genome/README.md
+  s_e3fc65ba904acf::t_b4295515e8f211 56-64
+apps/backend/src/agentclaw/community/core/bot_genome/capture/bot_state.py
+  s_e3fc65ba904acf::t_17b65568384e10 46,52,90,92,112,114,121,128,130,143,182,211-212
+apps/backend/src/agentclaw/community/core/bot_genome/models.py
+  s_e3fc65ba904acf::t_797ba8ba49fb56 82-83,97,125
+apps/backend/src/agentclaw/community/core/bot_genome/owner.py
+  s_e3fc65ba904acf::t_a0fbc69eb02b3d 1-12
+apps/backend/src/agentclaw/community/core/bot_genome/promotion/direct_applier.py
+  s_e3fc65ba904acf::t_c9d69b9006b911 48
+apps/backend/src/agentclaw/community/core/bot_genome/promotion/service.py
+  s_e3fc65ba904acf::t_e9692169fe04d9 39,46,79,81,178
+apps/backend/src/agentclaw/community/core/bot_genome/registry.py
+  s_e3fc65ba904acf::t_0b69f3417885e8 66,83,167,169,193-196
+apps/backend/src/agentclaw/community/core/bot_genome/spec_checks.py
+  s_e3fc65ba904acf::t_319e639d316f6b 396,401,406
+apps/backend/src/agentclaw/community/core/bot_management/README.md
+  s_e3fc65ba904acf::t_354e5f35420fd7 218-232
+apps/backend/src/agentclaw/community/core/bot_public/README.md
+  s_e3fc65ba904acf::t_50711008b57763 76-83
+apps/backend/src/agentclaw/community/core/cron/README.md
+  s_e3fc65ba904acf::t_7620c8c426429d 14,99-121
+apps/backend/src/agentclaw/community/core/cron/cron_relay_service_protocol.py
+  s_e3fc65ba904acf::t_f6433a48c9348b 19-29
+apps/backend/src/agentclaw/community/core/cron/services/cron_list_query.py
+  s_e3fc65ba904acf::t_9464d83f913532 1-183
+apps/backend/src/agentclaw/community/core/cron/services/cron_relay.py
+  s_e3fc65ba904acf::t_b5615f5ff72c9a 27-28,62,76,101,157-159,161-165,167-187,189-198
+apps/backend/src/agentclaw/community/core/evolution_catalog/protocols.py
+  s_e3fc65ba904acf::t_8cd26ce8974e76 40
+apps/backend/src/agentclaw/community/core/evolution_catalog/service.py
+  s_e3fc65ba904acf::t_f407deda41e404 37,50-51
+apps/backend/src/agentclaw/community/core/harness/README.md
+  s_e3fc65ba904acf::t_7b3189b03d9535 10
+apps/backend/src/agentclaw/community/core/notify/README.md
+  s_e3fc65ba904acf::t_e41366ae8ccb02 1-70
+apps/backend/src/agentclaw/community/core/notify/selection.py
+  s_e3fc65ba904acf::t_818e51a573bc10 1-98
+apps/backend/src/agentclaw/community/core/repository/README.md
+  s_e3fc65ba904acf::t_c84d526309d585 578-586
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/bot.py
+  s_e3fc65ba904acf::t_f4e4e65feaf0bd 349-366
+apps/backend/src/agentclaw/community/core/repository/protocols/bot/bot.py
+  s_e3fc65ba904acf::t_22db48239f4b05 34-47
+apps/backend/src/agentclaw/community/core/skill_center/README.md
+  s_e3fc65ba904acf::t_adf546ef459cce 6-12,118,518-527
+apps/backend/src/agentclaw/community/core/skill_center/errors.py
+  s_e3fc65ba904acf::t_8df55238915ad7 358-364,366
+apps/backend/src/agentclaw/community/core/skill_center/services/_skill_set_membership_commands.py
+  s_e3fc65ba904acf::t_97a834bef25838 279
+apps/backend/src/agentclaw/community/core/skill_center/services/direct_activation_service.py
+  s_e3fc65ba904acf::t_bd6b14a186e61b 384,420,462,698-699
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_auth_service.py
+  s_e3fc65ba904acf::t_ec5aae2a114378 13,19-20,60-61,70-71,286-288,290-319,322,324-332,341,371,390-391,405,431,455-456,488,562,582-584,591,639,665-667,709
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_set_apply_service.py
+  s_e3fc65ba904acf::t_04c05553da8857 103,105
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_set_management_service.py
+  s_e3fc65ba904acf::t_fe915eb0f8ca11 15,28,120-122,126-127,372-382,386-388,393,408-412,417,428,443,491,589-590,603,605-608,610
+apps/backend/src/agentclaw/community/core/skill_center/skill_auth_service_protocol.py
+  s_e3fc65ba904acf::t_2775902702917b 15,17,19,21
+apps/backend/src/agentclaw/community/core/skill_center/skill_set_management_service_protocol.py
+  s_e3fc65ba904acf::t_9117733a779590 125-130
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_contracts.py
+  s_e3fc65ba904acf::t_7bbc1a7ceff29f 46,51-54,198-199
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/stage_task_input.py
+  s_e3fc65ba904acf::t_ae7c08cccd5239 57-59,62
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/EXECUTION.md
+  s_e3fc65ba904acf::t_4cfeb48c67a29b 54-61
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md
+  s_e3fc65ba904acf::t_50e287e61c39cb 44,46-52,203-204
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/commands.py
+  s_e3fc65ba904acf::t_8ca4332f279c94 14-69,302-303,315-316,463-465
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/template_admin.py
+  s_e3fc65ba904acf::t_ec2dd8b8d80ff6 27-48,66-75,90-108
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/templates.py
+  s_e3fc65ba904acf::t_f4ab592b5e9cb2 232-293
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/RELATIONAL-STORAGE.md
+  s_e3fc65ba904acf::t_2a9e54a1425ae8 168-169
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  s_e3fc65ba904acf::t_a8652631936b38 342-348,393-417
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/profile_config_yaml.py
+  s_e3fc65ba904acf::t_190aa4434e9c1a 44-48
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/snapshot_codec.py
+  s_e3fc65ba904acf::t_9211edb8ff4572 96-100,198-203,213
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/stages_yaml.py
+  s_e3fc65ba904acf::t_8411109429ebf3 60-65,75,80-83,127
+apps/backend/src/agentclaw/community/core/task/task_center/task_recovery.py
+  s_e3fc65ba904acf::t_5732bc211ef020 167-170
+apps/backend/src/agentclaw/community/core/task/task_center/task_service.py
+  s_e3fc65ba904acf::t_bfde67efa27797 134,163
+apps/backend/src/agentclaw/community/core/task/task_center/task_service_delivery.py
+  s_e3fc65ba904acf::t_1004173441e818 18-20,42-120,398
+apps/backend/src/agentclaw/community/core/task/task_context/relay_fallback.py
+  s_e3fc65ba904acf::t_9cc7fe20d603b7 1-139
+apps/backend/src/agentclaw/community/core/task/task_context/relay_report.py
+  s_e3fc65ba904acf::t_f8758929281f20 290-294,296,334-393,398,453-464,466
+apps/backend/src/agentclaw/community/core/task/task_context/task_graph_service.py
+  s_e3fc65ba904acf::t_ab98e724ef687d 892-917
+apps/backend/src/agentclaw/community/core/task/task_dispatch/dispatcher.py
+  s_e3fc65ba904acf::t_004d64fa5d501f 191-193
+apps/backend/src/agentclaw/community/core/task/task_harness/relay_runtime_monitor.py
+  s_e3fc65ba904acf::t_a4af29d1fae976 22-123,212-220,257-333
+apps/backend/src/agentclaw/community/core/task/task_runner/client/ports.py
+  s_e3fc65ba904acf::t_fda839a4dce317 28-53
+apps/backend/src/agentclaw/community/core/task/task_runner/client/prompt_formatter.py
+  s_e3fc65ba904acf::t_cf4652aa95fa32 8,50,78,227-229
+apps/backend/src/agentclaw/community/core/task/task_runner/client/relay_prompt.py
+  s_e3fc65ba904acf::t_1a45b8cd228faf 5,18,37-53,62
+apps/backend/src/agentclaw/community/core/task/task_runner/modal_executor/task_executor.py
+  s_e3fc65ba904acf::t_2ad38b1512c4e6 392-394,840-842
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  s_e3fc65ba904acf::t_744f0c84668bf5 71-81,91-93
+apps/backend/src/agentclaw/community/core/task/todos/bot_team_models.py
+  s_e3fc65ba904acf::t_b56bc4231f3ac6 73
+apps/backend/src/agentclaw/community/core/task/todos/product_creation_models.py
+  s_e3fc65ba904acf::t_6cae21cd8de1c6 179-182
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_bot_team_service.py
+  s_e3fc65ba904acf::t_9fe74e6d73e163 160-175,539,625-632,743
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_creation_service.py
+  s_e3fc65ba904acf::t_2e13a0fd36e676 6,387,389,434-448,528-529
+apps/backend/src/agentclaw/community/core/task/todos/template_codec.py
+  s_e3fc65ba904acf::t_df9012d31a6577 154-158,236,290-294
+apps/backend/src/agentclaw/community/core/task/todos/template_models.py
+  s_e3fc65ba904acf::t_a3b69293ee5c54 131
+apps/backend/src/agentclaw/community/core/task/todos/template_validation.py
+  s_e3fc65ba904acf::t_752ff3ea32d1a2 127-132
+apps/backend/src/agentclaw/community/core/work_orders/README.md
+  s_e3fc65ba904acf::t_a7e6c6bd905181 208-219
+apps/backend/src/agentclaw/community/di/evolution_control_config.py
+  s_e3fc65ba904acf::t_b912b864d0a880 11,15,22-26,41,100-102,118-121
+apps/backend/src/agentclaw/community/di/modules/bot_genome_module.py
+  s_e3fc65ba904acf::t_67973ac6702620 87,103,123,136,186,192-194
+apps/backend/src/agentclaw/community/di/modules/task/task_loop_skill_availability.py
+  s_e3fc65ba904acf::t_974b24ae3d5b98 1-80
+apps/backend/src/agentclaw/community/di/modules/task_module.py
+  s_e3fc65ba904acf::t_7d332235548fe4 776-782,806
+apps/backend/tests/community/adapters/http/openapi_v1/routines/test_bot_page_isolation.py
+  s_e3fc65ba904acf::t_a054efe48773d4 1-46
+apps/backend/tests/community/adapters/http/openapi_v1/task/todos/test_bot_teams.py
+  s_e3fc65ba904acf::t_d69e44438b139b 57,74,168-170
+apps/backend/tests/community/adapters/http/openapi_v1/test_cron_error_status.py
+  s_e3fc65ba904acf::t_61b480cb1a7ad3 64
+apps/backend/tests/community/adapters/http/openapi_v1/test_genome_routes.py
+  s_e3fc65ba904acf::t_f3b9501b94d54c 589-591,594-595
+apps/backend/tests/community/adapters/http/openapi_v1/test_manifest_transfer.py
+  s_e3fc65ba904acf::t_e7abff173dea8c 1-35
+apps/backend/tests/community/adapters/http/openapi_v1/test_mcp_install_access.py
+  s_e3fc65ba904acf::t_cc9c82563513ee 1-91
+apps/backend/tests/community/adapters/http/task/test_context_collab_products.py
+  s_e3fc65ba904acf::t_f3d159b3503125 108,266-273,490-492,839-841,1051-1129
+apps/backend/tests/community/api/aicoding/test_notify_pagination.py
+  s_e3fc65ba904acf::t_5693ae0e8eba04 1-144
+apps/backend/tests/community/api/cron/test_cron_bot_pagination.py
+  s_e3fc65ba904acf::t_1f02dbb447e9a5 1-70
+apps/backend/tests/community/api/skill_center/test_skill_auth_router.py
+  s_e3fc65ba904acf::t_6da635f4e0b115 226-306
+apps/backend/tests/community/architecture/test_module_boundaries.py
+  s_e3fc65ba904acf::t_1bdc635097b340 12-17,263-376,422-488
+apps/backend/tests/community/contracts/gateway/schema_snapshots/MCPPermissionResponse.json
+  s_e3fc65ba904acf::t_4aeae0370034ee 3-14
+apps/backend/tests/community/contracts/test_evolution_offline_run.py
+  s_e3fc65ba904acf::t_4375a47f2b1961 280-281
+apps/backend/tests/community/contracts/test_evolution_release_catalog.py
+  s_e3fc65ba904acf::t_5a48dc769f8bf2 5-7,17,210-237
+apps/backend/tests/community/core/apply_engine/test_mcp_current_owner.py
+  s_e3fc65ba904acf::t_6ae512adfcdb46 1-66
+apps/backend/tests/community/core/bot_genome/service_fixtures.py
+  s_e3fc65ba904acf::t_2d4fcfa50172fc 7,111-112,114,127
+apps/backend/tests/community/core/bot_genome/test_bot_state.py
+  s_e3fc65ba904acf::t_e68e63785e3451 5,8,32,149-171,259-263,290-291,293,297-298,302
+apps/backend/tests/community/core/bot_genome/test_direct_applier.py
+  s_e3fc65ba904acf::t_74680822d2e0a8 1-57
+apps/backend/tests/community/core/bot_genome/test_promotion_service.py
+  s_e3fc65ba904acf::t_1305549203a33d 241,245
+apps/backend/tests/community/core/bot_genome/test_registry_service.py
+  s_e3fc65ba904acf::t_509789a9b093e0 9,75-85
+apps/backend/tests/community/core/bot_genome/test_spec_checks.py
+  s_e3fc65ba904acf::t_c5b795f965a2f4 47
+apps/backend/tests/community/core/cron/services/test_cron_bot_page.py
+  s_e3fc65ba904acf::t_1832acb9239b3e 1-130
+apps/backend/tests/community/core/cron/services/test_cron_owner_handoff.py
+  s_e3fc65ba904acf::t_ff7c8eb315d43b 46
+apps/backend/tests/community/core/cron/services/test_cron_relay_find_auto_initiate.py
+  s_e3fc65ba904acf::t_4cc33ff4575d0a 31
+apps/backend/tests/community/core/cron/services/test_cron_relay_list_stage_filter.py
+  s_e3fc65ba904acf::t_175e7ae244bcc8 24
+apps/backend/tests/community/core/cron/services/test_cron_relay_uses_resolver.py
+  s_e3fc65ba904acf::t_6473c99450dd3c 51
+apps/backend/tests/community/core/cron/services/test_cron_targeted_operations.py
+  s_e3fc65ba904acf::t_b53a2daf42cff0 58
+apps/backend/tests/community/core/notify/test_notify_bot_selection.py
+  s_e3fc65ba904acf::t_9d01096775af60 1-163
+apps/backend/tests/community/core/skill_center/services/test_skill_auth_service.py
+  s_e3fc65ba904acf::t_74259ab4a382cf 18
+apps/backend/tests/community/core/skill_center/services/test_skill_auth_service_extended.py
+  s_e3fc65ba904acf::t_25d0f9bfa98537 25-30,32,47-49,192,212,471-499
+apps/backend/tests/community/core/skill_center/test_direct_activation_service.py
+  s_e3fc65ba904acf::t_efada799106e27 286,298,1060-1077
+apps/backend/tests/community/core/skill_center/test_mcp_current_owner.py
+  s_e3fc65ba904acf::t_cd63df624d515c 1-98
+apps/backend/tests/community/core/skill_center/test_skill_set_management_service_part2.py
+  s_e3fc65ba904acf::t_30ab97128e924d 550,573-580,584,599
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_safety.py
+  s_e3fc65ba904acf::t_2ff3d543cc4892 29,44,219-329,815-853
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_manual_review.py
+  s_e3fc65ba904acf::t_a6e99a1ae0cceb 123-163
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_models_yaml.py
+  s_e3fc65ba904acf::t_0ccf85c463737b 27-29,71-74,245-271
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_stage_input.py
+  s_e3fc65ba904acf::t_a0e7f9faa98e83 64-84
+apps/backend/tests/community/core/task/task_context/test_relay_report.py
+  s_e3fc65ba904acf::t_6279eb32113366 920-1044
+apps/backend/tests/community/core/task/task_harness/test_relay_uninstalled_task_loop_fallback.py
+  s_e3fc65ba904acf::t_4ff31ea42df247 1-598
+apps/backend/tests/community/core/task/todos/test_template_codec.py
+  s_e3fc65ba904acf::t_267861c83e5262 118-144
+apps/backend/tests/community/core/task/todos/test_todo_bot_team_product_profile.py
+  s_e3fc65ba904acf::t_c097ef38da0606 8-9,86,139-140,142-147
+apps/backend/tests/community/core/task/todos/test_todo_bot_team_service.py
+  s_e3fc65ba904acf::t_c4ad110d85d1b8 62,490-493
+apps/backend/tests/community/core/task/todos/test_todo_product_collet_runtime.py
+  s_e3fc65ba904acf::t_55593e8f3abcf5 123,130-140,225,369,398-402,485,519-521,537,541
+apps/backend/tests/community/di/test_bot_genome_module_wiring.py
+  s_e3fc65ba904acf::t_2b71f2fd6bd497 13,25,35
+apps/backend/tests/community/di/test_skill_auth_wiring.py
+  s_e3fc65ba904acf::t_57c007d73b34b9 1-11
+apps/backend/tests/community/endpoints/test_collaboration_template_admin.py
+  s_e3fc65ba904acf::t_831a1986020c7c 21,50-160
+apps/backend/tests/community/endpoints/test_openapi_routine_targets.py
+  s_e3fc65ba904acf::t_2a56dcd43cf245 228
+apps/backend/tests/community/repository/bot/test_bot_pagination.py
+  s_e3fc65ba904acf::t_209cf49454a584 1-42
+apps/backend/tests/community/repository/bot/test_routine_tenant_indirect_isolation.py
+  s_e3fc65ba904acf::t_e775f37b0b05f9 154
+apps/backend/tests/community/repository/skill_center/test_default_skill_allowlist.py
+  s_e3fc65ba904acf::t_ba45a01054ca1b 873,878,880-883,888,890,893-899,906,908-911,1000-1025
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_profile_storage.py
+  s_e3fc65ba904acf::t_fd46d70fa9f382 38-40,329-353
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_e3fc65ba904acf::t_1e2fb03be1e593 88
+apps/backend/tests/e2e/legacy/test_collaboration_tasks.py
+  s_e3fc65ba904acf::t_a68339e8e6e940 541-612
+apps/bcs/crates/adapters/http/bcs-dist-gateway-http/README.md
+  s_e3fc65ba904acf::t_289d91f0f8a975 15-19
+apps/bcs/crates/adapters/http/bcs-dist-gateway-http/src/content.rs
+  s_e3fc65ba904acf::t_ce06c51af22195 13,50,53-54
+apps/bcs/crates/adapters/http/bcs-dist-gateway-http/src/mapping.rs
+  s_e3fc65ba904acf::t_9c64dc5788ed87 6-7,112,114-115,117-121,125-126
+apps/bcs/crates/adapters/http/bcs-dist-gateway-http/src/stream.rs
+  s_e3fc65ba904acf::t_fafacbf1e82f5d 67-69,72,74-75,84,87-88,106-120,139-167
+apps/bcs/crates/adapters/http/bcs-dist-gateway-http/tests/a2a.rs
+  s_e3fc65ba904acf::t_cd76b004b9c73a 197,272-273
+apps/bcs/crates/adapters/output/bcs-dist-a2a-output/README.md
+  s_e3fc65ba904acf::t_4dd3ff0a4ffe43 21-24
+apps/bcs/crates/adapters/output/bcs-dist-a2a-output/src/lib.rs
+  s_e3fc65ba904acf::t_b360875ce375e9 87-90,94
+apps/bcs/crates/adapters/output/bcs-dist-a2a-output/tests/conformance_output.rs
+  s_e3fc65ba904acf::t_5eb66160e320db 11,23,27
+apps/bcs/crates/adapters/output/bcs-dist-a2a-output/tests/output.rs
+  s_e3fc65ba904acf::t_bd19a765062a28 13,20,34,49
+apps/bcs/crates/application/bcs-app-a2a-delivery/CONTEXT.md
+  s_e3fc65ba904acf::t_cb6bf4c2093f97 47-54
+apps/bcs/crates/application/bcs-app-a2a-delivery/src/dist_agent/events.rs
+  s_e3fc65ba904acf::t_1ebc29fd1e745b 8,136-141,143-158,166,168,170-173,177,179-181,183-190,192,194-196
+apps/bcs/crates/application/bcs-app-a2a-delivery/src/dist_agent/mod.rs
+  s_e3fc65ba904acf::t_3d617373e89ef8 568,574-575,580
+apps/bcs/crates/application/bcs-app-a2a-delivery/tests/dist_agent.rs
+  s_e3fc65ba904acf::t_dccbc3c4de1f20 496-535,698
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/README.md
+  s_e3fc65ba904acf::t_07f2d8857d7ebc 54-65
+apps/bcs/crates/contracts/bcs-dist-model/src/output.rs
+  s_e3fc65ba904acf::t_6f4f592506c7a1 8-14,53,64
+apps/bcs/crates/contracts/bcs-dist-model/src/task.rs
+  s_e3fc65ba904acf::t_d5a9465557f698 2,112
+apps/bcs/crates/contracts/bcs-dist-model/tests/output_shape.rs
+  s_e3fc65ba904acf::t_793cdda3cb470c 7,9-10
+apps/bcs/crates/service-api/bcs-service-api/src/core/dist_runner.rs
+  s_e3fc65ba904acf::t_193b297db3318d 46,49-54
+apps/bcs/crates/service-api/bcs-service-api/src/port/dist_agent.rs
+  s_e3fc65ba904acf::t_ceed48e859ebb2 61
+apps/bcs/crates/services/bcs-direct-a2a-runner/CONTEXT.md
+  s_e3fc65ba904acf::t_f574e56035df83 12-35,44-45
+apps/bcs/crates/services/bcs-direct-a2a-runner/src/lib.rs
+  s_e3fc65ba904acf::t_5f7f89c41601cf 144
+apps/bcs/crates/services/bcs-direct-a2a-runner/src/output.rs
+  s_e3fc65ba904acf::t_0927e180e09ed9 4,6,9-23,29-30,63,71,77-103,107,110-111,113-134,137-142,148,153,160,169-178,192,202,204,207-219,222-234,240,243-245,258
+apps/bcs/crates/services/bcs-direct-a2a-runner/tests/conformance_direct_a2a.rs
+  s_e3fc65ba904acf::t_9cbbdca3a2db32 57,61,138-181,186,189,191,227,254,257-258,260,370-419,433,436,438-439,509,538,541,543
+apps/bcs/crates/services/bcs-dist-connector/src/call.rs
+  s_e3fc65ba904acf::t_47222144f95d95 150
+apps/bcs/crates/services/bcs-dist-connector/src/control.rs
+  s_e3fc65ba904acf::t_6aa1fba3d5856d 256
+apps/bcs/crates/services/bcs-dist-connector/src/send.rs
+  s_e3fc65ba904acf::t_27dd23d56f2003 268,271,400-403,406-409,447-448
+apps/bcs/crates/services/bcs-dist-connector/tests/control.rs
+  s_e3fc65ba904acf::t_c3dbb9400d2777 281-297,307
+apps/bcs/crates/services/bcs-dist-connector/tests/rig/mod.rs
+  s_e3fc65ba904acf::t_fa854d57027c06 286
+apps/bcs/crates/services/bcs-dist-gateway-store/tests/common/mod.rs
+  s_e3fc65ba904acf::t_bfe995a9235b69 99,283
+apps/bcs/crates/services/bcs-dist-gateway/tests/conformance_core.rs
+  s_e3fc65ba904acf::t_ef00e5180e9c70 218
+apps/bcs/crates/services/bcs-dist-gateway/tests/conformance_output_reader.rs
+  s_e3fc65ba904acf::t_46beef046a7517 41
+apps/bcs/crates/services/bcs-dist-projection/README.md
+  s_e3fc65ba904acf::t_daf5ea14a1ff49 13-17
+apps/bcs/crates/services/bcs-dist-projection/src/lib.rs
+  s_e3fc65ba904acf::t_866c52eea107fe 190-198,221,230
+apps/bcs/crates/services/bcs-dist-projection/tests/capacity_profile.rs
+  s_e3fc65ba904acf::t_5e2e423e19c1fb 35
+apps/bcs/crates/services/bcs-dist-projection/tests/output_bytes.rs
+  s_e3fc65ba904acf::t_217aa91c32cb41 18
+apps/bcs/crates/services/bcs-dist-projection/tests/projection.rs
+  s_e3fc65ba904acf::t_97900f43104c4c 18,31-45
+apps/bcs/crates/services/bcs-dist-store/src/task_feed/reader.rs
+  s_e3fc65ba904acf::t_d0d13b09aa9563 128,168
+apps/bcs/crates/services/bcs-dist-store/tests/task_feed.rs
+  s_e3fc65ba904acf::t_9cfa2fe6d0db8b 544
+apps/bcs/crates/services/bcs-dist-store/tests/task_feed_support/mod.rs
+  s_e3fc65ba904acf::t_b5396ebbd6b558 222,277
+apps/bcs/crates/services/bcs-dist-worker/README.md
+  s_e3fc65ba904acf::t_72b74ab5e7440c 23-39,57
+apps/bcs/crates/services/bcs-dist-worker/src/output.rs
+  s_e3fc65ba904acf::t_8f00c3a80c90ff 72,79
+apps/bcs/crates/services/bcs-dist-worker/src/processor/capacity.rs
+  s_e3fc65ba904acf::t_091f36f2084086 308
+apps/bcs/crates/services/bcs-dist-worker/src/processor/decision.rs
+  s_e3fc65ba904acf::t_1060db528b8eab 2,68-72,83,87-93,231-234,236
+apps/bcs/crates/services/bcs-dist-worker/src/processor/terminal_output.rs
+  s_e3fc65ba904acf::t_987d1a8615d1ba 1,4-8,11-13,15-65,67-86,88-94,96-98
+apps/bcs/crates/services/bcs-dist-worker/src/processor/tests.rs
+  s_e3fc65ba904acf::t_d4436bc9fb3af7 69
+apps/bcs/crates/services/bcs-dist-worker/src/processor/tests/reference_tests.rs
+  s_e3fc65ba904acf::t_d88370f5489b1c 80,120
+apps/bcs/crates/services/bcs-dist-worker/src/processor/tests/terminal_confirmation.rs
+  s_e3fc65ba904acf::t_ed4a57eba0eca5 35-41,46,51,54,69-78,82-83,87,109,114,119,125,132,139,146,172,174,177-179
+apps/bcs/crates/services/bcs-dist-worker/src/processor/thinking.rs
+  s_e3fc65ba904acf::t_3d2542d00d2c6f 73-76,82,120
+apps/bcs/crates/services/bcs-dist-worker/tests/direct_a2a_chain.rs
+  s_e3fc65ba904acf::t_b67bf849c25de1 206,208,214,220
+apps/bcs/crates/services/bcs-dist-worker/tests/direct_a2a_chain/output.rs
+  s_e3fc65ba904acf::t_c847b05b762d46 52-55,58,127-229,241,254-255,281,303-306,326-351,355-359
+apps/bcs/crates/services/bcs-dist-worker/tests/direct_a2a_chain/stream_io_probe.rs
+  s_e3fc65ba904acf::t_2e7d98ee795e88 34
+apps/bcs/crates/services/bcs-dist-worker/tests/gateway_chain.rs
+  s_e3fc65ba904acf::t_bcc26df64136e6 217,227
+apps/bcs/crates/services/bcs-dist-worker/tests/lifecycle_support/mod.rs
+  s_e3fc65ba904acf::t_90795a536e5cb0 116,134,138,140,156,162
+apps/bcs/crates/services/bcs-dist-worker/tests/processor_execution.rs
+  s_e3fc65ba904acf::t_b0d2ef5dfdea1d 514-518
+apps/bcs/crates/services/bcs-dist-worker/tests/processor_lifecycle/quota.rs
+  s_e3fc65ba904acf::t_cccd11c896ee3a 63
+apps/bcs/crates/services/bcs-dist-worker/tests/processor_lifecycle/thinking.rs
+  s_e3fc65ba904acf::t_6d47ad983ce2e2 39,83-85
+apps/bcs/crates/services/bcs-dist-worker/tests/processor_support/mod.rs
+  s_e3fc65ba904acf::t_679968ac001e5e 104
+apps/bcs/crates/test-support/bcs-dist-test-runner/src/lib.rs
+  s_e3fc65ba904acf::t_5ed6ae97652d55 101,173
+apps/bcs/crates/test-support/bcs-test-support/src/contract/distributed/runtime_safety.rs
+  s_e3fc65ba904acf::t_b1c4889d6f2484 111
+apps/bcs/docs/flows/README.md
+  s_e3fc65ba904acf::t_822f38789d65fa 10
+apps/bcs/scripts/ci/tests/test_worker_e2e.py
+  s_e3fc65ba904acf::t_16790912d38acc 27-28
+apps/bcs/scripts/ci/validate_worker_e2e.py
+  s_e3fc65ba904acf::t_017c928983fcb1 11-12
+apps/bcs/scripts/e2e-test/direct_worker_story.py
+  s_e3fc65ba904acf::t_94a89810b1ac1d 11,31,47-53,66-71,121-127,137-138,140,146,148,154-195,200-204,235-263,267,338-351
+apps/bcs/scripts/e2e-test/gateway_worker_story.py
+  s_e3fc65ba904acf::t_4a72f4a8c512de 99-102,104-106
+apps/bcs/scripts/e2e-test/worker_runtime_dispatch_story.py
+  s_e3fc65ba904acf::t_4fac28d97f8653 103,112
+apps/bcs/scripts/e2e-test/worker_runtime_story.py
+  s_e3fc65ba904acf::t_c678c40b786722 185
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/run-workflow-snapshot.test.ts
+  s_e3fc65ba904acf::t_bc08c9939c544e 10,12,16-17,44-51
+apps/evolverun/clawweb/public/modules/workflow/server/routes/run-workflow-snapshot.ts
+  s_e3fc65ba904acf::t_b55737a20cacb7 7,39-50
+apps/frontend-nextgen/README.md
+  s_e3fc65ba904acf::t_49c4bdf91b13c7 857-865
+apps/frontend-nextgen/src/domain/todos/models.ts
+  s_e3fc65ba904acf::t_da1f65b234a1d1 47
+apps/frontend-nextgen/src/pages/Lab/Todos/components/bot-team/BotTeamNodeEditor.tsx
+  s_e3fc65ba904acf::t_6034259c175597 172-185
+apps/frontend-nextgen/src/pages/Lab/Todos/components/bot-team/botTeamEditorModel.ts
+  s_e3fc65ba904acf::t_3bb74be232060d 34
+apps/frontend-nextgen/src/pages/Lab/Todos/index.tsx
+  s_e3fc65ba904acf::t_360ceae217e903 34-36,55,63,177-187,297
+apps/frontend-nextgen/src/services/backendApi/todos/todoController.ts
+  s_e3fc65ba904acf::t_70aff6981e46ad 49,693
+apps/frontend-nextgen/src/services/backendApi/todos/todoMapper.ts
+  s_e3fc65ba904acf::t_238395c79adc97 162
+apps/frontend-nextgen/test/pages/Lab/Todos.test.tsx
+  s_e3fc65ba904acf::t_85c1bc7a1ddaa6 184,295,317,339,511,520,531,606,613,624,629,793,943-944,952-955,1056
+apps/frontend-nextgen/test/pages/Lab/Todos/TodoOwnerDefault.test.tsx
+  s_e3fc65ba904acf::t_774222373575f6 1-162
+apps/frontend-nextgen/test/pages/Lab/Todos/components/BotTeamEditor.test.tsx
+  s_e3fc65ba904acf::t_c6d8f6eadd359f 67-74
+apps/frontend-nextgen/test/services/backendApi/todos/todoController.test.ts
+  s_e3fc65ba904acf::t_d9218a3958ccd1 343,363
+apps/frontend-nextgen/test/services/backendApi/todos/todoMapper.test.ts
+  s_e3fc65ba904acf::t_c666600a17f364 157-168
+docs/adr/README.md
+  s_e3fc65ba904acf::t_f0df9ceb389fc3 17-20
+docs/agents/knowledge-standard.md
+  s_e3fc65ba904acf::t_cb29a7422f1fe6 19,25
+docs/agents/validation.md
+  s_e3fc65ba904acf::t_51aaefff04dabc 9-29,123-131
+docs/arch/context-boundary-format.md
+  s_e3fc65ba904acf::t_a2968d5a392df9 48,62-73,90-92,102,111
+scripts/check_adr_docs.py
+  s_e3fc65ba904acf::t_760183a65b76a5 1-163
+scripts/check_agent_docs.py
+  s_e3fc65ba904acf::t_23ee5856d13121 2,40-71,87-176,311-359,363-364,376-385,390-392
+scripts/check_doc_references.py
+  s_e3fc65ba904acf::t_cd4b32d25b85fb 1-147
+scripts/check_openapi_docs.py
+  s_e3fc65ba904acf::t_9574aaa021ed6d 1-168
+scripts/test_check_adr_docs.py
+  s_e3fc65ba904acf::t_db1c24c079bb03 1-236
+scripts/test_check_agent_docs.py
+  s_e3fc65ba904acf::t_e5d40b901e9e70 31,59-71,142-320
+scripts/test_check_doc_references.py
+  s_e3fc65ba904acf::t_534b9347f16ed1 1-183
+scripts/test_check_openapi_docs.py
+  s_e3fc65ba904acf::t_3bdcb24d6d49d5 1-172
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "16deb5447f49168c3439ee02f1df8c10d18584f9",
+  "prompts": {},
+  "sessions": {
+    "s_e3fc65ba904acf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d86-4e93-71d3-8a17-49dcecb1a59b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

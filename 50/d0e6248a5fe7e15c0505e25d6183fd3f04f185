@@ -1,0 +1,27 @@
+apps/backend/src/agentclaw/community/di/modules/task/context_collab_runtime.py
+  s_fc74d4e72dfa05::t_3381dfbfe6a68d 43-45,49-57,78-89
+  s_fc74d4e72dfa05::t_142587894c3791 90-91
+apps/backend/tests/community/di/test_product_bot_delivery.py
+  s_fc74d4e72dfa05::t_b2e3b76bd762d5 280-286
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "50d0e6248a5fe7e15c0505e25d6183fd3f04f185",
+  "prompts": {},
+  "sessions": {
+    "s_fc74d4e72dfa05": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "c975fa95-69fa-42df-b6b6-5886e869aae4",
+        "model": "gemini-4-hydrogen-high"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3381dfbfe6a68d": 32,
+    "t_b2e3b76bd762d5": 32,
+    "t_f5396cc55b7fc3": 32
+  }
+}

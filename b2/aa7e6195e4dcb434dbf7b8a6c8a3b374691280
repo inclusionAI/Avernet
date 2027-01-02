@@ -1,0 +1,29 @@
+apps/bcs/crates/application/v1/bcs-app-directed-edge/CONTEXT.md
+  s_18cd00e9c69dfc::t_b9537dda409597 6-7
+apps/bcs/crates/application/v1/bcs-app-directed-edge/src/lib.rs
+  s_18cd00e9c69dfc::t_c2693aa1b1c3c2 36-37
+apps/bcs/crates/application/v1/bcs-app-directed-edge/tests/conformance_directed.rs
+  s_18cd00e9c69dfc::t_fa2962f39ed234 67-72,82-84
+apps/bcs/crates/services/bcs-edge-permission-store/src/directed/mod.rs
+  s_18cd00e9c69dfc::t_29f545a3357815 38-42,92,176
+apps/bcs/crates/services/bcs-edge-permission-store/tests/directed_logs.rs
+  s_18cd00e9c69dfc::t_d5dce0cade5bac 115-137
+apps/bcs/docs/observability/edge-grant-logging.md
+  s_18cd00e9c69dfc::t_d383d7ea839c8f 37-42,93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b2aa7e6195e4dcb434dbf7b8a6c8a3b374691280",
+  "prompts": {},
+  "sessions": {
+    "s_18cd00e9c69dfc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27292-2781-7562-882b-2cd8a444ebcd",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

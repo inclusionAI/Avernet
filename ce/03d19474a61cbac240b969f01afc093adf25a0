@@ -1,0 +1,28 @@
+apps/frontend-nextgen/src/components/rsi/RsiCandidateReview.tsx
+  s_79cc765cf1da7f::t_3c901ac81ea447 2,46
+apps/frontend-nextgen/src/components/rsi/GenomeBaselinePanel.tsx
+  s_79cc765cf1da7f::t_3c901ac81ea447 5,183
+apps/frontend-nextgen/test/components/rsi/RsiPanel.test.tsx
+  s_79cc765cf1da7f::t_3c901ac81ea447 28-34,138-139,151-152,162-164
+apps/frontend-nextgen/src/components/rsi/RsiPanel.tsx
+  s_79cc765cf1da7f::t_3c901ac81ea447 5-6,30-31,216-224,226-232,243,245,280-281,283,285-294
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ce03d19474a61cbac240b969f01afc093adf25a0",
+  "prompts": {},
+  "sessions": {
+    "s_79cc765cf1da7f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258ed-a6f3-7010-b0ba-97a3520f743b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3c901ac81ea447": 4
+  }
+}

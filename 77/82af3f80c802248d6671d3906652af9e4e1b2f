@@ -1,0 +1,36 @@
+apps/frontend-nextgen/test/pages/Workspace/hooks/useBotSkills.test.tsx
+  s_e0b7a768b93c5e::t_b8b69d334f9d0f 5,7,11,24,40-91
+apps/frontend-nextgen/scripts/public-tests.list
+  s_e0b7a768b93c5e::t_e1effbaf488a0b 533
+  s_e0b7a768b93c5e::t_52201edb5af411 530-532,534-536
+submodules/avernet
+  s_a6537c222b684c::t_a581787521d764 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7782af3f80c802248d6671d3906652af9e4e1b2f",
+  "prompts": {},
+  "sessions": {
+    "s_a6537c222b684c": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "9666be35-0173-4225-ade4-15eb7e615224",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_e0b7a768b93c5e": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "8c4736fd-f605-45c2-bc9e-d5f3a0e0a398",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_b8b69d334f9d0f": 5,
+    "t_e1effbaf488a0b": 5
+  }
+}

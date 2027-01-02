@@ -1,0 +1,35 @@
+apps/backend/src/agentclaw/corp/configs/application-sim.yaml
+  s_59cb022e2981ea::t_2f165f4d34f6a6 1
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  s_59cb022e2981ea::t_d72c5d70780d98 300-301
+apps/frontend-nextgen/src/internal/market/components/CliDetailPage.tsx
+  s_59cb022e2981ea::t_b9be0340c7892d 290
+apps/frontend-nextgen/src/internal/market/components/MarketHero.tsx
+  s_59cb022e2981ea::t_2f639919fe7029 36
+apps/frontend-nextgen/src/internal/market/components/MarketPage.tsx
+  s_59cb022e2981ea::t_5784911184ce1d 3,162
+apps/frontend-nextgen/src/internal/market/controllers/MarketCliController.ts
+  s_59cb022e2981ea::t_1307c6579dd23c 2
+apps/frontend-nextgen/test/internal/market/components/CliMarket.test.tsx
+  s_59cb022e2981ea::t_6d641ef85e684d 134,136-138
+apps/gateway/configs/schemas/bots.openapi.json
+  s_59cb022e2981ea::t_5e154796924b85 24562,24565,52078-52079
+apps/gateway/tests/test_managed_cli_schema.py
+  s_59cb022e2981ea::t_19e693ca4c6762 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "033b964d92b3afd67a810e081f0559d1b76a405b",
+  "prompts": {},
+  "sessions": {
+    "s_59cb022e2981ea": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27dfa-3c8c-7761-83cd-1fcd077474ae",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

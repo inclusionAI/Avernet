@@ -1,0 +1,24 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-hardening/tests/test_handler.py
+  h_b601d8706f5d44 54-62,64-68
+apps/evolverun/clawweb/public/modules/clawevolve/server/routes/__tests__/evolve-team-task-access.test.ts
+  h_b601d8706f5d44 162-167,169-177
+apps/evolverun/clawweb/public/modules/clawevolve/server/routes/evolve.ts
+  h_b601d8706f5d44 840-842,866-872,879,886,3701,3706
+apps/evolverun/clawweb/public/modules/clawevolve/web/src/components/HardeningTimeline.tsx
+  h_b601d8706f5d44 3,27-28,36,71,73-75,78,82
+apps/evolverun/clawweb/public/modules/clawevolve/web/src/components/__tests__/hardening-timeline.test.tsx
+  h_b601d8706f5d44 8-9,54-62
+apps/evolverun/clawweb/public/shared/web/api/client.ts
+  h_b601d8706f5d44 181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "43733589f7978012c0a27efe915cebf9a0dbbc94",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_c083788866ea93::t_57aea6a31717c9 225
+apps/backend/tests/e2e/test_mounted_rsi.py
+  s_c083788866ea93::t_079a9511b0b897 12-20,93-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "de3b5420797d9d61384a506e9a8cc7bc39fb7bb7",
+  "prompts": {},
+  "sessions": {
+    "s_c083788866ea93": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b367-84a4-70b1-ae39-35aa3744e276",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

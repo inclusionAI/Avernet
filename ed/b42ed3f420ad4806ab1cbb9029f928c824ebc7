@@ -1,0 +1,27 @@
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotStatusCell.tsx
+  s_a955b402d33bc4::t_b865bdb6d5269b 73-81,139-140,150
+apps/frontend-nextgen/src/services/botWorkshop/botLifecycleResolver.ts
+  s_a955b402d33bc4::t_4703b35ca1cbe7 33-42,74-79
+apps/frontend-nextgen/test/components/BotWorkshop/BotDraftInstanceHint.test.tsx
+  s_a955b402d33bc4::t_55f4f7546fa7eb 1-52
+apps/frontend-nextgen/test/services/botWorkshop/servicePublicationLifecycle.test.ts
+  s_a955b402d33bc4::t_3010c90a2efac4 58-98
+docs/research/2026-12-08-reset-draft-instance-residue.md
+  s_a955b402d33bc4::t_f3557dc1d7f4fa 1-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "edb42ed3f420ad4806ab1cbb9029f928c824ebc7",
+  "prompts": {},
+  "sessions": {
+    "s_a955b402d33bc4": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "7ed34603-6dc8-48f7-b29f-3a8210f4ec1f",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

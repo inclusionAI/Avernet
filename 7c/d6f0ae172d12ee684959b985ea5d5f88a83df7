@@ -1,0 +1,16 @@
+apps/backend/src/agentclaw/community/core/bot_management/engines/aicoding/restart_task.py
+  h_9d7cfd405752f5 255,263,484,487
+apps/backend/src/agentclaw/community/di/modules/bot_management_module.py
+  h_9d7cfd405752f5 432-434
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7cd6f0ae172d12ee684959b985ea5d5f88a83df7",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,39 @@
+apps/frontend-nextgen/test/services/workspace/conversationFavoriteService.test.ts
+  s_882ce23f4fc602::t_3e1353d1f0367c 121-127
+apps/frontend-nextgen/src/services/workspace/conversationFavoriteService.ts
+  s_882ce23f4fc602::t_303c9bb5506cb9 37,46-47
+apps/frontend-nextgen/src/services/workspace/botSessionService.ts
+  s_882ce23f4fc602::t_303c9bb5506cb9 657,660-663
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationFavorites.ts
+  s_882ce23f4fc602::t_303c9bb5506cb9 9,97-107,139,141
+apps/frontend-nextgen/README.md
+  s_882ce23f4fc602::t_4b6bcd4002e3c5 970,984-992
+  s_882ce23f4fc602::t_e9a6d3f0f2cce7 983
+apps/frontend-nextgen/test/pages/Workspace/Chat/hooks/useConversationFavorites.test.tsx
+  s_882ce23f4fc602::t_4b6bcd4002e3c5 339-358
+  s_882ce23f4fc602::t_3e1353d1f0367c 298-338
+apps/frontend-nextgen/test/services/workspace/botSessionService.test.ts
+  s_882ce23f4fc602::t_3e1353d1f0367c 908-928
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "3d038f6649ecc8d74477c28a20597a48c40ea5ac",
+  "prompts": {},
+  "sessions": {
+    "s_882ce23f4fc602": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27341-abc3-7b40-8932-e922039c848b",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_303c9bb5506cb9": 7,
+    "t_3e1353d1f0367c": 7,
+    "t_4b6bcd4002e3c5": 7,
+    "t_e9a6d3f0f2cce7": 8
+  }
+}

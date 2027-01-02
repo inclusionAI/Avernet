@@ -1,0 +1,33 @@
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/registry_storage.rs
+  s_e3658b480884f7::t_6543df1197a3b8 63,73-83,379-385,401
+apps/bcs/docs/agent-code-column-lookup-rollout.md
+  s_e3658b480884f7::t_18c8987a0387c3 6,11-14,26-27,31-49,58-60,68,70-72,79,87,95,115-159,165-167,175,180-182,186,191-211,223-228,234-239,247-248
+apps/bcs/crates/services/bcs-bot-store/CONTEXT.md
+  s_e3658b480884f7::t_f8133d999e47c7 20-40
+apps/bcs/crates/services/bcs-bot/tests/agent_code_column_lookup.rs
+  s_e3658b480884f7::t_c96133ef08ff40 11,96,98-101,103-114
+  s_e3658b480884f7::t_883d383bf1f5ab 1-10,12-64,67-75,77-95,97,115-173,175-248
+  s_e3658b480884f7::t_b600ae032c0907 65-66,76,102,174
+apps/bcs/crates/services/bcs-bot-store/tests/conformance_agent_registration.rs
+  s_e3658b480884f7::t_0aa82bdb0c5e8e 138,141,152-153,156-169
+apps/bcs/specs/2026-09-22-bot-self-lookup/spec.md
+  s_e3658b480884f7::t_23820e080b7e3a 42-45
+apps/bcs/crates/tools/bcs-admin/src/migrate_mysql_chain_tests.rs
+  s_e3658b480884f7::t_52c6233b6ef32b 512-533,540,556-564
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "67a215d7a17fadaed1655b0a008858f1339a401a",
+  "prompts": {},
+  "sessions": {
+    "s_e3658b480884f7": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "d7a0aec0-f79e-426b-bf4c-ddf42ab5f7a5",
+        "model": "gemini-4-neon-medium"
+      },
+      "human_author": null
+    }
+  }
+}

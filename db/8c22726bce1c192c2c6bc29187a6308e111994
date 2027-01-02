@@ -1,0 +1,24 @@
+apps/baas/docs/flows/a2a-gateway.md
+  h_a129abc57ede46 46-52
+apps/baas/src/secbaas/community/api/bot_runtime/_protocols.py
+  h_a129abc57ede46 211-223
+apps/baas/src/secbaas/community/core/service/a2a/_http_target_resolver.py
+  h_a129abc57ede46 11,68-72,103-135
+apps/baas/src/secbaas/community/core/service/bot_runtime/dispatcher/_http_conn_info_dispatcher.py
+  h_a129abc57ede46 99-122
+apps/baas/tests/unit/core/service/a2a/test_http_target_resolver.py
+  h_a129abc57ede46 40,63-78,80-85,89-90,139-200
+apps/baas/tests/unit/core/service/bot_runtime/dispatcher/test_bot_http_conn_info_dispatcher.py
+  h_a129abc57ede46 846-927
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "db8c22726bce1c192c2c6bc29187a6308e111994",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

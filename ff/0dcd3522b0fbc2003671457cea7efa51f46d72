@@ -1,0 +1,18 @@
+apps/evolverun/clawweb/public/modules/clawevolve/server/__tests__/env.test.ts
+  h_b601d8706f5d44 39-51
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/result-reporter.test.ts
+  h_b601d8706f5d44 3,7-10,36-46
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/result-reporter.ts
+  h_b601d8706f5d44 39-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "ff0dcd3522b0fbc2003671457cea7efa51f46d72",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

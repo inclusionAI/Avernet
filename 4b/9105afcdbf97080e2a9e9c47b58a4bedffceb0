@@ -1,0 +1,28 @@
+apps/evolverun/clawweb/README.md
+  h_5f06d4d8b4bdd5 14
+apps/evolverun/clawweb/docs/run-recovery.md
+  h_5f06d4d8b4bdd5 4-9,27-31,37-38,63-65,74-76,79-95,107-133,147-149,183-194
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-composition.test.ts
+  h_5f06d4d8b4bdd5 20-22,43-45,62-63,67-68,70-72,76-77,79,94-98,103-105,110-113,152,327-328,353,355-358,362-370,372-373,380,408-409,417-421,424,430-431,433,455,460,463-464,466,468-469,478,484,526,548-567,569-647,652,661-662,664
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-runtime.test.ts
+  h_5f06d4d8b4bdd5 42-47
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-recovery-runtime.ts
+  h_5f06d4d8b4bdd5 15,19,36,38,53,87,89,93,110
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-recovery-transport.ts
+  h_5f06d4d8b4bdd5 1,5,8,46-48,53-54,58-95,98,100-103,107-110,136-137,150-151,154-174,187-197,202-206,208-221,226
+apps/evolverun/clawweb/internal/configs/application-pre.yaml
+  h_5f06d4d8b4bdd5 13
+apps/evolverun/clawweb/internal/configs/application-prod.yaml
+  h_5f06d4d8b4bdd5 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4b9105afcdbf97080e2a9e9c47b58a4bedffceb0",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+apps/backend/tests/community/core/task/todos/test_todo_stage_review.py
+  h_059e888e5e4e82 191-212,216
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4a672a8a574d6c6e92ce7920dd887814a958379e",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

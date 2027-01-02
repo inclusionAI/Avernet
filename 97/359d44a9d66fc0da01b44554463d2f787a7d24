@@ -1,0 +1,82 @@
+autocoding/skills/teamclaw-pr-handoff-patrol/assets/scheduled-patrol-prompt.md
+  h_45bbed694cc8b0 13
+autocoding/skills/teamclaw-pr-handoff-patrol/references/dima-writeback.md
+  h_45bbed694cc8b0 19-34
+autocoding/skills/teamclaw-pr-handoff-patrol/references/merge-input-facts.md
+  h_45bbed694cc8b0 24-31
+autocoding/skills/teamclaw-pr-handoff-patrol/references/merge-verification-handoff.md
+  h_45bbed694cc8b0 7
+autocoding/skills/teamclaw-pr-handoff-patrol/references/vm-funnel.md
+  h_45bbed694cc8b0 134-140
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/collect_merge_facts.py
+  h_45bbed694cc8b0 1-184
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/cr_fetch.py
+  h_45bbed694cc8b0 1-32
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/dima_labels.py
+  h_45bbed694cc8b0 47,89-90,160,167-170
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/dima_pr_index.py
+  h_45bbed694cc8b0 20
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/handoff_material.py
+  h_45bbed694cc8b0 16
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/hold_backfill.py
+  h_45bbed694cc8b0 28-36,50-51
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/test_cr_fetch.py
+  h_45bbed694cc8b0 1-60
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/test_verifier_integration.py
+  h_45bbed694cc8b0 319-321,368,380-400
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/test_writeback.py
+  h_45bbed694cc8b0 24
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/unified_review.py
+  h_45bbed694cc8b0 53-74,96-97
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verification_adapter.py
+  h_45bbed694cc8b0 205-213,235-242,244-245
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/local_light.py
+  h_45bbed694cc8b0 249-250
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/remote_vm_funnel.py
+  h_45bbed694cc8b0 83-86,116-118,314
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/vm_tests.py
+  h_45bbed694cc8b0 333-335
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_collect_merge_facts.py
+  h_45bbed694cc8b0 1-98
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_local_light.py
+  h_45bbed694cc8b0 98-99,113-114,118,120-126
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_vm_apply.py
+  h_45bbed694cc8b0 59-62,76
+autocoding/skills/teamclaw-verifier/references/merge-input-facts.md
+  h_45bbed694cc8b0 24-31
+autocoding/skills/teamclaw-verifier/references/vm-funnel.md
+  h_45bbed694cc8b0 133-139
+autocoding/skills/teamclaw-verifier/scripts/collect_merge_facts.py
+  h_45bbed694cc8b0 1-184
+autocoding/skills/teamclaw-verifier/scripts/hold_backfill.py
+  h_45bbed694cc8b0 28-36,50-51
+autocoding/skills/teamclaw-verifier/scripts/verifier/local_light.py
+  h_45bbed694cc8b0 249-250
+autocoding/skills/teamclaw-verifier/scripts/verifier/remote_vm_funnel.py
+  h_45bbed694cc8b0 83-86,116-118,314
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_tests.py
+  h_45bbed694cc8b0 333-335
+autocoding/skills/teamclaw-verifier/tests/test_collect_merge_facts.py
+  h_45bbed694cc8b0 1-98
+autocoding/skills/teamclaw-verifier/tests/test_local_light.py
+  h_45bbed694cc8b0 98-99,113-114,118,120-126
+autocoding/skills/teamclaw-verifier/tests/test_vm_apply.py
+  h_45bbed694cc8b0 59-62,76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "97359d44a9d66fc0da01b44554463d2f787a7d24",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    },
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

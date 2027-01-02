@@ -1,0 +1,24 @@
+apps/backend/tests/corp/e2e/contracts/test_simulator.py
+  s_ee310e6520806b::t_b6116a830bb2de 3-5,45-52,54-63
+docs/verify/e2e-standard.md
+  s_ee310e6520806b::t_d48b511bf0612c 62-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e876d1cfcef873a0a14924838991f547e67f4124",
+  "prompts": {},
+  "sessions": {
+    "s_ee310e6520806b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25563-e8f6-7b61-a009-fb3822b1272d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_b5d9dd5478d486": 1
+  }
+}

@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/products.py
+  s_25441643bf921b::t_dd8a29af64c634 6-7
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_event_ingress.py
+  s_25441643bf921b::t_3a3644dc2ce646 1013-1016,1027-1030,1034
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5864b103b03c2c37230ce36d2ec5bfed877a9828",
+  "prompts": {},
+  "sessions": {
+    "s_25441643bf921b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "58d02451-b0d7-4797-a694-b39c73fad4db",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

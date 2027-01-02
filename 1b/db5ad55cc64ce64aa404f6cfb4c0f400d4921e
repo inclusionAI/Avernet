@@ -1,0 +1,29 @@
+apps/agentclawscs/docker/bcnworker/scripts/admin/bin/init-mosn.sh
+  s_64a7c1d7255982::t_6aaaf64ced9fd5 1-5
+apps/agentclawscs/docker/bcnworker/scripts/admin/bin/start-logrotate.sh
+  s_77838c58e8255d::t_53f72baddd0afe 1-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "1bdb5ad55cc64ce64aa404f6cfb4c0f400d4921e",
+  "prompts": {},
+  "sessions": {
+    "s_64a7c1d7255982": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21302-a515-7f10-8bae-1a51fe8e47d1",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
+    "s_77838c58e8255d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a210a1-5473-7400-8d2d-910b5e8261e8",
+        "model": "lingyuan/gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

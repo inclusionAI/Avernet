@@ -1,0 +1,24 @@
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatPanel.tsx
+  s_d60196d6c67c76::t_c4edb389cda50e 508
+  s_d60196d6c67c76::t_9d747e03c7ba53 499-506
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "1f9cf7839e467fbd0e774a170adbf390e2267506",
+  "prompts": {},
+  "sessions": {
+    "s_d60196d6c67c76": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2fe7614a-a479-46ab-8ab6-32608677e85c",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_9d747e03c7ba53": 42,
+    "t_c4edb389cda50e": 41
+  }
+}

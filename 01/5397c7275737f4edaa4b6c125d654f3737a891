@@ -1,0 +1,40 @@
+apps/backend/src/agentclaw/community/adapters/http/evolution_external.py
+  h_7a798d84ef6599 78,81,86-88
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/evolution_offline.py
+  h_7a798d84ef6599 134-135
+apps/backend/src/agentclaw/community/core/evolution_bindings/delegation.py
+  h_7a798d84ef6599 3-6,24,48,60,75-76
+apps/backend/src/agentclaw/community/core/evolution_runs/README.md
+  h_7a798d84ef6599 75-78,91-94
+apps/backend/src/agentclaw/community/core/evolution_runs/protocols.py
+  h_7a798d84ef6599 75
+apps/backend/src/agentclaw/community/core/evolution_runs/service.py
+  h_7a798d84ef6599 80,94,116,276-283
+apps/backend/src/agentclaw/community/di/evolution_control_config.py
+  h_7a798d84ef6599 67,125,128,136,156,166
+apps/backend/src/agentclaw/community/di/evolution_dispatch.py
+  h_7a798d84ef6599 105-106,111-116,124-127
+apps/backend/tests/community/contracts/test_evolution_clawevolve.py
+  h_7a798d84ef6599 5-6,39-48,51,56,168-178,185-189,193,215-220,234-242,274,276
+apps/backend/tests/community/endpoints/test_evolution_external.py
+  h_7a798d84ef6599 3-4,29,48,75-81
+apps/backend/tests/community/factories/evolution_control.py
+  h_7a798d84ef6599 55,70,75,85
+apps/evolverun/clawweb/public/modules/clawevolve/server/routes/evolve.ts
+  h_7a798d84ef6599 1,2238
+apps/evolverun/clawweb/public/modules/clawevolve/server/services/evolve/__tests__/rsi-sync.test.ts
+  h_7a798d84ef6599 1,16-17,38-41
+apps/evolverun/clawweb/public/modules/clawevolve/server/services/evolve/rsi-sync.ts
+  h_7a798d84ef6599 1,20-28,31,33-35,37-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "015397c7275737f4edaa4b6c125d654f3737a891",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

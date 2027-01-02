@@ -1,0 +1,19 @@
+tests/e2e/test_framework_self.py
+  s_2a920a6a6e4d9e::t_4eb02e40b25404 692-812
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e0bc5723823297a547fd2fab6b6bb5c9d39bf8da",
+  "prompts": {},
+  "sessions": {
+    "s_2a920a6a6e4d9e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24a56-7ec5-7251-9457-40afaf658f98",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

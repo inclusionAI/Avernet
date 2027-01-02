@@ -1,0 +1,16 @@
+simulator/scripts/cluster/cluster.sh
+  h_a129abc57ede46 9,23-24
+simulator/scripts/deploy/start-service.sh
+  h_a129abc57ede46 56,102-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e7ce0e8d3a36ebff00f9cb96d11a23fffc4c5cea",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

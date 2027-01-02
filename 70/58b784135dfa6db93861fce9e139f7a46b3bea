@@ -1,0 +1,20 @@
+apps/evolverun/clawweb/docs/run-recovery.md
+  h_5f06d4d8b4bdd5 79-84
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/run-archives-security.test.ts
+  h_5f06d4d8b4bdd5 17-26,43-44,59-82,86-90,147-181
+apps/evolverun/clawweb/internal/modules/archive/server/routes/run-archive-recovery-visibility.ts
+  h_5f06d4d8b4bdd5 1-85
+apps/evolverun/clawweb/internal/modules/archive/server/routes/run-archives.ts
+  h_5f06d4d8b4bdd5 22,159-165,177,180,308,310,324,518
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7058b784135dfa6db93861fce9e139f7a46b3bea",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

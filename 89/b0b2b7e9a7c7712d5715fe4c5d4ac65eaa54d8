@@ -1,0 +1,19 @@
+apps/backend/tests/community/endpoints/test_bot_pins_framework.py
+  s_98713a19b49d8f::t_afd34bbafe0018 1-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "89b0b2b7e9a7c7712d5715fe4c5d4ac65eaa54d8",
+  "prompts": {},
+  "sessions": {
+    "s_98713a19b49d8f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bb97-16bd-70c3-a380-5558510eb265",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "pub_teamclaw_credential <pub_teamclaw_credential@antgroup.com>"
+    }
+  }
+}

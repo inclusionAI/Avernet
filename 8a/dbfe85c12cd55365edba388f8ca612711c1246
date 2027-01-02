@@ -1,0 +1,19 @@
+.gitignore
+  s_30b22a3341ac8f::t_c6eeac45f693f2 240-242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8adbfe85c12cd55365edba388f8ca612711c1246",
+  "prompts": {},
+  "sessions": {
+    "s_30b22a3341ac8f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26d4a-d50d-7911-bba1-cb1ed6504f41",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+apps/backend/tests/e2e/test_knowledge_search.py
+  s_980f88dc417414::t_594e54d0879baa 16-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "b379574b5469634372e45974297e7376e79df398",
+  "prompts": {},
+  "sessions": {
+    "s_980f88dc417414": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2967e-7078-7e30-90f8-9c830a6ee48c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "qiaoyifan <28057829+qiaoyifan@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_594e54d0879baa": 7
+  }
+}

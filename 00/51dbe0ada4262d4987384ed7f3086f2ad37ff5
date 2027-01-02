@@ -1,0 +1,48 @@
+apps/backend/src/agentclaw/community/core/services/resource_file_service.py
+  s_9e48d7b0fbe94b::t_52d77137f0a14b 47,387-388,402,409-410
+apps/backend/tests/community/adapters/http/openapi_v1/resources/test_list_workspace_path.py
+  s_9e48d7b0fbe94b::t_9e7486834b96f6 90-98,143-193
+apps/backend/tests/community/core/resources/test_resource_file_service.py
+  s_9e48d7b0fbe94b::t_a3a0e517e635fd 1255-1322
+apps/backend/src/agentclaw/community/core/devices/services/device_filesystem.py
+  s_9e48d7b0fbe94b::t_7c5910b20877b1 73-102
+apps/backend/tests/community/plugins/prod/test_baas_device_filesystem.py
+  s_9e48d7b0fbe94b::t_7839214a8aa776 675-676,678-947
+  s_783bd453d614cf::t_ab8e9a52b10646 677
+apps/backend/src/agentclaw/community/core/devices/services/baas_device_filesystem.py
+  s_9e48d7b0fbe94b::t_46df7352fe074a 263
+  s_9e48d7b0fbe94b::t_83267e027728b2 151-184
+  s_9e48d7b0fbe94b::t_cc655ee85dfe64 121-150
+  s_9e48d7b0fbe94b::t_98d8d9334a5691 49-60
+  s_9e48d7b0fbe94b::t_8855d24d5ee2aa 416
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/resources/router.py
+  s_9e48d7b0fbe94b::t_3e9742d28c6db4 226
+  s_9e48d7b0fbe94b::t_76caffda45f6ff 230-231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0051dbe0ada4262d4987384ed7f3086f2ad37ff5",
+  "prompts": {},
+  "sessions": {
+    "s_783bd453d614cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "74e23dc5-2d14-47bf-9930-fad89bbae081",
+        "model": "GLM-5.3"
+      },
+      "human_author": null
+    },
+    "s_9e48d7b0fbe94b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "17ac9914-1b2d-4451-9c69-05f562ba9efd",
+        "model": "GLM-5.3"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_ab8e9a52b10646": 1
+  }
+}

@@ -1,0 +1,28 @@
+apps/backend/src/agentclaw/corp/di/corp_bootstrap.py
+  h_a129abc57ede46 16,39-41,80-84,89-96,98
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/column.py
+  h_a129abc57ede46 255-257
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/README.md
+  h_a129abc57ede46 6,40-41
+apps/backend/tests/corp/di/test_local_k8s_column.py
+  h_a129abc57ede46 1,7,11,13,20,28,87-100,106-108,120-124,126-128,130,132-143,145,149-154,157-164,176,180,186
+docs/runbooks/simulator-feature-verification.md
+  h_a129abc57ede46 1329-1332,1334
+simulator/build-inputs.json
+  h_a129abc57ede46 46,56
+simulator/modules/backend/docker/Dockerfile
+  h_a129abc57ede46 186
+simulator/scripts/tests/test_build_receipt.py
+  h_a129abc57ede46 9,13,403,410-411,417-419,425-428,487-488
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "84990aee88364f25b21e57f09da87abde5d972ec",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

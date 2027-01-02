@@ -1,0 +1,19 @@
+singlebox/ci/singlebox_coverage_modules.yaml
+  s_fc32f1d0e44fc1::t_6a94cee925c687 30-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1667047b7feaa04b9dfc94d44971b2351f6107f9",
+  "prompts": {},
+  "sessions": {
+    "s_fc32f1d0e44fc1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3d329baa-6359-424a-8519-5692f7fe5b03",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    }
+  }
+}

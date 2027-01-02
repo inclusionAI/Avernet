@@ -1,0 +1,22 @@
+apps/frontend-nextgen/README.md
+  s_bd562cc6f85fb9::t_5db2151f440f05 831
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c2c057530f032fa018796d2f6b214b208e84a19a",
+  "prompts": {},
+  "sessions": {
+    "s_bd562cc6f85fb9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fe3-0d4b-7292-9e50-67d7fca512e5",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5db2151f440f05": 35
+  }
+}

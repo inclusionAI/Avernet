@@ -1,0 +1,28 @@
+apps/bcs/crates/plugins/bcs-db-mysql/tests/protocol_regressions.rs
+  s_3a202f6dff7f72::t_0ef06d57ca80bb 67-103
+apps/bcs/migrations/mysql/056_event_scope_epoch_backfill.sql
+  s_3a202f6dff7f72::t_83a72753730c92 39-46
+apps/bcs/crates/tools/bcs-admin/src/migrate/epoch_backfill_verify.rs
+  s_3a202f6dff7f72::t_d2f7169f3720e6 176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3c8cd3cba331ce5f039a566411b35cae1b7d5840",
+  "prompts": {},
+  "sessions": {
+    "s_3a202f6dff7f72": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "288abffa-bf17-41c8-a8e0-d54a6758b1a5",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0ef06d57ca80bb": 1,
+    "t_83a72753730c92": 1,
+    "t_d2f7169f3720e6": 1
+  }
+}

@@ -1,0 +1,14 @@
+apps/backend/tests/community/di/test_product_bot_delivery.py
+  h_5b2ec9c12c4d18 280-281
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "3989b9b92bf860c68296cbed3774ea68d06fb20d",
+  "prompts": {},
+  "humans": {
+    "h_5b2ec9c12c4d18": {
+      "author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

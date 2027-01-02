@@ -1,0 +1,45 @@
+apps/bcs/crates/services/bcs-bot-store/tests/support/candidate_friend_set_contract.rs
+  s_d0f149fcb5c36e::t_8b9ec9df136b7c 434-445,453,504-505,508-509,516,519-520,522-523,538-545,547,549-551,554
+  s_d0f149fcb5c36e::t_966596c0fbf04f 552,555
+apps/bcs/migrations/README.md
+  s_d0f149fcb5c36e::t_2541b202621474 179-184
+  s_d0f149fcb5c36e::t_1acc3042ad2447 270-272
+apps/bcs/specs/2026-12-07-retire-legacy-friendship/spec.md
+  s_d0f149fcb5c36e::t_2541b202621474 7,121
+apps/bcs/crates/service-api/bcs-service-api/CONTEXT.md
+  s_d0f149fcb5c36e::t_1acc3042ad2447 27-28
+apps/bcs/crates/services/bcs-bot-store/tests/conformance_bot_control_plane_repo.rs
+  s_d0f149fcb5c36e::t_8b9ec9df136b7c 285-286,288
+  s_d0f149fcb5c36e::t_afd8b4631e3392 287,301,323
+apps/bcs/crates/services/bcs-edge-permission-store/src/edge_grants.rs
+  s_d0f149fcb5c36e::t_8b9ec9df136b7c 340-341,346
+apps/bcs/specs/2026-12-07-retire-legacy-friendship/rollback-handoff.md
+  s_d0f149fcb5c36e::t_2541b202621474 37-38
+apps/bcs/crates/services/bcs-bot-store/tests/candidate_friend_set_mysql.rs
+  s_d0f149fcb5c36e::t_6cfaad57cccdfe 28
+apps/bcs/crates/services/bcs-edge-permission-store/src/tests/friend_mutation_exactness.rs
+  s_d0f149fcb5c36e::t_414c331c807b27 173-191
+apps/bcs/crates/tools/bcs-admin/src/migrate_mysql_chain_tests.rs
+  s_d0f149fcb5c36e::t_33801facc48082 273
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bc42dc01f2d0f1d855840e4482216d57f5fca42a",
+  "prompts": {},
+  "sessions": {
+    "s_d0f149fcb5c36e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fd0-1716-7a00-b2f2-6200d6c70636",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1acc3042ad2447": 33,
+    "t_2541b202621474": 33,
+    "t_8b9ec9df136b7c": 33
+  }
+}

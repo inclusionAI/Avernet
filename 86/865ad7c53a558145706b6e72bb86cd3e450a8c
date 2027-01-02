@@ -1,0 +1,37 @@
+apps/bcs/crates/application/bcs-app-a2a-delivery/CONTEXT.md
+  s_dda8ad094e213d::t_de02d30803d0e3 33-35
+apps/bcs/crates/application/bcs-app-a2a-delivery/src/dist_agent/mod.rs
+  s_dda8ad094e213d::t_3bde4a8298f2b6 552-554
+apps/bcs/crates/application/bcs-app-a2a-delivery/tests/conformance_a2a_delivery.rs
+  s_dda8ad094e213d::t_dfa0306aff4e0a 148
+apps/bcs/crates/application/bcs-app-a2a-delivery/tests/dist_agent.rs
+  s_dda8ad094e213d::t_567819f15ee00f 304,438
+apps/bcs/crates/application/bcs-app-a2a-delivery/tests/support/custom_binding.rs
+  s_dda8ad094e213d::t_6fc249884718b5 34
+apps/bcs/crates/services/bcs-direct-a2a-runner/CONTEXT.md
+  s_dda8ad094e213d::t_ba0b31f5133631 74-76
+apps/bcs/crates/services/bcs-direct-a2a-runner/src/lib.rs
+  s_dda8ad094e213d::t_9a131c402b0e74 25,139-142,297
+apps/bcs/crates/services/bcs-direct-a2a-runner/tests/conformance_direct_a2a.rs
+  s_dda8ad094e213d::t_f7445b0a46496f 586
+apps/bcs/crates/services/bcs-dist-connector/src/control.rs
+  s_dda8ad094e213d::t_03e400a5ab24b9 325-326,334-351
+apps/bcs/crates/services/bcs-dist-connector/tests/control.rs
+  s_dda8ad094e213d::t_f7bf41c5d8e57e 587-623
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "86865ad7c53a558145706b6e72bb86cd3e450a8c",
+  "prompts": {},
+  "sessions": {
+    "s_dda8ad094e213d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a188-931c-7d90-a64a-ec5ff2750766",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

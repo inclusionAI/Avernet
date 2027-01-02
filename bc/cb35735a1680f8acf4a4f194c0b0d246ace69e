@@ -1,0 +1,35 @@
+apps/bcs/scripts/e2e-test/collaboration/definition_validation.py
+  s_a99fff13d75687::t_bca3043b439aac 58,67,73-80,99,158-160,162-168,171
+  s_a99fff13d75687::t_ab4e0157b4b75d 1-49,51-57,59-66,68-72,81-98,100-121,123-157,179-180
+  s_a99fff13d75687::t_a35307195f44a3 50,172-178
+  s_a99fff13d75687::t_ebd404a8c13ab4 122,161,169-170
+apps/bcs/scripts/e2e-test/history/session_history.py
+  s_a99fff13d75687::t_89f76e19f3da85 1-97,99-117,119-134
+  s_a99fff13d75687::t_7729632e0e2227 98
+  s_a99fff13d75687::t_49003b62d67f00 118
+apps/bcs/scripts/e2e-test/caller_execution_story.py
+  s_a99fff13d75687::t_37c17e2399803f 31,156,578-581
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "bccb35735a1680f8acf4a4f194c0b0d246ace69e",
+  "prompts": {},
+  "sessions": {
+    "s_a99fff13d75687": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d88-3e81-7a31-97e3-b251ff39d6f8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7729632e0e2227": 32,
+    "t_89f76e19f3da85": 32,
+    "t_a35307195f44a3": 32,
+    "t_ab4e0157b4b75d": 32,
+    "t_bca3043b439aac": 32
+  }
+}

@@ -1,0 +1,21 @@
+apps/bcs/scripts/e2e-test/README.md
+  s_3412f764dbe03b::t_a6a59169b2419c 18-19
+apps/bcs/scripts/e2e-test/a2a_story.py
+  s_3412f764dbe03b::t_3c2b01cb281713 479-492
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "928a5385448fa1bc0e9b9831740eec5d5781139f",
+  "prompts": {},
+  "sessions": {
+    "s_3412f764dbe03b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278fc-b081-7bb1-9b1c-a6d523b51c3e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

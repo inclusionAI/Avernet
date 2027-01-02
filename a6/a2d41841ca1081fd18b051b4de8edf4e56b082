@@ -1,0 +1,45 @@
+apps/backend/src/agentclaw/community/core/evolution_runs/control/README.md
+  s_8b3ca3c9fb8d43::t_fea04561343e0d 71-83,469-476
+apps/backend/src/agentclaw/community/core/evolution_runs/control/draft_jobs.py
+  s_8b3ca3c9fb8d43::t_5f0cc12d9bc43f 16,34-37,39,64-68,197-198,284
+apps/backend/src/agentclaw/community/core/evolution_runs/control/feedback.py
+  s_8b3ca3c9fb8d43::t_a0c2bbc01d4c89 206-207,213-217,335,340,363,375-456,485-486
+apps/backend/src/agentclaw/community/core/evolution_runs/control/policy.py
+  s_8b3ca3c9fb8d43::t_7b3507b686a0ae 48-52
+apps/backend/src/agentclaw/community/core/evolution_runs/control/protocols.py
+  s_8b3ca3c9fb8d43::t_042414e54cd8d5 60-82
+apps/backend/src/agentclaw/community/core/evolution_runs/control/rounds.py
+  s_8b3ca3c9fb8d43::t_37b069761a2891 4,47-52
+apps/backend/src/agentclaw/community/core/evolution_runs/control/submissions.py
+  s_8b3ca3c9fb8d43::t_cd528759ae5aca 19,136-142,214-218,221
+apps/backend/tests/community/core/evolution_runs/test_delivery_evidence.py
+  s_8b3ca3c9fb8d43::t_cf152873630ebf 209-225
+apps/backend/tests/community/core/evolution_runs/test_draft_editor.py
+  s_8b3ca3c9fb8d43::t_7a343a8d5be921 530-539
+apps/backend/tests/community/core/evolution_runs/test_feedback.py
+  s_8b3ca3c9fb8d43::t_1efd0faf14207d 94-133
+apps/backend/tests/community/core/evolution_runs/test_mounted_control.py
+  s_8b3ca3c9fb8d43::t_5931eae8bc0dbc 311-353
+apps/backend/tests/community/core/evolution_runs/test_mounted_http.py
+  s_8b3ca3c9fb8d43::t_14db7d3489ba1b 929-949
+apps/backend/tests/community/core/evolution_runs/test_repository_rounds.py
+  s_8b3ca3c9fb8d43::t_9397a94baef8aa 57-82
+apps/backend/tests/community/core/evolution_runs/test_runtime_feedback_contract.py
+  s_8b3ca3c9fb8d43::t_8241aa9ceacd33 255-287
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "a6a2d41841ca1081fd18b051b4de8edf4e56b082",
+  "prompts": {},
+  "sessions": {
+    "s_8b3ca3c9fb8d43": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a632-9c45-7cf3-a64a-7cb175bae95e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

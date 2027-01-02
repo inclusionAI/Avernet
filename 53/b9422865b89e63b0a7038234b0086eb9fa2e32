@@ -1,0 +1,40 @@
+apps/backend/specs/2026-12-01-bot-auto-authorization/verification.md
+  s_b660e1f6e78323::t_ef16151e439c78 1-73
+  s_b660e1f6e78323::t_6236c08b1d130e 74-89
+simulator/tests/probes/bot_knowledge_automation.py
+  s_b660e1f6e78323::t_62c8516b55bae7 22-36,38-53,67,75-77,81-90,93-95,102-106,126-128,136-138,140-142,145-147,158-170,173-183,187-190,192,198,208,242,244-255,258-265,267,270-277,281-285,288,290,292-295,298-300,303-333,335-337,341-350,353-355,358-360,363-368,371-386,397-408,411-413,423-425,434-438,449-453
+  s_b660e1f6e78323::t_cb8876b4a33d63 1-18,20-21,37,54-66,68-74,78-80,91-92,96-101,107-125,129-135,139,143-144,148-157,171-172,184-186,191,193-197,199-202,241,243,256-257,266,268-269,278-280,286-287,289,291,296-297,301-302,334,338-340,351-352,356-357,361-362,369-370,387-396,414-422,428-433,439-448,454-457
+  s_b660e1f6e78323::t_b3c15792ec05e9 203-205,210-216,218-226,228-240,409-410
+  s_b660e1f6e78323::t_9d72c0dcb94e67 19
+  s_7f0465a99d42de::t_e22ba72db1f698 206-207,209,217,227,426-427
+apps/backend/specs/README.md
+  s_b660e1f6e78323::t_dcc1dbf27f0a31 72-73
+apps/frontend-nextgen/src/internal/knowledge/components/AutoAuthorizationSwitch.tsx
+  s_b660e1f6e78323::t_01d4f79e88836b 51-55
+apps/frontend-nextgen/test/internal/knowledge/autoAuthorization.test.tsx
+  s_b660e1f6e78323::t_ab8354e077f3f7 41-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "53b9422865b89e63b0a7038234b0086eb9fa2e32",
+  "prompts": {},
+  "sessions": {
+    "s_7f0465a99d42de": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "scheduled-task-ef8f6096-7a93-4a91-b16b-9ce6b418010f",
+        "model": "codefuse_official_channel/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "乔一凡 <qyf437240@antgroup.com>"
+    },
+    "s_b660e1f6e78323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20b74-2b1a-7db2-ba27-c69db6d8656c",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "乔一凡 <qyf437240@antgroup.com>"
+    }
+  }
+}

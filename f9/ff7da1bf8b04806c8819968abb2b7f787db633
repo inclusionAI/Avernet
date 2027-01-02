@@ -1,0 +1,33 @@
+apps/frontend-nextgen/src/hooks/useWorkOrders.ts
+  s_46629ec17eaa16::t_81529ca4012b86 77,79,84,89,95,100,105
+apps/frontend-nextgen/test/components/Admin/WorkOrderCard.test.tsx
+  s_46629ec17eaa16::t_3c50f3c1a8ea68 34-54
+apps/frontend-nextgen/src/components/Admin/WorkOrderTabs/WorkOrderDetailDrawer.tsx
+  s_46629ec17eaa16::t_5b182b66a7e897 63
+  s_46629ec17eaa16::t_03472eba15b6a0 4-7,9,12,24-26,36-37,39-62,64-79,180-199,202-235
+apps/frontend-nextgen/src/components/Admin/WorkOrderCard/index.tsx
+  s_46629ec17eaa16::t_37eecb57add8fc 129
+  s_46629ec17eaa16::t_bccdec3c4b66ef 1
+  s_46629ec17eaa16::t_b0af8d72e17971 19-20
+apps/frontend-nextgen/src/components/Admin/WorkOrderTabs/index.tsx
+  s_46629ec17eaa16::t_a9155705d218db 257-258
+apps/frontend-nextgen/test/components/Admin/WorkOrderDetailDrawer.test.tsx
+  s_46629ec17eaa16::t_f63bb6cc6558f1 309-440
+  s_46629ec17eaa16::t_709838d6495e28 6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f9ff7da1bf8b04806c8819968abb2b7f787db633",
+  "prompts": {},
+  "sessions": {
+    "s_46629ec17eaa16": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "03c23f21-af05-44b0-a1b1-ae2ce45c61a5",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

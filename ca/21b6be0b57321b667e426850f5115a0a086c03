@@ -1,0 +1,37 @@
+engine/adapter/src/engine/community/plugins/openclaw/_cron.py
+  s_ac0ea0841f813a::t_ac72842599557c 2,34-35,78-81,106-107,117-119,144-148,174-178,196-197,219,234,236-238,241-250
+engine/adapter/src/engine/community/api/cron/router.py
+  s_ac0ea0841f813a::t_ac72842599557c 6-7,9-10,14,18,20-21,24,34-50,60,95-97,105,123,144,160,163,168,183,189-191,204,226,230,256-261,295-297,305,311,327-329,331,336,356,367-369,373,378-380,392,397-398,404-405,412-414,418,421-424,426
+  s_ac0ea0841f813a::t_64f05779da024a 83
+engine/adapter/src/engine/community/plugins/openclaw/tests/test_cron_query_failures.py
+  s_ac0ea0841f813a::t_ac72842599557c 2-4,31-33,44-46,49-51,68-70,82-83,91-104,110-117,119-168,170-183,188,190,192-194
+  s_ac0ea0841f813a::t_beabe7ab0281de 118,169,184-187,189,191,195-198
+engine/adapter/src/engine/community/api/tests/test_cron_router.py
+  s_ac0ea0841f813a::t_64f05779da024a 27,119,277,418
+  s_ac0ea0841f813a::t_ac72842599557c 8,11-12,29-44,50-55,100,137,154,175,177,292-294,332-334,359-361,366-368,370-372,383-389,397,439,442,456,459-460,463,466-503
+  s_ac0ea0841f813a::t_18f5d643f3a8ff 13
+engine/adapter/src/engine/community/plugin_api/openclaw/cron.py
+  s_ac0ea0841f813a::t_ac72842599557c 5,10,26-29,110-113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ca21b6be0b57321b667e426850f5115a0a086c03",
+  "prompts": {},
+  "sessions": {
+    "s_ac0ea0841f813a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27aaf-3607-7fc2-a673-bda249744dcd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_18f5d643f3a8ff": 1,
+    "t_64f05779da024a": 1,
+    "t_ac72842599557c": 1,
+    "t_f1cd48ff10cce6": 1
+  }
+}

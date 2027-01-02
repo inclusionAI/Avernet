@@ -1,0 +1,18 @@
+apps/backend/src/agentclaw/corp/core/default_env_bot/eval_env_build_info.py
+  h_8cf115709f234f 293-294
+apps/backend/src/agentclaw/corp/plugins/eval_env_cleanup_repository.py
+  h_8cf115709f234f 93-117,238,248-251,377,402-407,526
+apps/backend/tests/corp/core/default_env_bot/test_eval_draft_build.py
+  h_8cf115709f234f 2535-2611,2613-2614,2623-2628,2636,2661-2663
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "aa721db53aedebc7ffbd13be49322fb2cafab458",
+  "prompts": {},
+  "humans": {
+    "h_8cf115709f234f": {
+      "author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}

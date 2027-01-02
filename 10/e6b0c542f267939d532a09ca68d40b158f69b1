@@ -1,0 +1,33 @@
+apps/frontend-nextgen/test/pages/BotWorkshop/HealthCheck.test.tsx
+  s_751131e5224366::t_a889d3831c96ed 58-73
+apps/frontend-nextgen/test/pages/BotWorkshop/DetailHeader.statusBadge.test.tsx
+  s_751131e5224366::t_a943f26a2def62 1-60
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/DetailHeader.tsx
+  s_e918f1b5ec490a::t_90e3e33fada04d 1,4,11-21,69-72
+apps/frontend-nextgen/src/pages/BotWorkshop/HealthCheck/index.tsx
+  s_e918f1b5ec490a::t_e7d4f625085095 2,98-118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "10e6b0c542f267939d532a09ca68d40b158f69b1",
+  "prompts": {},
+  "sessions": {
+    "s_751131e5224366": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "b6735a52-7085-43d2-8ede-745ec0a566b3",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_e918f1b5ec490a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_e918f1b5ec490a",
+        "model": "unknown"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

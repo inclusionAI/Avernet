@@ -1,0 +1,22 @@
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_platform_auto.py
+  s_9f11a16a9117a9::t_254cca5e2f212b 633-635,641-643
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "732a96284c2168464fc2ee04f543df97b2eeffeb",
+  "prompts": {},
+  "sessions": {
+    "s_9f11a16a9117a9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25f23-13dc-75b2-bcf3-52f99ada7427",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_254cca5e2f212b": 1
+  }
+}

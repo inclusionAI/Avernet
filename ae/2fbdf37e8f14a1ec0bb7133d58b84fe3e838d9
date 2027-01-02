@@ -1,0 +1,22 @@
+apps/backend/tests/community/plugins/community/test_device_adapter_transport.py
+  s_c2047c851d587f::t_711e85ce86773d 356-412
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ae2fbdf37e8f14a1ec0bb7133d58b84fe3e838d9",
+  "prompts": {},
+  "sessions": {
+    "s_c2047c851d587f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "df2a215a-2b20-4ffe-816c-bceff6d78c1a",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_711e85ce86773d": 1
+  }
+}

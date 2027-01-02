@@ -1,0 +1,25 @@
+apps/bcs/migrations/mysql/056_event_scope_epoch_backfill.sql
+  s_692ae82fd667c7::t_0d5c24efec40d4 26-32
+apps/bcs/migrations/sqlite/052_event_scope_epoch_backfill.sql
+  s_692ae82fd667c7::t_bac5c340ed1aff 10-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "93c8b2cb912bbf326bf6ce629b7619a718ea5aa1",
+  "prompts": {},
+  "sessions": {
+    "s_692ae82fd667c7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ef8e6735-3131-4305-a995-01933c707724",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0d5c24efec40d4": 1,
+    "t_bac5c340ed1aff": 1
+  }
+}

@@ -1,0 +1,31 @@
+apps/backend/src/agentclaw/community/core/evolution_runs/control/README.md
+  s_8b3ca3c9fb8d43::t_2785421f496878 424-429,636-651
+apps/backend/src/agentclaw/community/core/evolution_runs/control/bot_feedback.py
+  s_8b3ca3c9fb8d43::t_c613e0085aa8c5 4,8,102-109
+apps/backend/src/agentclaw/community/core/evolution_runs/control/bot_judge.py
+  s_8b3ca3c9fb8d43::t_b28c99a5d272e6 12-21,24,93-96,105-109
+apps/backend/src/agentclaw/community/core/evolution_runs/control/driver.py
+  s_8b3ca3c9fb8d43::t_5445499e885420 104
+apps/backend/src/agentclaw/community/core/evolution_runs/control/feedback.py
+  s_8b3ca3c9fb8d43::t_7b0b3ad77d35f2 481,535-549,571-572,603,622-624
+apps/backend/tests/community/core/evolution_runs/test_bot_feedback.py
+  s_8b3ca3c9fb8d43::t_86da73aba4ce25 110-142
+apps/backend/tests/community/core/evolution_runs/test_runtime_feedback_contract.py
+  s_8b3ca3c9fb8d43::t_9d2151618f43d7 351-440
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "240a904f0cbe46a954a63ad2dcd16f324b112470",
+  "prompts": {},
+  "sessions": {
+    "s_8b3ca3c9fb8d43": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a632-9c45-7cf3-a64a-7cb175bae95e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

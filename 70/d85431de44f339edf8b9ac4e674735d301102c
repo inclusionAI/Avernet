@@ -1,0 +1,45 @@
+FEATURE-MAP.md
+  s_36c61bf705e970::t_a5ebd4ae3b07c3 9
+apps/backend/tests/e2e/test_service_bot_release.py
+  s_36c61bf705e970::t_ddf70cbb0ba741 24-25,27-29,47,52-53,58-59,72-73,77-78,86-90,96-104,106,108,112,117-120,124-137,155-156,164-169,181-185,187,189-206,208-210
+  s_36c61bf705e970::t_8ffac29fa97752 95,105,121-123
+  s_36c61bf705e970::t_08f5f9e4833063 4
+  s_36c61bf705e970::t_849f43a3133da8 107,109-111,113,170-172,211-212
+  s_36c61bf705e970::t_75fd90356e996b 57
+  s_36c61bf705e970::t_b42074dd0400a5 1
+  s_36c61bf705e970::t_21840caa9a9157 5
+  s_36c61bf705e970::t_a5ebd4ae3b07c3 11
+  s_36c61bf705e970::t_966d720bfa5dbc 91
+  s_36c61bf705e970::t_f715302c2d1f44 2-3,6-10,12-23,26,30-46,48-51,54-56,60-71,74-76,79-85,92-94,114-116,138-154,157-163,173-180,186,188,207
+apps/backend/tests/e2e/service_bot_release_support.py
+  s_36c61bf705e970::t_e7ee4bdc7ff052 1-691
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_36c61bf705e970::t_a5ebd4ae3b07c3 75
+  s_36c61bf705e970::t_ddf70cbb0ba741 76-77
+  s_36c61bf705e970::t_21840caa9a9157 78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "70d85431de44f339edf8b9ac4e674735d301102c",
+  "prompts": {},
+  "sessions": {
+    "s_36c61bf705e970": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a244d5-1a19-7f72-a23e-b49d4439e247",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_08f5f9e4833063": 7,
+    "t_21840caa9a9157": 7,
+    "t_8ffac29fa97752": 7,
+    "t_a5ebd4ae3b07c3": 7,
+    "t_b42074dd0400a5": 7,
+    "t_ddf70cbb0ba741": 7,
+    "t_f715302c2d1f44": 7
+  }
+}

@@ -1,0 +1,27 @@
+apps/evolverun/clawweb/public/modules/workflow/server/index.ts
+  s_e4ed4d5228b23c::t_04ce233bed3e5e 38
+  s_e4ed4d5228b23c::t_7d98e0cfef3e5e 36-37
+apps/evolverun/clawweb/public/app/clawweb/server/public-bootstrap.ts
+  s_e4ed4d5228b23c::t_8e130c1d2a530f 35
+  s_e4ed4d5228b23c::t_2950bd7fdeface 36-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "b0d79668650a98f291f73c816265264cce939ca9",
+  "prompts": {},
+  "sessions": {
+    "s_e4ed4d5228b23c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a262fc-70d4-79d1-836e-42b1d845510f",
+        "model": "GPT-6.2-ASTRA"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7d98e0cfef3e5e": 59,
+    "t_8e130c1d2a530f": 71
+  }
+}

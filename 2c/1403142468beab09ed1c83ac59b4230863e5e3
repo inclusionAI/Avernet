@@ -1,0 +1,53 @@
+apps/bcs/crates/bootstrap/bcs/CONTEXT.md
+  s_41314b6a236331::t_889c1383d2dbf0 266-268
+apps/bcs/crates/services/bcs-chat-run-store/src/gateway.rs
+  s_41314b6a236331::t_eb4f711d04a33f 5,14
+apps/bcs/crates/application/bcs-app-a2a-delivery/src/delivery.rs
+  s_41314b6a236331::t_eb4f711d04a33f 249
+apps/bcs/crates/services/bcs-message-flow/tests/cases/conformance_a2a_delivery_core.rs
+  s_41314b6a236331::t_f32650cb537f2d 64-67
+apps/bcs/crates/application/bcs-app-a2a-delivery/tests/support/message_context.rs
+  s_41314b6a236331::t_4cd00abc53b529 25,27,29-30,32,40
+  s_41314b6a236331::t_2398fd2d937cfb 26,28
+apps/bcs/crates/services/bcs-chat-run-store/src/gateway_sql.rs
+  s_41314b6a236331::t_eb4f711d04a33f 2
+apps/bcs/crates/test-support/bcs-test-support/src/contract/chat_gateway.rs
+  s_41314b6a236331::t_5fd5e809554e28 59-60
+apps/bcs/crates/application/bcs-app-a2a-delivery/CONTEXT.md
+  s_41314b6a236331::t_889c1383d2dbf0 10-16
+apps/bcs/crates/service-api/bcs-service-api/CONTEXT.md
+  s_41314b6a236331::t_889c1383d2dbf0 9-13
+apps/bcs/crates/service-api/bcs-service-api/src/types/a2a_delivery.rs
+  s_41314b6a236331::t_eb4f711d04a33f 37-40,45-46
+apps/bcs/crates/services/bcs-message-flow/CONTEXT.md
+  s_41314b6a236331::t_889c1383d2dbf0 96-105
+apps/bcs/crates/test-support/bcs-test-support/src/contract/core/a2a_delivery.rs
+  s_41314b6a236331::t_f32650cb537f2d 29-32,34-36
+apps/bcs/crates/services/bcs-chat-run-store/src/memory.rs
+  s_41314b6a236331::t_eb4f711d04a33f 21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "2c1403142468beab09ed1c83ac59b4230863e5e3",
+  "prompts": {},
+  "sessions": {
+    "s_41314b6a236331": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a287d1-36e6-7dc2-aace-f5b8f1713a31",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2398fd2d937cfb": 12,
+    "t_4cd00abc53b529": 12,
+    "t_5fd5e809554e28": 12,
+    "t_65427051e14fab": 37,
+    "t_889c1383d2dbf0": 12,
+    "t_eb4f711d04a33f": 12,
+    "t_f32650cb537f2d": 12
+  }
+}

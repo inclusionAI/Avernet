@@ -1,0 +1,27 @@
+offline/teamclaw-support-eval/SKILL.md
+  s_801d6b620b6cc4::t_5b3a29b5b7dd10 17,33,37
+offline/teamclaw-support-eval/references/authoring.md
+  s_801d6b620b6cc4::t_b5b1eac5ce022d 73,75,77-91,93-95,97,99-101,103-105,126-128
+offline/teamclaw-support-eval/references/contract.md
+  s_801d6b620b6cc4::t_b065b4fc27ff75 10-11
+offline/teamclaw-support-eval/scripts/validate_questions.py
+  s_801d6b620b6cc4::t_3ed63553b01538 268-318,324,331,337-341
+offline/teamclaw-support-eval/tests/test_batch.py
+  s_801d6b620b6cc4::t_1458fc042297e2 17-18,41-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "789d329beddf238744dfbbcbeef33652b1c7a126",
+  "prompts": {},
+  "sessions": {
+    "s_801d6b620b6cc4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a263e3-93f6-77a0-b256-12553adb3aa1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "江绅 <zhaosen.lzs@antgroup.com>"
+    }
+  }
+}

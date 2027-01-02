@@ -1,0 +1,21 @@
+apps/bcs-internal/crates/bootstrap/bcs-dist-archive-internal/README.md
+  s_cdf9feb0ccc474::t_4e8e0464f83c2d 8
+apps/bcs-internal/worker-configs/worker-config-pre.toml
+  s_cdf9feb0ccc474::t_1bcf7a82e606ef 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1b4e43bee5ac222fe12a3f2e7c30497707097ea0",
+  "prompts": {},
+  "sessions": {
+    "s_cdf9feb0ccc474": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2309b-e266-7da2-99d4-7106f1e4135f",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,49 @@
+apps/backend/src/agentclaw/corp/plugins/prod/skill_repo_sync.py
+  s_c8cf6c78b7c17b::t_b8a439fda9b24c 4,116-118
+apps/backend/tests/corp/core/skill_center/test_skill_repo_sync_plugin.py
+  s_c8cf6c78b7c17b::t_4669a7e362de79 151-164
+simulator/modules/backend/config/application-local-k8s.yaml
+  s_c8cf6c78b7c17b::t_28c5e0484d26cb 354-355
+simulator/modules/storage/README.md
+  s_c8cf6c78b7c17b::t_2ec83e4a8d014a 24,28
+simulator/modules/storage/kustomization.yaml
+  s_c8cf6c78b7c17b::t_7c816f0587d088 24
+simulator/modules/storage/sql/agentclawdb-structure.sql
+  s_c8cf6c78b7c17b::t_8236188fbe7a1a 13318-13422
+simulator/modules/storage/sql/baas-seed.sql
+  s_c8cf6c78b7c17b::t_60ae23067eb078 41-49
+simulator/modules/storage/sql/migrations/003_2026-12-17_simulator_tasks.sql
+  s_c8cf6c78b7c17b::t_3fd3435dd60717 1-104
+simulator/scripts/backend-e2e/README.md
+  s_c8cf6c78b7c17b::t_704aa9602783ee 1-34
+simulator/scripts/backend-e2e/avernet_simulator_fixtures.py
+  s_c8cf6c78b7c17b::t_281ad7c59494f3 1-240
+simulator/scripts/backend-e2e/catalog.sh
+  s_c8cf6c78b7c17b::t_4a314538598fcc 1-39
+simulator/scripts/backend-e2e/data-init.md
+  s_c8cf6c78b7c17b::t_84a9af98c59ab5 1-11
+simulator/scripts/backend-e2e/project.sh
+  s_c8cf6c78b7c17b::t_ac24b4673de59d 1-14
+simulator/scripts/backend-e2e/quality-check.md
+  s_c8cf6c78b7c17b::t_7e2b9a684023b0 1-5
+simulator/scripts/backend-e2e/test_fixtures.py
+  s_c8cf6c78b7c17b::t_48e474f344408a 1-71
+simulator/scripts/tests/validate_managed_cli_schema.py
+  s_c8cf6c78b7c17b::t_47d9ed3a72411f 30-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "86a74a4e889db2be59fe2fe919131ae189ffdb51",
+  "prompts": {},
+  "sessions": {
+    "s_c8cf6c78b7c17b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fa1-7c64-7760-9341-b8e85e6186a4",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

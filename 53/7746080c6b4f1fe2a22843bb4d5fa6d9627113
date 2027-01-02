@@ -1,0 +1,56 @@
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/collaboration.rs
+  h_61281d7158529e 349-353,355
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/collaboration_terminal_im.rs
+  h_61281d7158529e 39-42
+apps/bcs/crates/services/bcs-collaboration-runtime/src/runtime_terminal_im.rs
+  h_61281d7158529e 43-49,56,60,69,75,84,89,93,103
+apps/bcs/crates/services/bcs-collaboration-runtime/tests/runtime_progression/recovery.rs
+  h_61281d7158529e 128,134
+apps/bcs/crates/services/bcs-collaboration-store/src/history.rs
+  h_61281d7158529e 454-470,472-473
+apps/bcs/crates/services/bcs-collaboration-store/src/memory_runs.rs
+  h_61281d7158529e 30
+apps/bcs/crates/services/bcs-collaboration-store/src/sql_runs.rs
+  h_61281d7158529e 30
+apps/bcs/crates/services/bcs-collaboration-store/src/terminal_im.rs
+  h_61281d7158529e 56-60,78,100,102,106-107,160,169,178,181,208,210,214,216,218
+apps/bcs/crates/services/bcs-collaboration-store/tests/support/history_contract.rs
+  h_61281d7158529e 162-166,174-180,340-463,533-534,547-548
+apps/bcs/crates/services/bcs-collaboration-store/tests/support/terminal_im_contract.rs
+  h_61281d7158529e 32-41,46-49,51,55,62,64-65,67,69-71,73,96-127
+apps/bcs/crates/services/bcs-db-migrations/src/lib.rs
+  h_61281d7158529e 174-177,632-640,753-755,805-808
+apps/bcs/crates/services/bcs-db-migrations/src/migrations/auth_session_version_migration_tests.rs
+  h_61281d7158529e 94
+apps/bcs/crates/services/bcs-db-migrations/src/migrations/catalog_labels_tests.rs
+  h_61281d7158529e 26
+apps/bcs/crates/services/bcs-db-migrations/src/migrations/collaboration_checkpoint_tests.rs
+  h_61281d7158529e 1-72
+apps/bcs/crates/services/bcs-db-migrations/src/migrations/tests.rs
+  h_61281d7158529e 279,290,754
+apps/bcs/crates/services/bcs-db-migrations/src/migrations/tests/bot_provider_storage.rs
+  h_61281d7158529e 9,48,73,102
+apps/bcs/crates/tools/bcs-admin/src/migrate_human_input_index_tests.rs
+  h_61281d7158529e 40
+apps/bcs/crates/tools/bcs-admin/src/migrate_mysql_chain_tests.rs
+  h_61281d7158529e 68,70,74,83,214,216
+apps/bcs/crates/tools/bcs-admin/src/migrate_retire_chain_contract.rs
+  h_61281d7158529e 167-182,307,312,314,320-337
+apps/bcs/migrations/README.md
+  h_61281d7158529e 299-331,771-777
+apps/bcs/migrations/mysql/052_collaboration_checkpoint_progress_version.sql
+  h_61281d7158529e 1-2
+apps/bcs/migrations/sqlite/049_collaboration_checkpoint_progress_version.sql
+  h_61281d7158529e 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "537746080c6b4f1fe2a22843bb4d5fa6d9627113",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

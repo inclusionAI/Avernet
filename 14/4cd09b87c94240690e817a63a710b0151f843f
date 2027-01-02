@@ -1,0 +1,16 @@
+apps/evolution/src/avernet_evolution/core/evolution_run/job_protocol.py
+  h_7a798d84ef6599 395-396
+apps/evolution/tests/unit/evolution_run/test_job_boundaries.py
+  h_7a798d84ef6599 20,274-296
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "144cd09b87c94240690e817a63a710b0151f843f",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

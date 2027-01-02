@@ -1,0 +1,19 @@
+apps/backend/tests/corp/di/test_corp_cli_bootstrap_wiring.py
+  s_491b025506e78b::t_e4f32687301ee7 95,102,114-117,125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b99b0b903b19bb28afb0fcbb605a2e688fc1e01c",
+  "prompts": {},
+  "sessions": {
+    "s_491b025506e78b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24c07-79e8-7910-902b-ae46dc62a6a1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

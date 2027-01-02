@@ -1,0 +1,27 @@
+apps/baas/docs/flows/publish-lifecycle.md
+  s_cd08c76168cb9c::t_c5bbf517f01248 13
+  s_cd08c76168cb9c::t_2e94e561ab20b3 48-49
+apps/baas/docs/adr/0005-gated-publish-pipeline.md
+  s_cd08c76168cb9c::t_3c1829f98905f1 96-97
+  s_cd08c76168cb9c::t_9a7ab85d19d087 60-66
+apps/baas/docs/flows/a2a-gateway.md
+  s_cd08c76168cb9c::t_a5d2532888c31b 44-49,70-75,84-87
+apps/baas/docs/diagnostics/publish-failures.md
+  s_cd08c76168cb9c::t_11dc7e4711ff69 19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "1afdfb0e0d4e8bf9f39667b9f692b81bdd65877d",
+  "prompts": {},
+  "sessions": {
+    "s_cd08c76168cb9c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "207627c1-f67d-4339-b712-7894bf0d2116",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "Weijia Sun <29280241+FreddieSun@users.noreply.github.com>"
+    }
+  }
+}

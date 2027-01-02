@@ -1,0 +1,53 @@
+apps/backend/src/agentclaw/community/core/expert_chat/services/expert_chat_instance_service.py
+  s_abdb1570177d4b::t_f0403673a07558 524-525,589-592
+  s_abdb1570177d4b::t_74982dbae442d5 395-406,414,439,464-465,467-469,508-512,585-588,593-604,606-609
+apps/backend/src/agentclaw/community/core/expert_chat/README.md
+  s_abdb1570177d4b::t_fa234e81a5e34b 211-217,220-221
+  s_abdb1570177d4b::t_90e1a85857d00b 218-219
+apps/frontend-nextgen/README.md
+  s_abdb1570177d4b::t_fa234e81a5e34b 1079-1082
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/router_runtime.py
+  s_abdb1570177d4b::t_74982dbae442d5 88,93,523-530,550-551
+  s_abdb1570177d4b::t_8a18560284330a 30-31
+apps/backend/src/agentclaw/community/core/expert_chat/errors.py
+  s_abdb1570177d4b::t_74982dbae442d5 49-52
+apps/backend/src/agentclaw/community/core/expert_chat/services/caller_lifecycle.py
+  s_abdb1570177d4b::t_f0403673a07558 4-5,10,19,64-67,69,73,75-79,82,108,110,127-129,146-148,160,162
+  s_abdb1570177d4b::t_74982dbae442d5 12,87-93,95-101,104-107,109,111-115,137-138,145
+  s_abdb1570177d4b::t_bb61d84039c563 17-18,60-63,68,70-72,74,80-81,94,121-123,126
+apps/backend/tests/community/adapters/http/openapi_v1/test_conversation_caller_recovery.py
+  s_abdb1570177d4b::t_d70aee5993efd9 22,164-171
+apps/backend/tests/community/core/expert_chat/services/test_caller_lifecycle.py
+  s_abdb1570177d4b::t_0beb017e963601 9,65-66,82-83,85-87,165-283
+apps/backend/tests/community/core/expert_chat/services/test_expert_chat_instance_service.py
+  s_abdb1570177d4b::t_82960eac9f816e 795,943,947,973,977,1001,1005,1037,1041,1080,1084,1370,1439,1476,1513
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useCallerConversationRuntime.ts
+  s_abdb1570177d4b::t_d80d2b069b258a 200
+apps/frontend-nextgen/src/services/workspace/callerConversationRuntimeService.ts
+  s_abdb1570177d4b::t_f0f0f957ba3afe 1,21-35
+apps/frontend-nextgen/test/pages/Workspace/Chat/hooks/useCallerConversationRuntime.test.tsx
+  s_abdb1570177d4b::t_54f7e8268bd58f 129-152
+apps/frontend-nextgen/test/services/workspace/callerConversationRuntimeService.test.ts
+  s_abdb1570177d4b::t_9998bb9c1f9c90 1-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "31e16f64cf2e066c6d83c7b2c68677a676757e1b",
+  "prompts": {},
+  "sessions": {
+    "s_abdb1570177d4b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0b282-ff28-7120-9bb4-93105473a49e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_74982dbae442d5": 29,
+    "t_f0403673a07558": 29,
+    "t_fa234e81a5e34b": 29
+  }
+}

@@ -1,0 +1,20 @@
+apps/evolverun/clawweb/README.md
+  h_b601d8706f5d44 43-45
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/recovery-bot-scope.test.ts
+  h_b601d8706f5d44 110-133
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/services/monitoring-space-settings.ts
+  h_b601d8706f5d44 19-20
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/services/teamclaw-bots.ts
+  h_b601d8706f5d44 31-39,41,52,61,68,99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "427fe4d69873b29a327af14b8c567709ef475acc",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+apps/bcs/crates/plugin-api/bcs-db-api/src/lib.rs
+  s_148720474afb11::t_f380ceb4b87ada 257-275
+  s_148720474afb11::t_d94e5b803607ed 256
+apps/bcs/crates/plugin-api/bcs-db-api/src/mysql_error.rs
+  s_148720474afb11::t_1c1a7fe4bc7875 33-39,46
+  s_148720474afb11::t_2aa20fa97e00ce 96-118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ad29d91617fde5fdbeef6fd0d76ed8dde56f1295",
+  "prompts": {},
+  "sessions": {
+    "s_148720474afb11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4f164697-24d4-4f16-9341-08ab9f42561b",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1c1a7fe4bc7875": 1,
+    "t_2aa20fa97e00ce": 1,
+    "t_f380ceb4b87ada": 1
+  }
+}

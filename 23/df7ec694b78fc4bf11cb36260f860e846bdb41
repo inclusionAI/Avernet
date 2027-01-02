@@ -1,0 +1,30 @@
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/evolution_dispatch.py
+  h_7a798d84ef6599 118,136-140,165
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/clawevolve.py
+  h_7a798d84ef6599 13,20,22,48,57,59
+apps/backend/src/agentclaw/corp/plugins/prod/clawevolve_dispatch.py
+  h_7a798d84ef6599 17,20-30,38,88-90,94,99
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_arca_dispatch.py
+  h_7a798d84ef6599 333,345-347
+apps/backend/tests/corp/plugins/prod/test_rsi_arca_dispatch.py
+  h_7a798d84ef6599 689,711,737,739,748,764,788-789,793-797,799-803,805,807-808
+apps/evolution/README.md
+  h_7a798d84ef6599 7-8
+apps/evolution/plugins/clawevolve-plan.zh-CN.md
+  h_7a798d84ef6599 1-33
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/simulator-rsi-auth.test.ts
+  h_7a798d84ef6599 95-97,108-112
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/simulator-rsi-auth.ts
+  h_7a798d84ef6599 9,14,27,32-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "23df7ec694b78fc4bf11cb36260f860e846bdb41",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

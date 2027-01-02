@@ -1,0 +1,33 @@
+devops/pipeline/PRChecker.aci.yml
+  s_b033c54cc00da7::t_e2dc14f5c18584 488-489
+singlebox/ci/checkout_avernet_bcs.sh
+  s_b033c54cc00da7::t_e2dc14f5c18584 142-152,189-191
+apps/bcs-internal/scripts/worker-process-acceptance.py
+  s_b033c54cc00da7::t_4253b3e1042325 272,279-286,481,483-484,489-491,493-513,515-521,524-530,596,623
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_b033c54cc00da7::t_4253b3e1042325 54-67,137-141
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/lifecycle.rs
+  s_b033c54cc00da7::t_bcfbf37b9b0a8b 1-260
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/main.rs
+  s_b033c54cc00da7::t_df2ad9e69dac1f 2,9,18,56,62,79-92,94-98,100-106
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/peer.rs
+  s_b033c54cc00da7::t_c71b8b1c909657 9-10,14-15,20,24-72
+submodules/avernet
+  s_b033c54cc00da7::t_88b13cbce33f19 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "3cbd72f2cad9fc0a2fbec24b911d5e6340c900c7",
+  "prompts": {},
+  "sessions": {
+    "s_b033c54cc00da7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f49a-9c74-7520-a98f-cccfab724cf5",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

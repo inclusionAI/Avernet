@@ -1,0 +1,18 @@
+simulator/scripts/bcs-e2e-run.sh
+  h_61281d7158529e 320-327,329-367,372-373,495-505,542-551,553-574,629
+simulator/scripts/bcs_e2e_cohort.sh
+  h_61281d7158529e 152-158
+simulator/scripts/bootstrap-bots.py
+  h_61281d7158529e 526-534,546-547
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "270c1fbdfe0e02902062a156533ed75a517d7871",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

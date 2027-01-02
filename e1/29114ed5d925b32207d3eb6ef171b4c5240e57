@@ -1,0 +1,40 @@
+apps/backend/docs/flows/README.md
+  h_8cf115709f234f 16-17
+apps/backend/docs/flows/default-eval-sandbox.md
+  h_8cf115709f234f 1-9
+apps/backend/src/agentclaw/corp/adapters/http/default_env_bot/router.py
+  h_8cf115709f234f 82-86
+apps/backend/src/agentclaw/corp/core/default_env_bot/default_env_bot_service.py
+  h_8cf115709f234f 65-68,223-228,236,241,369,426,448-453,492-548,1052,1123-1125,1225,1347,1449-1451,2448,2483,2515
+apps/backend/src/agentclaw/corp/core/default_env_bot/eval_publish_poll_task.py
+  h_8cf115709f234f 54,99,119,248-260,267-270,282-285,292,295,302,324,327,336,347,351-352,355-357,377,385,395,398-400
+apps/backend/src/agentclaw/corp/core/default_env_bot/eval_version_sync_service.py
+  h_8cf115709f234f 134,204-211,216,243,269-272,347,391-392
+apps/backend/src/agentclaw/corp/core/default_env_bot/repository/protocol.py
+  h_8cf115709f234f 59,75,85-90,92
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/singlebox/default_env_bot.py
+  h_8cf115709f234f 34-35,51,141,156,170-179
+apps/backend/src/agentclaw/corp/plugins/eval_bot_version_repository.py
+  h_8cf115709f234f 104,107-111,113,132,135-139,141,153-182,184,188-190,192
+apps/backend/tests/corp/adapters/http/default_env_bot/test_router.py
+  h_8cf115709f234f 67-76
+apps/backend/tests/corp/core/default_env_bot/test_default_env_bot_di.py
+  h_8cf115709f234f 13-14,144,149-150,168-177
+apps/backend/tests/corp/core/default_env_bot/test_default_env_bot_service.py
+  h_8cf115709f234f 8,37,96-99,848-849,866-870,874,883-885,889-890,892,917-919,924-926,929,1226-1228,1285-1287,1465-1467,1799,1879,1925,2258,2728
+apps/backend/tests/corp/core/default_env_bot/test_default_publish_recovery.py
+  h_8cf115709f234f 1-115
+apps/backend/tests/corp/core/default_env_bot/test_eval_publish_poll_task.py
+  h_8cf115709f234f 64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e129114ed5d925b32207d3eb6ef171b4c5240e57",
+  "prompts": {},
+  "humans": {
+    "h_8cf115709f234f": {
+      "author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}

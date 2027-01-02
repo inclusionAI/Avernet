@@ -1,0 +1,51 @@
+apps/bcs/crates/services/bcs-message-store/src/mysql.rs
+  s_7b1e8861303b5f::t_b7727733f3c4df 608-632
+  s_7b1e8861303b5f::t_34206753329e37 5
+  s_7b1e8861303b5f::t_bce1abd406f4f6 290-297,301-308
+  s_7b1e8861303b5f::t_d853bca19e2852 559,567-571
+  s_7b1e8861303b5f::t_75da9c31e61a61 311-321
+  s_7b1e8861303b5f::t_7198b3dc948395 65-69
+  s_b0f227de35373c::t_ceb5715525f0df 309-310
+apps/bcs/crates/services/bcs-message-store/src/mysql_tests.rs
+  s_7b1e8861303b5f::t_a59fbc8fab6f80 8
+  s_7b1e8861303b5f::t_05915c71dd1d4e 599-710
+apps/bcs/crates/plugin-api/bcs-db-api/src/transaction.rs
+  s_7b1e8861303b5f::t_13228f21105c14 62-113
+  s_7b1e8861303b5f::t_06ec426a3b826b 153-154,159-170,172-175
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a424aba4796c9404d4080285101d596a33d0acbc",
+  "prompts": {},
+  "sessions": {
+    "s_7b1e8861303b5f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86dd6057-2710-4a7d-8947-8c85112e73ed",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    },
+    "s_b0f227de35373c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a82ff0f1-0be4-4f8c-b509-d698d4d1314f",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_05915c71dd1d4e": 1,
+    "t_06ec426a3b826b": 1,
+    "t_13228f21105c14": 1,
+    "t_34206753329e37": 1,
+    "t_7198b3dc948395": 1,
+    "t_75da9c31e61a61": 1,
+    "t_a59fbc8fab6f80": 1,
+    "t_b7727733f3c4df": 1,
+    "t_bce1abd406f4f6": 1,
+    "t_d853bca19e2852": 1
+  }
+}

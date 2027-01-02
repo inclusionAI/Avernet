@@ -1,0 +1,16 @@
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/eval_selectors.py
+  h_8cf115709f234f 47,57-61,69,106,117
+apps/baas/tests/unit/adapters/web/open_api/test_eval_env_context.py
+  h_8cf115709f234f 74,136-138,200-215,258-259,265,268-269,272
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "177fbd10595cb750d5986867fcaeb2fc4e8edd9c",
+  "prompts": {},
+  "humans": {
+    "h_8cf115709f234f": {
+      "author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}

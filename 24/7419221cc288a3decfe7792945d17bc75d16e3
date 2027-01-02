@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/community/core/repository/implementations/devices/guarded_restart.py
+  s_75f6c098b60728::t_ca97a78c7069a8 21
+apps/backend/tests/community/repository/devices/test_device_repository_unified.py
+  s_75f6c098b60728::t_653fcc70b15af8 2705-2709
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "247419221cc288a3decfe7792945d17bc75d16e3",
+  "prompts": {},
+  "sessions": {
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

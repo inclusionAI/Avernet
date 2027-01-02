@@ -1,0 +1,18 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair/scripts/repair_runtime/openclaw_adapter.py
+  h_b601d8706f5d44 909-911,913-915,918-919
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair/tests/test_openclaw_adapter.py
+  h_b601d8706f5d44 618-649
+apps/evolverun/docs/session-recovery-integration.md
+  h_b601d8706f5d44 58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8077b58bc233ecceea27f8bb483b81ee4c21f9a3",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

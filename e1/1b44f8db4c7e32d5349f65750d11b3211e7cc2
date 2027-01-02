@@ -1,0 +1,25 @@
+apps/evolution/src/avernet_evolution/core/evolution_strategy/local.py
+  s_0c2c33cfe0f596::t_15b3f58d34503b 395-398
+apps/evolution/src/avernet_evolution/core/evolution_strategy/local_v2.py
+  s_0c2c33cfe0f596::t_b95bf87ebb5909 384-390
+apps/evolution/src/avernet_evolution/core/evolution_strategy/protocols.py
+  s_0c2c33cfe0f596::t_86ea4060f8a412 71-72
+apps/evolution/tests/unit/evolution_strategy/test_ctx_v2.py
+  s_0c2c33cfe0f596::t_b7740bc9261bbe 215-231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "e11b44f8db4c7e32d5349f65750d11b3211e7cc2",
+  "prompts": {},
+  "sessions": {
+    "s_0c2c33cfe0f596": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28886-39ee-7ab3-b3a3-338a6263cf8c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+simulator/profiles/README.md
+  h_a129abc57ede46 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5fd419d0b7af4606fac9158fbd2a7c793952269a",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/assembly.rs
+  h_7d0b9a8bece088 357-363
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/dispatch.rs
+  h_7d0b9a8bece088 221-227
+apps/bcs/crates/services/bcs-dist-worker/src/supervisor/README.md
+  h_7d0b9a8bece088 69-73
+apps/bcs/crates/services/bcs-dist-worker/src/supervisor/mod.rs
+  h_7d0b9a8bece088 67-108,277,279-284,293,341,369-377
+apps/bcs/crates/services/bcs-dist-worker/src/supervisor/visit.rs
+  h_7d0b9a8bece088 30-31,40,75-77,145-150,170-181
+apps/bcs/crates/services/bcs-dist-worker/tests/dispatch_supervisor.rs
+  h_7d0b9a8bece088 14,40-88
+apps/bcs/crates/services/bcs-dist-worker/tests/supervisor_support/mod.rs
+  h_7d0b9a8bece088 95,120-124,311
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "ffcbe2a2d4883975b73ede82857ff69465a0cf4e",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

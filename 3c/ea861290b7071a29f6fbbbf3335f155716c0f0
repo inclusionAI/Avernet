@@ -1,0 +1,144 @@
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/public-internal-engine.test.ts
+  h_5f06d4d8b4bdd5 167-168,175-187,190,234,240-257,337,359-363
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/public-run-recovery.test.ts
+  h_5f06d4d8b4bdd5 68,78,82-83,86-87,89,126
+apps/evolverun/clawweb/public/app/clawweb/server/public-bootstrap.ts
+  h_5f06d4d8b4bdd5 15,347-348
+apps/evolverun/clawweb/public/app/clawweb/server/run-recovery-runtime.ts
+  h_5f06d4d8b4bdd5 15,21-22
+apps/evolverun/clawweb/public/modules/clawevolve/server/repositories/run-archive-flow-events.ts
+  h_5f06d4d8b4bdd5 1-12
+apps/evolverun/clawweb/public/modules/clawevolve/server/routes/__tests__/evolve-run-archive.test.ts
+  h_5f06d4d8b4bdd5 1-66
+apps/evolverun/clawweb/public/modules/clawevolve/server/routes/internal/evolve.ts
+  h_5f06d4d8b4bdd5 15,549,606
+apps/evolverun/clawweb/public/modules/workflow/docs/audited-retry-contract.md
+  h_5f06d4d8b4bdd5 92
+apps/evolverun/clawweb/public/modules/workflow/docs/run-recovery.md
+  h_5f06d4d8b4bdd5 21-41,57,80-81,154-177,188-198,224-234,273-293,308-314
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/event-repository.test.ts
+  h_5f06d4d8b4bdd5 1-45
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/node-result-save-block.mysql.test.ts
+  h_5f06d4d8b4bdd5 33
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/node-result-save-dispatch.mysql.test.ts
+  h_5f06d4d8b4bdd5 3,11,18-19,35,37,42,51,68-94
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/node-result-save-dispatch.test.ts
+  h_5f06d4d8b4bdd5 185-241
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/node-result-save-failed.mysql.test.ts
+  h_5f06d4d8b4bdd5 39,41
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/node-result-save-failed.test.ts
+  h_5f06d4d8b4bdd5 6,68-70
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/recovery-retry-admission.mysql.test.ts
+  h_5f06d4d8b4bdd5 1-86
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/recovery-retry-checkpoint.test.ts
+  h_5f06d4d8b4bdd5 1-251
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/event-repository.ts
+  h_5f06d4d8b4bdd5 6-21,70-71,90-92,123-124
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/flow-run-repository.ts
+  h_5f06d4d8b4bdd5 5-6,11,476-478,528-530,533,692-693,695-707
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/flow-run-retry-checkpoint.ts
+  h_5f06d4d8b4bdd5 5-9,18-21,25-26,49-100,102-109,114-115,117,121-199,202,204-208,212-225,233-245,251,274-276,279-280,282-288,299-301,303-305
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/node-execution-repository.ts
+  h_5f06d4d8b4bdd5 4-7,218-221,234-243,245-246,269,302-305,319,357-358,376,439-443,446-447
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/node-result-save-block.ts
+  h_5f06d4d8b4bdd5 55-80,84,88,92-99,126-128
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/node-result-save-dispatch.ts
+  h_5f06d4d8b4bdd5 4-6,21-30,33-42,44-51,60-64,73,78-82,85,87-102
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/node-result-save-failed.ts
+  h_5f06d4d8b4bdd5 78-79,82
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/node-result-save-legacy-fence.ts
+  h_5f06d4d8b4bdd5 3-7,9,11-20,25-65,116-117,121-136
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/recovery-result-save-reservation.ts
+  h_5f06d4d8b4bdd5 1-35
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/run-recovery-launch-evidence.ts
+  h_5f06d4d8b4bdd5 7-12
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/run-recovery-retry-admission.ts
+  h_5f06d4d8b4bdd5 1,5-20,37-60,66-71,82-99,102-107,112,115-133
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/rerun-lifecycle-stage.test.ts
+  h_5f06d4d8b4bdd5 118-169
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/recovery-launch-observer.test.ts
+  h_5f06d4d8b4bdd5 1-171
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/recovery-result-save-dispatch.test.ts
+  h_5f06d4d8b4bdd5 1-263
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/recovery-retry-writer.test.ts
+  h_5f06d4d8b4bdd5 1-309
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/recovery-retry.test.ts
+  h_5f06d4d8b4bdd5 1,6,9-10,12-20,23,26-50,52-60,62-68,70-72,77-300,310-311,330,355
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/node-executions.ts
+  h_5f06d4d8b4bdd5 1,26-27
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/node-result-save-block.ts
+  h_5f06d4d8b4bdd5 6,12,20,22,24-29,33,82,98-108,132-154
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/recovery-retry.ts
+  h_5f06d4d8b4bdd5 1-2,4,7-38,41-42,44-80,88-95,98
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/runs.ts
+  h_5f06d4d8b4bdd5 8,14,16,25-26,66-71,79,307-314
+apps/evolverun/clawweb/public/modules/workflow/server/routes/run-baas-routes.ts
+  h_5f06d4d8b4bdd5 317-318,320,336,348-415
+apps/evolverun/clawweb/public/modules/workflow/server/routes/run-recovery-security.ts
+  h_5f06d4d8b4bdd5 15
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/run-recovery-action.test.ts
+  h_5f06d4d8b4bdd5 4,126-147
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/run-recovery-batch.test.ts
+  h_5f06d4d8b4bdd5 8,12-13,19,28-34,49-50,78-82,85-106,115-116,190-406
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-recovery-action.ts
+  h_5f06d4d8b4bdd5 1,57-58,63-70,74-75,94-95,99-121,126,136-187,193-219,222-223,227-229,231,235
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-recovery-batch/bindings.ts
+  h_5f06d4d8b4bdd5 3,6-8,11
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-recovery-batch/source-schema.ts
+  h_5f06d4d8b4bdd5 4,13-14
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-recovery-batch/source.ts
+  h_5f06d4d8b4bdd5 4-6,8,15-17,35-46,49,54-57,114,123,126-131,144-160,162-163,166-172,176-189,195-199,214,217,227-234,240-242
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-recovery-provenance.ts
+  h_5f06d4d8b4bdd5 61-102
+apps/evolverun/clawweb/public/modules/workflow/web/api/run-recovery.ts
+  h_5f06d4d8b4bdd5 2,8,12-58,68-95,97-99,103-105
+apps/evolverun/clawweb/public/modules/workflow/web/components/RunSummaryHeader.tsx
+  h_5f06d4d8b4bdd5 11,26,43-45,49-53,56-57,86-88,91-92,95,97,99,132-133
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/RunSummaryHeaderRecovery.test.tsx
+  h_5f06d4d8b4bdd5 33,261-495
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-recovery/RecoveryBatchView.tsx
+  h_5f06d4d8b4bdd5 39,42-43,47-48
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-recovery/RecoveryScopeForm.tsx
+  h_5f06d4d8b4bdd5 24,27,42,63-65,68
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-recovery/RunRecoveryDialog.tsx
+  h_5f06d4d8b4bdd5 2,15-17,27,38-40,80,91,93,129,164,173-174,183-184,191,194
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-recovery/RunRecoveryEntry.tsx
+  h_5f06d4d8b4bdd5 29,52
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-recovery/__tests__/RunRecovery.test.tsx
+  h_5f06d4d8b4bdd5 39-40,98,101,109-110,140-204,218,391,397-398,431,572-573,582-600,611,650,753-759,762-763
+apps/evolverun/clawweb/public/modules/workflow/web/hooks/useSingleRunRecovery.ts
+  h_5f06d4d8b4bdd5 5,99-103
+apps/evolverun/clawweb/public/modules/workflow/web/hooks/useSingleRunRecoveryAvailability.ts
+  h_5f06d4d8b4bdd5 1-55
+apps/evolverun/clawweb/public/modules/workflow/web/pages/RunDetail.tsx
+  h_5f06d4d8b4bdd5 50,52,55-56,82-84,248-249
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/RunDetailLayout.test.tsx
+  h_5f06d4d8b4bdd5 5,8,23-24,26,41,56,62-72
+apps/evolverun/clawweb/public/modules/workflow/web/types/run-recovery.ts
+  h_5f06d4d8b4bdd5 11-24
+apps/evolverun/evolvetrace/server/repositories/event-repository.test.ts
+  h_5f06d4d8b4bdd5 1-71
+apps/evolverun/evolvetrace/server/repositories/event-repository.ts
+  h_5f06d4d8b4bdd5 7-21,69-70,89-91,117-119
+apps/evolverun/taskguard/docs/flow-timeout-closeout.md
+  h_5f06d4d8b4bdd5 104-109
+apps/evolverun/taskguard/src/db/repositories/event-repository.ts
+  h_5f06d4d8b4bdd5 9,91-93,116,118,124,126,134
+apps/evolverun/taskguard/src/db/repositories/recovery-event-visibility.ts
+  h_5f06d4d8b4bdd5 1-11
+apps/evolverun/taskguard/src/run-archive/builder.ts
+  h_5f06d4d8b4bdd5 16,49-52
+apps/evolverun/taskguard/tests/recovery-event-privacy.test.ts
+  h_5f06d4d8b4bdd5 1-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3cea861290b7071a29f6fbbbf3335f155716c0f0",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

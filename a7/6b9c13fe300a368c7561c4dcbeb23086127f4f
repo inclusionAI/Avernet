@@ -1,0 +1,42 @@
+apps/baas/src/secbaas/community/core/service/bot_run/_task_message_dispatcher.py
+  s_39ace1c57b3643::t_2db4add866433e 28-29,47,51,157-160,163-172,174-184,187-188,190,195-201
+  s_39ace1c57b3643::t_64c7e24f0f0b60 21,25,161-162,185-186,189,191-194
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client.py
+  s_39ace1c57b3643::t_2db4add866433e 433,505,507
+  s_39ace1c57b3643::t_ee70feef5257f3 44,506
+apps/baas/src/secbaas/community/core/service/bot_run/_stream_disconnect.py
+  s_39ace1c57b3643::t_2db4add866433e 1-6,8-23,27-29,54,59,65-96,98-106,108-125
+  s_39ace1c57b3643::t_4e5f13e5494bde 7,24-26,30-53,55-58,60-64,97,107
+apps/baas/src/secbaas/community/bootstrap/_core_services.py
+  s_39ace1c57b3643::t_2db4add866433e 701
+apps/baas/docs/async-chat-transports.md
+  s_39ace1c57b3643::t_46873420498636 195-204
+apps/baas/docs/flows/README.md
+  s_39ace1c57b3643::t_da1a0e96d3a175 11
+apps/baas/tests/architecture/architecture-baseline.json
+  s_39ace1c57b3643::t_48de1aa5f64326 67,215
+apps/baas/tests/unit/core/service/bot_run/test_stream_disconnect.py
+  s_39ace1c57b3643::t_e10c147df0eeaf 1-259
+apps/baas/tests/unit/core/service/bot_run/test_task_message_dispatcher.py
+  s_39ace1c57b3643::t_1abd0f4fc82fd4 29,299,327-334
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "a76b9c13fe300a368c7561c4dcbeb23086127f4f",
+  "prompts": {},
+  "sessions": {
+    "s_39ace1c57b3643": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27959-d2c6-7d43-b3aa-92ecdb4986be",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2db4add866433e": 1,
+    "t_4b597027e9fac2": 1
+  }
+}

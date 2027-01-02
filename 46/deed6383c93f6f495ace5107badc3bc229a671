@@ -1,0 +1,19 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-notifications-store.test.ts
+  s_ff721107b264a2::t_1787242eeb7a96 64-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "46deed6383c93f6f495ace5107badc3bc229a671",
+  "prompts": {},
+  "sessions": {
+    "s_ff721107b264a2": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "c9f513dd-990f-4caf-be9c-8c5c613556ee",
+        "model": "codefuse_official_channel/GLM-5.3:glink_domestic"
+      },
+      "human_author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

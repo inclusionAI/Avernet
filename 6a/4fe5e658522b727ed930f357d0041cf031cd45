@@ -1,0 +1,18 @@
+apps/evolverun/clawweb/package-lock.json
+  h_5f06d4d8b4bdd5 3822-3841,4395-4404,8453
+apps/evolverun/clawweb/public/app/clawweb/package.json
+  h_5f06d4d8b4bdd5 53
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/run-recovery-launch-registration.test.ts
+  h_5f06d4d8b4bdd5 6,51,56-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6a4fe5e658522b727ed930f357d0041cf031cd45",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

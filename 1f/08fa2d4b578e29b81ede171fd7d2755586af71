@@ -1,0 +1,50 @@
+src/mobile/lib/pages/chat/base_chat_page.dart
+  h_f0e9a87bc3eaea 31-33,51-53,189-194,197,215-219,221,224-225,229,660,1274-1278,1284-1301,1540,2125-2127,2168-2179,2181-2188,2190-2191,2193,2206-2207,2479-2508,2534-2543,2587-2590,2593-2594,2643-2648,2651-2652,2655-2656,2839,2850,2865,2872-2874,2876,2883,2886-2898,2900-2925,2927,2931-2948,2950,2952-2968,2972-2975,2977-2985,3076-3099,3438-3439,3445,4456-4459,4471-4479,4644,4707-4813,4815-4842,5874-5879,6275-6277,6524-6538,6973-6976,6981-6986,6990-6992,7166-7170,8827-8829,8863,8865-8867,8874-8876
+src/mobile/lib/pages/chat/chat_inline_code.dart
+  h_f0e9a87bc3eaea 24-29,31-43,45-52
+src/mobile/lib/pages/chat/chat_process_projection.dart
+  h_f0e9a87bc3eaea 1-132
+src/mobile/lib/pages/chat/chat_reasoning_process.dart
+  h_f0e9a87bc3eaea 1-56
+src/mobile/lib/pages/chat/chat_shared_widgets.dart
+  h_f0e9a87bc3eaea 4-9,21-111,1598-1600,1605,1607-1610,1737,1749-1750,1849-1873,1880-1999,2172-2177,2189-2219,2410-2411,2466-2480,2583-2584
+src/mobile/lib/pages/chat/chat_turn_layout.dart
+  h_f0e9a87bc3eaea 17-20,120-122,125,133-134,143-162
+src/mobile/lib/pages/chat/chat_turn_projection.dart
+  h_f0e9a87bc3eaea 1-86
+src/mobile/lib/pages/chat/teclaw/model_selector_pill.dart
+  h_f0e9a87bc3eaea 2,83-88
+src/mobile/lib/pages/chat/tool_agent_details.dart
+  h_f0e9a87bc3eaea 1-165
+src/mobile/lib/pages/chat/tool_file_details.dart
+  h_f0e9a87bc3eaea 1-257
+src/mobile/lib/pages/chat/tool_terminal_details.dart
+  h_f0e9a87bc3eaea 1-155
+src/mobile/lib/services/aicoding/aicoding_ws_client.dart
+  h_f0e9a87bc3eaea 3,496
+src/mobile/lib/services/bot_chat_service.dart
+  h_f0e9a87bc3eaea 3-4,60-68,126-128,4487-4491,4875-4879,5225,5244,5270,5284,5310,5333,5389,5403,5418,5432,5468,5483,5498,5514,5537,5835-5838
+src/mobile/lib/utils/agent_message_context.dart
+  h_f0e9a87bc3eaea 1-36
+src/mobile/lib/utils/agent_nesting.dart
+  h_f0e9a87bc3eaea 1-71
+src/mobile/lib/utils/aicoding_event_time.dart
+  h_f0e9a87bc3eaea 1-59
+src/mobile/lib/utils/chat_history_paging.dart
+  h_f0e9a87bc3eaea 1-24
+src/mobile/lib/utils/file_tool_presentation.dart
+  h_f0e9a87bc3eaea 1-143
+src/mobile/lib/utils/tool_description.dart
+  h_f0e9a87bc3eaea 1-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "1f08fa2d4b578e29b81ede171fd7d2755586af71",
+  "prompts": {},
+  "humans": {
+    "h_f0e9a87bc3eaea": {
+      "author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}

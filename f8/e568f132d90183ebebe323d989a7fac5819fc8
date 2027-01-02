@@ -1,0 +1,26 @@
+apps/baas/src/secbaas/community/adapters/web/app.py
+  h_a129abc57ede46 7,123
+apps/baas/src/secbaas/community/adapters/web/routers/a2a/__init__.py
+  h_a129abc57ede46 4,6-9
+apps/baas/src/secbaas/community/adapters/web/routers/a2a/route_registrar.py
+  h_a129abc57ede46 1-45
+apps/baas/src/secbaas/community/api/a2a/__init__.py
+  h_a129abc57ede46 4,14
+apps/baas/src/secbaas/community/api/a2a/_models.py
+  h_a129abc57ede46 45-51
+apps/baas/src/secbaas/community/bootstrap/_core_services.py
+  h_a129abc57ede46 5-6,805-809,825-832
+apps/baas/tests/architecture/architecture-baseline.json
+  h_a129abc57ede46 56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f8e568f132d90183ebebe323d989a7fac5819fc8",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

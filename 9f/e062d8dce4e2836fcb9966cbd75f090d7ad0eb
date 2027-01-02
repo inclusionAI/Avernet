@@ -1,0 +1,55 @@
+apps/backend/specs/2026-12-25-context-collab-harness-probe-cooldown/spec.md
+  s_0c74299deaffca::t_293f7ac6678123 1-86
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/README.md
+  s_0c74299deaffca::t_5d6d3a9ea91280 146-147,220-241,337-338
+  s_f3e2ebcc67618f::t_f0af56d1ab25cb 146-147,220-241,337-338
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/contracts.py
+  s_0c74299deaffca::t_325c76db266f3f 3,64-66,71-77,96-98
+  s_f3e2ebcc67618f::t_c5db24b09d1c57 3,64-66,71-75
+  s_f3e2ebcc67618f::t_b983f0549bdcce 76-77,96-98
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/policy.py
+  s_0c74299deaffca::t_4237a37d73f2e6 87-121
+  s_f3e2ebcc67618f::t_28105720825713 87-121
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/service.py
+  s_0c74299deaffca::t_da1c1c1ba634ff 26,32-36,102,105-157,177-178,183,185-191,231,233,236-239,250
+  s_f3e2ebcc67618f::t_c2ddfc02e0caf6 26,32-36,102,105-157,177-178,183,185-191,231,233,236-239,250
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/collet_harness.py
+  s_0c74299deaffca::t_94ccd2316691db 11,242-249,345-350,391-396,447-450
+  s_f3e2ebcc67618f::t_6bc7c9e5b94d57 11,242-249,345-350,391-396,447-450
+apps/backend/tests/community/core/task/context_collab/test_harness_policy.py
+  s_0c74299deaffca::t_54dadd472aa82b 15-16,20,153-198
+  s_f3e2ebcc67618f::t_5bfa5023ea6cd7 15-16,20,153-198
+apps/backend/tests/community/core/task/context_collab/test_harness_probe_cooldown.py
+  s_0c74299deaffca::t_47a0aa32eade59 1-286
+  s_f3e2ebcc67618f::t_174eb844164a9f 1-286
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_harness_stale_work.py
+  s_0c74299deaffca::t_ad49609319d65a 10,23-25,247-321
+  s_f3e2ebcc67618f::t_95f045cbfbb014 10,23-25,247-321
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_harness_work_messages.py
+  s_0c74299deaffca::t_e5f3f8098de3ef 113,116-128,130-132,134-135
+  s_f3e2ebcc67618f::t_2c5f807af0016f 113,116-128,130-132,134-135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9fe062d8dce4e2836fcb9966cbd75f090d7ad0eb",
+  "prompts": {},
+  "sessions": {
+    "s_0c74299deaffca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2add5-da89-7041-bc5e-6d6079669fa3",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "pub_teamclaw_credential <pub_teamclaw_credential@antgroup.com>"
+    },
+    "s_f3e2ebcc67618f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ad71-9684-74a0-8503-20a2997bfefc",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  }
+}

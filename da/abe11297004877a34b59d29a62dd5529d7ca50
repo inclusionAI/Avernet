@@ -1,0 +1,112 @@
+apps/bcs/crates/bootstrap/bcs/src/lib.rs
+  s_fa209cc98a1921::t_338036da36ac72 180
+apps/bcs/crates/test-support/bcs-test-support/src/contract/group_a2a.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-163
+apps/bcs/crates/adapters/http/bcs-api-http/tests/group_a2a_http/main.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-5
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/group_a2a/mod.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-26
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/mod.rs
+  s_fa209cc98a1921::t_338036da36ac72 6,51-54,60-64
+apps/bcs/crates/bootstrap/bcs/src/config/mod.rs
+  s_fa209cc98a1921::t_338036da36ac72 24,72
+apps/bcs/crates/bootstrap/bcs/src/server/server_construct.rs
+  s_fa209cc98a1921::t_338036da36ac72 161-164,601,764-765,770,772-795
+apps/bcs/crates/adapters/http/bcs-api-http/tests/group_a2a_http/cases/publication_state.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-92
+apps/bcs/crates/bootstrap/bcs/src/server/group_publication_wiring.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-61
+apps/bcs/crates/application/v1/bcs-app-group/src/group_a2a.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-218
+apps/bcs/crates/adapters/http/bcs-api-http/tests/group_a2a_card_routes.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-405
+apps/bcs/crates/adapters/http/bcs-api-http/tests/group_a2a_http/cases/mod.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-4
+apps/bcs/crates/application/v1/bcs-app-group/src/lib.rs
+  s_fa209cc98a1921::t_338036da36ac72 405,407,410-411
+apps/bcs/crates/application/v1/bcs-app-group/src/publication.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-89
+apps/bcs/crates/bootstrap/bcs/Cargo.toml
+  s_fa209cc98a1921::t_338036da36ac72 254
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/group_a2a/errors.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-454
+apps/bcs/crates/adapters/http/bcs-api-http/tests/group_a2a_http/cases/carriers.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-413
+apps/bcs/crates/bootstrap/bcs/src/http_adapter.rs
+  s_fa209cc98a1921::t_338036da36ac72 807-808
+apps/bcs/crates/adapters/http/bcs-api-http/tests/group_a2a_http/common/mod.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-336
+apps/bcs/crates/service-api/bcs-service-api/src/application/group_a2a.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-175
+apps/bcs/crates/adapters/http/bcs-api-http/tests/group_a2a_http/cases/send_family.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-316
+apps/bcs/crates/application/v1/bcs-app-group/tests/v1_group_service/group_publication.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-216
+apps/bcs/crates/contracts/bcs-group-a2a-card/src/lib.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-378
+apps/bcs/crates/bootstrap/bcs/src/server.rs
+  s_fa209cc98a1921::t_338036da36ac72 174,194
+apps/bcs/api-contracts/README.md
+  s_fa209cc98a1921::t_338036da36ac72 3-17
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/common/state.rs
+  s_fa209cc98a1921::t_338036da36ac72 62-84,131-134,281-308
+apps/bcs/Cargo.toml
+  s_fa209cc98a1921::t_338036da36ac72 29,354
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/group_a2a/operations.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-567
+apps/bcs/crates/service-api/bcs-service-api/src/application/group_publication.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-47
+apps/bcs/crates/bootstrap/bcs/src/config/validation.rs
+  s_fa209cc98a1921::t_338036da36ac72 129-135,142-231
+apps/bcs/crates/bootstrap/bcs/src/server/server_infrastructure.rs
+  s_fa209cc98a1921::t_338036da36ac72 787,951-952
+apps/bcs/crates/adapters/http/bcs-api-http/tests/group_a2a_http/cases/gates.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-229
+apps/bcs/crates/bootstrap/bcs/tests/group_publication_card.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-380
+apps/bcs/crates/contracts/bcs-group-a2a-card/Cargo.toml
+  s_fa209cc98a1921::t_338036da36ac72 1-18
+apps/bcs/crates/test-support/bcs-test-support/src/contract/mod.rs
+  s_fa209cc98a1921::t_338036da36ac72 31
+apps/bcs/crates/test-support/bcs-test-support/Cargo.toml
+  s_fa209cc98a1921::t_338036da36ac72 22
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/group_a2a/card.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-266
+apps/bcs/crates/bootstrap/bcs/src/config/group_publication.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-96
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/group_a2a/params.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-519
+apps/bcs/crates/bootstrap/bcs/src/server/state.rs
+  s_fa209cc98a1921::t_338036da36ac72 12-17
+apps/bcs/crates/bootstrap/bcs/tests/group_a2a_call_params.rs
+  s_fa209cc98a1921::t_338036da36ac72 1-477
+apps/bcs/crates/application/v1/bcs-app-group/tests/v1_group_service.rs
+  s_fa209cc98a1921::t_338036da36ac72 941-943
+apps/bcs/crates/adapters/http/bcs-api-http/Cargo.toml
+  s_fa209cc98a1921::t_338036da36ac72 20
+apps/bcs/crates/bootstrap/bcs/src/config/root.rs
+  s_fa209cc98a1921::t_338036da36ac72 401-404,559
+apps/bcs/crates/service-api/bcs-service-api/src/application/mod.rs
+  s_fa209cc98a1921::t_338036da36ac72 22-23
+apps/bcs/api-contracts/a2a/group-publication.md
+  s_fa209cc98a1921::t_338036da36ac72 1-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "daabe11297004877a34b59d29a62dd5529d7ca50",
+  "prompts": {},
+  "sessions": {
+    "s_fa209cc98a1921": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fe2-de76-78c2-9356-b1ef1b14640c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zhangwu.zh <zhangwu.zh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_338036da36ac72": 8
+  }
+}

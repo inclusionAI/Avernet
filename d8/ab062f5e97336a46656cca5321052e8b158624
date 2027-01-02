@@ -1,0 +1,110 @@
+apps/bcs/scripts/ci/tests/test_legacy_bot_cleanup.py
+  s_2dd6e5fce53c40::t_fa36b10578926f 177-207,261,264-290,328-329,342-343,346-347,350-352
+  s_acb09e0168a108::t_64268b12c630d4 353
+apps/bcs/scripts/e2e-test/cli-stories.sh
+  s_2dd6e5fce53c40::t_504f663a880f03 285-290
+docs/quick-start.zh-CN.md
+  s_2dd6e5fce53c40::t_8bb0b6aa407ae2 197-201,204
+singlebox/modules/bcs_bots.sh
+  s_2dd6e5fce53c40::t_64163e45728524 30-33,35
+docs/quick-start.md
+  s_2dd6e5fce53c40::t_a67ed8d8e0188d 242-246,249-253
+apps/bcs/scripts/e2e-test/cli_error_paths_story.sh
+  s_2dd6e5fce53c40::t_787d80a2919b7a 405-406
+apps/bcs/scripts/e2e-test/stories.sh
+  s_2dd6e5fce53c40::t_9a621bbdef0dcc 572
+singlebox/ci/tests/test_bcs_ci_change_detection.py
+  s_2dd6e5fce53c40::t_1f005379b79ab1 96-100
+apps/bcs/crates/tools/bcs-rule-bot/src/instance.rs
+  s_2dd6e5fce53c40::t_3c5e2c8d1b28b0 1687
+singlebox/modules/bots.sh
+  s_2dd6e5fce53c40::t_e5e4c798be53e4 205-206,214,227,387,389-391,399-402,418-421,431,440-443,449-450,500
+apps/bcs/crates/tools/bcs-rule-bot/src/config.rs
+  s_2dd6e5fce53c40::t_0774768703b292 34-36,791-823
+  s_acb09e0168a108::t_053b8a3f3afd6e 824
+apps/bcs/scripts/start_bcs_bots.sh
+  s_2dd6e5fce53c40::t_ba711f0d60475c 236-247,925,997-998,1009-1010
+singlebox/modules/bcs.sh
+  s_2dd6e5fce53c40::t_93f6ffcfd90412 480,832-876,886,892,910-911,913-915,921-925
+  s_2dd6e5fce53c40::t_3c8983a2c791c7 926
+singlebox/modules/all.sh
+  s_2dd6e5fce53c40::t_85b3a484a1c985 204,206-232
+singlebox/verity/test_singlebox_cleanup.py
+  s_2dd6e5fce53c40::t_2b98c536520539 591-592,595,604,609-797
+apps/bcs/scripts/ci/detect_changes.py
+  s_2dd6e5fce53c40::t_86a076e3a7922a 40-44
+apps/bcs/scripts/bcs_bots/config_checks.sh
+  s_2dd6e5fce53c40::t_30751b99f1f0fc 12
+singlebox/verity/test_hybrid.sh
+  s_2dd6e5fce53c40::t_04900d878c9393 449,452-460
+.github/workflows/unit-tests.yml
+  s_2dd6e5fce53c40::t_dce6eedc0df0d0 216
+apps/bcs/scripts/ci/tests/test_bot_fixture.sh
+  s_2dd6e5fce53c40::t_0715443f098552 51,94-96,324-329,400
+singlebox/env/utils.sh
+  s_2dd6e5fce53c40::t_6e29a92d91840b 308-311,316-324
+apps/bcs/scripts/bcs_bots/plugin.sh
+  s_2dd6e5fce53c40::t_38d6652908fa23 7-15,33-48,51-52,70,74
+apps/bcs/scripts/e2e-test/bot_fixture.sh
+  s_2dd6e5fce53c40::t_8684520ae61454 280-281,285-295,297-301
+apps/bcs/scripts/e2e-test/stories_provider_collaboration.sh
+  s_2dd6e5fce53c40::t_7cd30ebec555bd 255-257
+apps/bcs/scripts/bcs_bots/runtime.sh
+  s_2dd6e5fce53c40::t_56d4c7b46aa185 349
+singlebox/singlebox.sh
+  s_2dd6e5fce53c40::t_bd46089bc2e7e9 376-385,470,833-834,837,840
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "d8ab062f5e97336a46656cca5321052e8b158624",
+  "prompts": {},
+  "sessions": {
+    "s_2dd6e5fce53c40": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "c8bc2327-00f1-4494-8a19-68635ce123b5",
+        "model": "gemini-4-neon-high"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    },
+    "s_acb09e0168a108": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "b2bf6cdc-13e2-46bc-96c3-118dbab9fe20",
+        "model": "gemini-4-neon-high"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_04900d878c9393": 2,
+    "t_0715443f098552": 2,
+    "t_0774768703b292": 2,
+    "t_1f005379b79ab1": 2,
+    "t_2b98c536520539": 2,
+    "t_30751b99f1f0fc": 2,
+    "t_38d6652908fa23": 2,
+    "t_3c5e2c8d1b28b0": 2,
+    "t_504f663a880f03": 2,
+    "t_56d4c7b46aa185": 2,
+    "t_64163e45728524": 2,
+    "t_6e29a92d91840b": 2,
+    "t_72fb784be22543": 2,
+    "t_787d80a2919b7a": 2,
+    "t_7cd30ebec555bd": 2,
+    "t_85b3a484a1c985": 2,
+    "t_8684520ae61454": 2,
+    "t_86a076e3a7922a": 2,
+    "t_8bb0b6aa407ae2": 2,
+    "t_93f6ffcfd90412": 2,
+    "t_9a621bbdef0dcc": 2,
+    "t_a67ed8d8e0188d": 2,
+    "t_ba711f0d60475c": 2,
+    "t_bd46089bc2e7e9": 2,
+    "t_c2ff1ac7b4c911": 2,
+    "t_dce6eedc0df0d0": 2,
+    "t_e5e4c798be53e4": 2,
+    "t_fa36b10578926f": 2
+  }
+}

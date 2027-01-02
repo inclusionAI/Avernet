@@ -1,0 +1,44 @@
+apps/evolverun/clawweb/README.md
+  h_5f06d4d8b4bdd5 2,7,9,11
+apps/evolverun/clawweb/docs/diagnostics/README.md
+  h_5f06d4d8b4bdd5 1-9
+apps/evolverun/clawweb/docs/diagnostics/request-logging-and-health.md
+  h_5f06d4d8b4bdd5 1-74
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/health.test.ts
+  h_5f06d4d8b4bdd5 1-197
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-version-logging.test.ts
+  h_5f06d4d8b4bdd5 11-17,21,42,54,59,65,71,91,96,103,110,116,126,135
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/shutdown.test.ts
+  h_5f06d4d8b4bdd5 1,4,118-123,130-224
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/health.ts
+  h_5f06d4d8b4bdd5 1-46
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_5f06d4d8b4bdd5 2-3,123-124,476,993-995
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/shutdown.ts
+  h_5f06d4d8b4bdd5 7-21
+apps/evolverun/clawweb/internal/docker/nginx.conf
+  h_5f06d4d8b4bdd5 195-203
+apps/evolverun/clawweb/internal/docker/scripts/admin/bin/health.sh
+  h_5f06d4d8b4bdd5 2,36-42,81
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/__tests__/file-logging.test.ts
+  h_5f06d4d8b4bdd5 3,5-30,38-46,49,53-58,60-64,70,72-77,86,88-96,98-103,105,107-109,111,113-119
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/__tests__/pack-scripts-logging.test.ts
+  h_5f06d4d8b4bdd5 10-16,96-97,119
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/__tests__/request-logger.test.ts
+  h_5f06d4d8b4bdd5 1-29,31-36,38-51,53-113,115-201,203-250,253,255,259-260,264-332
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/request-logger.ts
+  h_5f06d4d8b4bdd5 3-4,12-24,26,34-35,37-42,44-45,52-60,64,66-68,71-80,82,84,87-91,100-119,121-129,138-142,144,148,150-155,160-164,167,171,174-186,189-190,195-207,230,232-234,236-237,240-243,275-276,281,283,288,290,292
+apps/evolverun/clawweb/scripts/ci/tests/health.test.mjs
+  h_5f06d4d8b4bdd5 3,8,28-37,81,88,92,94,103-104,113-118,121-144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "310c9ece0c289e91c14072b6195ee4f2d3fde0ea",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

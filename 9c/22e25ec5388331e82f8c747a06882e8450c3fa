@@ -1,0 +1,20 @@
+apps/backend/src/agentclaw/community/core/bot_management/engines/aicoding/restart_task.py
+  h_9d7cfd405752f5 98-124
+apps/backend/src/agentclaw/community/core/bot_management/engines/provisioning.py
+  h_9d7cfd405752f5 265-273
+apps/backend/src/agentclaw/community/core/bot_management/services/bot_service.py
+  h_9d7cfd405752f5 5046-5049,5250-5252
+apps/backend/tests/community/core/bot_management/services/test_bot_service_restart_idempotency.py
+  h_9d7cfd405752f5 2541-2673
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9c22e25ec5388331e82f8c747a06882e8450c3fa",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

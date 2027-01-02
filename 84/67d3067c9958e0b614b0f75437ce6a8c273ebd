@@ -1,0 +1,32 @@
+simulator/AGENTS.md
+  h_61281d7158529e 1716-1719
+simulator/docs/bcs-e2e.md
+  h_61281d7158529e 7-48,51-52,55-86,130,134-146,156,176-177
+simulator/scripts/bcs-e2e-licenses.py
+  h_61281d7158529e 4-7,35,125-126,137,139-142,144,154,159,164-165,219-220,224-228,243,269-270,289-290,292-293
+simulator/scripts/bcs-e2e-run.sh
+  h_61281d7158529e 22,376-383,385-396,428,440,442-443,572,637-644,655,695,703-782,786
+simulator/scripts/bcs_e2e_approval.py
+  h_61281d7158529e 1-115
+simulator/scripts/bcs_e2e_cohort_ready.py
+  h_61281d7158529e 1-107
+simulator/scripts/bcs_e2e_entry.py
+  h_61281d7158529e 1-62
+simulator/scripts/bootstrap-bots.py
+  h_61281d7158529e 115,439-447,605-616,651-652,656-657,690-694,713-720
+simulator/scripts/tests/test_bcs_e2e_licenses_ledger.py
+  h_61281d7158529e 16,165-190
+simulator/scripts/tests/test_bcs_e2e_oneclick.py
+  h_61281d7158529e 1-187
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8467d3067c9958e0b614b0f75437ce6a8c273ebd",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

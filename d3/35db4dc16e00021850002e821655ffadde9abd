@@ -1,0 +1,16 @@
+apps/bcs/crates/bootstrap/bcs/src/server/network_tracing_tests.rs
+  h_79ce6ccbd9fd24 79-80,161-162,204-205,230,236
+apps/bcs/crates/bootstrap/bcs/tests/v1_global_propagator.rs
+  h_79ce6ccbd9fd24 36-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d335db4dc16e00021850002e821655ffadde9abd",
+  "prompts": {},
+  "humans": {
+    "h_79ce6ccbd9fd24": {
+      "author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}

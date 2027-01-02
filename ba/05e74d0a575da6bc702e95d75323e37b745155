@@ -1,0 +1,28 @@
+apps/backend/tests/community/api/bot_management/test_router_search_disconnect.py
+  s_46748f6f0b3180::t_5e5c628adb7846 2-3
+  s_46748f6f0b3180::t_61aba82f092bd9 23
+  s_46748f6f0b3180::t_4d8af6966c6184 1,4-22,24-93
+apps/backend/src/agentclaw/community/adapters/http/bot_management/router.py
+  s_46748f6f0b3180::t_9282d6b151fc46 2157-2170
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ba05e74d0a575da6bc702e95d75323e37b745155",
+  "prompts": {},
+  "sessions": {
+    "s_46748f6f0b3180": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9cbedbb0-26c7-4de4-a16e-cdd82cbaab43",
+        "model": "GLM-5.3"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_4d8af6966c6184": 1,
+    "t_5e5c628adb7846": 1,
+    "t_61aba82f092bd9": 1
+  }
+}

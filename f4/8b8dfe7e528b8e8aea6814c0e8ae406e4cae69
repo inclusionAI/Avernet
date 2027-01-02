@@ -1,0 +1,27 @@
+apps/bcs-internal/crates/plugins/bcs-sofa-services/src/agent_card_management/provider_registration.rs
+  s_eb6bd30f028bec::t_5d7f3a2baa7f03 176-187
+apps/bcs-internal/crates/plugins/bcs-sofa-services/tests/a2a/catalog_labels.rs
+  s_eb6bd30f028bec::t_0bf4ed89838e45 235-236
+apps/bcs-internal/docs/sofa-rpc/agent-card-management-service-spec.md
+  s_eb6bd30f028bec::t_053abfc6184fba 253,295
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/requirements/typed-agent-catalog-label-management/spec.md
+  s_eb6bd30f028bec::t_db6e42d4f9b0e6 64-74
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/validation.md
+  s_eb6bd30f028bec::t_a98ae5cbbde460 509-520
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f48b8dfe7e528b8e8aea6814c0e8ae406e4cae69",
+  "prompts": {},
+  "sessions": {
+    "s_eb6bd30f028bec": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f293-4675-7482-9279-64ba3e6e1384",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "仰望 <lifang.shen@antgroup.com>"
+    }
+  }
+}

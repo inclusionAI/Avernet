@@ -1,0 +1,14 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_dsl/parser.py
+  h_059e888e5e4e82 8,25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4415c89871da03bf807f9c97c3ccc3fa0c34d578",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

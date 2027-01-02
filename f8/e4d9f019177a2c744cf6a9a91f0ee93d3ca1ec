@@ -1,0 +1,14 @@
+apps/backend/src/agentclaw/community/adapters/http/app.py
+  h_7a798d84ef6599 994-996
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f8e4d9f019177a2c744cf6a9a91f0ee93d3ca1ec",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

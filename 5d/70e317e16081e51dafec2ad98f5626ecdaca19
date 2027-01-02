@@ -1,0 +1,37 @@
+apps/frontend-nextgen/test/services/workspace/teamBotConversationService.test.ts
+  s_abdb1570177d4b::t_2c5649cec7b083 29-34,36
+apps/frontend-nextgen/test/pages/Workspace/Chat/sharedRuntimeOperatorDebug.test.ts
+  s_abdb1570177d4b::t_0bb3997c810dd4 15-26
+apps/frontend-nextgen/README.md
+  s_abdb1570177d4b::t_0bb3997c810dd4 458-459,466
+apps/frontend-nextgen/specs/2026-12-24-shared-runtime-operator-debug/spec.md
+  s_abdb1570177d4b::t_0bb3997c810dd4 8,25
+apps/frontend-nextgen/test/pages/Workspace/Chat/ConversationPage.test.tsx
+  s_abdb1570177d4b::t_0bb3997c810dd4 750-756,763,765-769,849
+apps/frontend-nextgen/test/services/workspace/botChatProvider.test.ts
+  s_abdb1570177d4b::t_2c5649cec7b083 255,262-263,272,274
+apps/frontend-nextgen/test/services/workspace/botSessionService.test.ts
+  s_abdb1570177d4b::t_2c5649cec7b083 748-753,756
+apps/frontend-nextgen/src/pages/Workspace/Chat/sharedRuntimeOperatorDebug.ts
+  s_abdb1570177d4b::t_0bb3997c810dd4 8,11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "5d70e317e16081e51dafec2ad98f5626ecdaca19",
+  "prompts": {},
+  "sessions": {
+    "s_abdb1570177d4b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0b282-ff28-7120-9bb4-93105473a49e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0bb3997c810dd4": 15,
+    "t_2c5649cec7b083": 15
+  }
+}

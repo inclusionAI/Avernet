@@ -1,0 +1,14 @@
+apps/baas/AGENTS.md
+  h_a129abc57ede46 13,34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5569fd0a4a5351723d1ed3ebddba738e7ed76fdf",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

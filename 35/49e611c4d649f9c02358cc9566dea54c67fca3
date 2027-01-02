@@ -1,0 +1,25 @@
+apps/bcs/crates/adapters/http/bcs-api-http/tests/a2a_catalog_sync.rs
+  s_f703492d5ef391::t_3fbd3588bd1720 84-88,105-107
+apps/bcs/crates/services/bcs-fusion/src/core/card_sync.rs
+  s_f703492d5ef391::t_b1546c5e7691cf 92-115,127,310,323,325-329,331-332,334-337,339-343,345,347-348,350-351
+apps/bcs/docs/bcsfuse-catalog.md
+  s_f703492d5ef391::t_d1d91998bc42c2 46-57,71-76,192-194
+docs/bcn-a2a-api-reference.zh-CN.md
+  s_f703492d5ef391::t_6b516ed55b7f32 207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "3549e611c4d649f9c02358cc9566dea54c67fca3",
+  "prompts": {},
+  "sessions": {
+    "s_f703492d5ef391": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2740c-9cc7-70e1-a262-45bd9184ecbe",
+        "model": "GLM-5.3"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

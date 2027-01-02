@@ -1,0 +1,41 @@
+FEATURE-MAP.md
+  s_36c61bf705e970::t_21840caa9a9157 9
+apps/backend/tests/e2e/test_service_bot_release.py
+  s_36c61bf705e970::t_ddf70cbb0ba741 24-25,27-29,47,51-52,56-57,70-71,75-76,84-88,94-102,104,106,110,115-118,122-135,152-153,160-165,177-181,183,185-202,204-206
+  s_36c61bf705e970::t_8ffac29fa97752 93,103,119-121
+  s_36c61bf705e970::t_966d720bfa5dbc 89
+  s_36c61bf705e970::t_08f5f9e4833063 4
+  s_36c61bf705e970::t_21840caa9a9157 5
+  s_36c61bf705e970::t_b42074dd0400a5 1
+  s_36c61bf705e970::t_849f43a3133da8 105,107-109,111,166-168,207-208
+  s_36c61bf705e970::t_f715302c2d1f44 2-3,6-23,26,30-46,48-50,53-55,58-69,72-74,77-83,90-92,112-114,136-151,154-159,169-176,182,184,203
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_36c61bf705e970::t_21840caa9a9157 75,78
+  s_36c61bf705e970::t_ddf70cbb0ba741 76-77
+apps/backend/tests/e2e/service_bot_release_support.py
+  s_36c61bf705e970::t_e7ee4bdc7ff052 1-651
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a9f8aec8994abafc7421653488d5b0fa1c9d2550",
+  "prompts": {},
+  "sessions": {
+    "s_36c61bf705e970": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a244d5-1a19-7f72-a23e-b49d4439e247",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_08f5f9e4833063": 7,
+    "t_21840caa9a9157": 7,
+    "t_8ffac29fa97752": 7,
+    "t_b42074dd0400a5": 7,
+    "t_ddf70cbb0ba741": 7,
+    "t_f715302c2d1f44": 7
+  }
+}

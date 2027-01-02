@@ -1,0 +1,19 @@
+simulator/scripts/bcs-e2e/bcs_e2e_env.sh
+  s_3412f764dbe03b::t_d74d198cd45b3f 285
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "2cecb037f1cc99176f67c3075e19a17bf018063f",
+  "prompts": {},
+  "sessions": {
+    "s_3412f764dbe03b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278fc-b081-7bb1-9b1c-a6d523b51c3e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

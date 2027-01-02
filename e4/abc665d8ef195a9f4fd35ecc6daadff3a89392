@@ -1,0 +1,22 @@
+apps/frontend-nextgen/src/hooks/usePublishProgress.ts
+  s_36f1137b402725::t_f9040d3d32f42c 5-16,57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e4abc665d8ef195a9f4fd35ecc6daadff3a89392",
+  "prompts": {},
+  "sessions": {
+    "s_36f1137b402725": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a255d1-4825-7aa2-ac0b-bc66ec188f4c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_f9040d3d32f42c": 1
+  }
+}

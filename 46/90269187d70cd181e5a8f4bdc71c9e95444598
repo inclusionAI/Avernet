@@ -1,0 +1,19 @@
+apps/backend/tests/community/core/agentswarm/runtime/handler/test_swarm_slice.py
+  s_8b3ca3c9fb8d43::t_0a9bece9226502 838-842
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "4690269187d70cd181e5a8f4bdc71c9e95444598",
+  "prompts": {},
+  "sessions": {
+    "s_8b3ca3c9fb8d43": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a632-9c45-7cf3-a64a-7cb175bae95e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

@@ -1,0 +1,48 @@
+apps/backend/tests/community/endpoints/test_build_openclaw_loop.py
+  s_c8cf6c78b7c17b::t_fd67e0b7772d37 1-47
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_c8cf6c78b7c17b::t_fd67e0b7772d37 137,151
+apps/backend/tests/e2e/legacy/test_publication.py
+  s_c8cf6c78b7c17b::t_fd67e0b7772d37 231
+apps/backend/tests/e2e/legacy/test_resources.py
+  s_c8cf6c78b7c17b::t_fd67e0b7772d37 238
+apps/backend/src/agentclaw/community/core/resources/storage.py
+  s_c8cf6c78b7c17b::t_fd67e0b7772d37 1-6
+apps/backend/src/agentclaw/community/core/resources/services/resource_service.py
+  s_c8cf6c78b7c17b::t_fd67e0b7772d37 16,619,621-645,674,716-718,723,725-729
+apps/backend/src/agentclaw/community/adapters/http/resources/router.py
+  s_c8cf6c78b7c17b::t_fd67e0b7772d37 21,54,62-66,132-137,139,571-596,598-602,605,625-630,633,651-657,663-665,672-677,710-712,843-847,850,878-880,887-892,894,898,920-924,927,953-962
+apps/backend/src/agentclaw/community/adapters/http/resources/legacy_storage.py
+  s_c8cf6c78b7c17b::t_fd67e0b7772d37 1-64
+apps/backend/src/agentclaw/community/core/resources/README.md
+  s_c8cf6c78b7c17b::t_fd67e0b7772d37 36-58
+apps/backend/src/agentclaw/community/core/service_bot/README.md
+  s_c8cf6c78b7c17b::t_fd67e0b7772d37 26-32
+apps/backend/tests/community/endpoints/test_legacy_resource_reads.py
+  s_c8cf6c78b7c17b::t_fd67e0b7772d37 1-425
+apps/backend/src/agentclaw/community/adapters/http/service_bot/router_build.py
+  s_c8cf6c78b7c17b::t_fd67e0b7772d37 12,89-91
+apps/backend/tests/community/core/resources/test_legacy_resource_workspace.py
+  s_c8cf6c78b7c17b::t_fd67e0b7772d37 1-79
+apps/backend/tests/community/adapters/http/test_http_adapters_use_resolver.py
+  s_c8cf6c78b7c17b::t_fd67e0b7772d37 478,532-533,542-544
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "9869bf49567ae49422136088762128d3952632c9",
+  "prompts": {},
+  "sessions": {
+    "s_c8cf6c78b7c17b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fa1-7c64-7760-9341-b8e85e6186a4",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_fd67e0b7772d37": 5
+  }
+}

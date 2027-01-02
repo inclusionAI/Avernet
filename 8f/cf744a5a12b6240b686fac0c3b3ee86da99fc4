@@ -1,0 +1,35 @@
+apps/bcs/crates/services/bcs-dist-worker/src/supervisor/mod.rs
+  s_5acef21790c935::t_dc6f42c4c0bef5 216
+  s_5acef21790c935::t_d22b24ba2d7646 101-102,106,161,168,208,210-215,250-252
+apps/bcs/crates/services/bcs-dist-worker/src/supervisor/README.md
+  s_5acef21790c935::t_d22b24ba2d7646 59-61
+  s_5acef21790c935::t_24e0a53dc8fee8 72,75,77-78,87
+apps/bcs/crates/services/bcs-dist-store/src/dispatch/README.md
+  s_5acef21790c935::t_d22b24ba2d7646 32-34
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/distributed/dispatch.rs
+  s_5acef21790c935::t_d22b24ba2d7646 81-82
+apps/bcs/crates/services/bcs-dist-worker/tests/dispatch_supervisor.rs
+  s_5acef21790c935::t_dc6f42c4c0bef5 577-584
+apps/bcs/crates/services/bcs-dist-store/tests/dispatch_faults/schedule.rs
+  s_5acef21790c935::t_d22b24ba2d7646 232,316
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/README.md
+  s_5acef21790c935::t_1e5c2fdf4259df 21-23
+apps/bcs/scripts/e2e-test/worker_runtime_dispatch_story.py
+  s_5acef21790c935::t_9c06205f6e6bca 79,85-88,100-103,113-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "8fcf744a5a12b6240b686fac0c3b3ee86da99fc4",
+  "prompts": {},
+  "sessions": {
+    "s_5acef21790c935": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d41-7dc0-7da2-9188-cd5935391447",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

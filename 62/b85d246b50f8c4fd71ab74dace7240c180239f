@@ -1,0 +1,52 @@
+apps/evolverun/clawweb/README.md
+  h_5f06d4d8b4bdd5 8-12
+apps/evolverun/clawweb/docs/workflow-launch-host.md
+  h_5f06d4d8b4bdd5 1-150
+apps/evolverun/clawweb/docs/workflow-rollout-smoke.md
+  h_5f06d4d8b4bdd5 1-65
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-launch-mount.test.ts
+  h_5f06d4d8b4bdd5 1-359
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-rollout-authority.test.ts
+  h_5f06d4d8b4bdd5 1-304
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-rollout-control.test.ts
+  h_5f06d4d8b4bdd5 1-171
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-rollout-fixture.ts
+  h_5f06d4d8b4bdd5 1-30
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-rollout-worker.test.ts
+  h_5f06d4d8b4bdd5 1-138
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_5f06d4d8b4bdd5 5-9,360-370,862-870,875
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-launch-mount.ts
+  h_5f06d4d8b4bdd5 1-71
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-launch-registry.ts
+  h_5f06d4d8b4bdd5 1-77
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-rollout-authority.ts
+  h_5f06d4d8b4bdd5 1-278
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-rollout-control.ts
+  h_5f06d4d8b4bdd5 1-223
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-rollout-worker.ts
+  h_5f06d4d8b4bdd5 1-114
+apps/evolverun/clawweb/scripts/sql/workflow-launch-processes.mysql.sql
+  h_5f06d4d8b4bdd5 1-39
+apps/evolverun/clawweb/scripts/sql/workflow-launch-processes.sqlite.sql
+  h_5f06d4d8b4bdd5 1-31
+apps/evolverun/clawweb/scripts/sql/workflow-rollout-intents.mysql.sql
+  h_5f06d4d8b4bdd5 1-13
+apps/evolverun/clawweb/scripts/sql/workflow-rollout-intents.sqlite.sql
+  h_5f06d4d8b4bdd5 1-10
+apps/evolverun/clawweb/scripts/tests/workflow-launch-rolling.mjs
+  h_5f06d4d8b4bdd5 1-473
+apps/evolverun/clawweb/scripts/tests/workflow-rollout-mysql.mjs
+  h_5f06d4d8b4bdd5 1-367
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "62b85d246b50f8c4fd71ab74dace7240c180239f",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

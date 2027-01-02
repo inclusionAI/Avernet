@@ -1,0 +1,42 @@
+apps/evolverun/clawweb/public/modules/clawevolve/web/src/__tests__/RuntimeRepair.test.tsx
+  s_b80259aa77fd5e::t_37e4f6c77ef1ea 166-197
+apps/evolverun/clawweb/public/modules/clawevolve/web/src/pages/RepairHistory.tsx
+  s_b80259aa77fd5e::t_23aca71e0dabe7 50,54-55,63,66-71,74-95,98,100-101,105-111,113-115
+  s_b80259aa77fd5e::t_04a8012578f2b2 1-25,27,30-35,37-47,49,51-53,56-60,62,64-65,102-104,112,116-117
+  s_b80259aa77fd5e::t_ecc03659fa4a62 26,28-29,36,48,61,72-73,96-97,99
+apps/evolverun/clawweb/public/modules/clawevolve/web/src/singlebox.css
+  s_b80259aa77fd5e::t_95e2d97ef84ee3 2
+apps/evolverun/clawweb/public/modules/clawevolve/web/src/pages/RuntimeRepair.tsx
+  s_b80259aa77fd5e::t_b02378e63f1ffb 7,37-38,44-45,56-99,114-115,117-118,120-121,124,127,133,135-136,147,149-157,249-250
+  s_b80259aa77fd5e::t_9b9b2060c3583c 8,11-12,19,26,31-32,35-36,55,100-107,111-113,116,119,122-123,125-126,128-132,134,137-140,146,173,175,185-195,197-200,202,204-246,248,251-253
+  s_b80259aa77fd5e::t_4a972a70236736 39-43,148
+apps/evolverun/clawweb/public/modules/clawevolve/web/src/api/runtime-repair.ts
+  s_b80259aa77fd5e::t_195d2836aee0b7 41-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "1bbffebb66c56ccecc047c4ea2301eefe4293b73",
+  "prompts": {},
+  "sessions": {
+    "s_b80259aa77fd5e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e11-7441-7062-b471-a21fee8e81fe",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_04a8012578f2b2": 1,
+    "t_195d2836aee0b7": 1,
+    "t_23aca71e0dabe7": 1,
+    "t_37e4f6c77ef1ea": 1,
+    "t_4a972a70236736": 1,
+    "t_95e2d97ef84ee3": 1,
+    "t_9b9b2060c3583c": 1,
+    "t_b02378e63f1ffb": 1,
+    "t_ecc03659fa4a62": 1
+  }
+}

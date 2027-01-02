@@ -1,0 +1,27 @@
+apps/bcsfuse/AGENTS.md
+  s_36dd45b84a1c3b::t_31ceb0b06d8792 6-14
+apps/bcsfuse/tests/e2e/FEATURE-MAP.md
+  s_36dd45b84a1c3b::t_359a44d71c8cb0 9-13,15
+apps/bcsfuse/tests/e2e/simulator/test_bcsfuse_simulator.py
+  s_36dd45b84a1c3b::t_fa15e5fd4a04be 306-516
+tests/e2e/avernet_e2e/selector.py
+  s_36dd45b84a1c3b::t_cf4fc23b92eddd 196-198
+tests/e2e/test_selector_self.py
+  s_36dd45b84a1c3b::t_8ec5d338b93b62 284-309
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "b9cb1a4437b59e6fdee9e3094f13dadf12266637",
+  "prompts": {},
+  "sessions": {
+    "s_36dd45b84a1c3b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a213-37c7-7911-94c5-892158829a0c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}

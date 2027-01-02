@@ -1,0 +1,16 @@
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/recycle.py
+  h_9d7cfd405752f5 11,39-41,293,297-315,317-319,337-340
+apps/backend/tests/community/core/bot_dormant/test_reactivating_recovery.py
+  h_9d7cfd405752f5 1-222
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "3023630edcb937056db66a399ce06d3557cda587",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

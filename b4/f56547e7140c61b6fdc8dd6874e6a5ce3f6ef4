@@ -1,0 +1,32 @@
+apps/baas/tests/unit/core/service/bot_session/test_session_service.py
+  s_e9739f4ea33b47::t_2ec9a4a9efa2da 289-320
+  s_e9739f4ea33b47::t_6bf3e5dd7baafd 321-324
+apps/baas/tests/unit/core/service/bot_run/test_baas_service.py
+  s_e9739f4ea33b47::t_891d1a267439b5 629-630,989-994
+  s_e9739f4ea33b47::t_e2897d1d52adb0 602-610,619-623,625-628
+  s_e9739f4ea33b47::t_0481290076f816 949-952,954-958,964,966-971,974-982,987
+  s_e9739f4ea33b47::t_53afe5898d0425 43
+apps/baas/src/secbaas/community/core/service/bot_run/_baas_service.py
+  s_e9739f4ea33b47::t_e8f0ecf1749f73 1257
+  s_e9739f4ea33b47::t_b411fa892cfe7c 1241
+apps/baas/src/secbaas/community/core/service/bot_session/_session_service.py
+  s_e9739f4ea33b47::t_a86ad272dff920 140-143,149-161
+  s_e9739f4ea33b47::t_a4f723b20893f7 162,210
+  s_e9739f4ea33b47::t_e8c1b76885fc2a 189-191,197-209
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b4f56547e7140c61b6fdc8dd6874e6a5ce3f6ef4",
+  "prompts": {},
+  "sessions": {
+    "s_e9739f4ea33b47": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c65b56af-73e2-4377-bd6b-fb2fd41372e6",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    }
+  }
+}

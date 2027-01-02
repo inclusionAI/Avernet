@@ -1,0 +1,46 @@
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/README.md
+  h_059e888e5e4e82 149-217
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/product_profile_config.py
+  h_059e888e5e4e82 1-55
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/router.py
+  h_059e888e5e4e82 18-20,54
+apps/backend/src/agentclaw/community/api/README.md
+  h_059e888e5e4e82 107
+apps/backend/src/agentclaw/community/api/task/product_profile_config_admin.py
+  h_059e888e5e4e82 1-7
+apps/backend/src/agentclaw/community/core/task/context_collab/README.md
+  h_059e888e5e4e82 8-11
+apps/backend/src/agentclaw/community/core/task/context_collab/g1_secure_govern/profile_config.py
+  h_059e888e5e4e82 1-15
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/RELATIONAL-STORAGE.md
+  h_059e888e5e4e82 23-37
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/product_profile_config_repository.py
+  h_059e888e5e4e82 1-61
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 4-7,28-29,35,40,130-151
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/config_admin.py
+  h_059e888e5e4e82 1-52
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/contracts.py
+  h_059e888e5e4e82 133-150
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/ports.py
+  h_059e888e5e4e82 3,79-88
+apps/backend/src/agentclaw/community/di/modules/task/product_profile_runtime.py
+  h_059e888e5e4e82 91-96,102,113,262-275
+apps/backend/tests/community/architecture/test_service_api_conformance.py
+  h_059e888e5e4e82 457-458,483
+apps/backend/tests/community/endpoints/test_product_profile_config_admin.py
+  h_059e888e5e4e82 1-145
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_profile_config_admin.py
+  h_059e888e5e4e82 1-415
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "74abb9adc0836dad2eb1da22aaacd70d3ecc6699",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

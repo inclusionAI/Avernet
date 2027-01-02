@@ -1,0 +1,36 @@
+autocoding/skills/teamclaw-verifier/references/vm-funnel.md
+  s_d35642bdaf0d90::t_588796bbf06c61 99-102
+autocoding/skills/teamclaw-verifier/tests/test_git_objects.py
+  s_d35642bdaf0d90::t_b1a586f1cdfa19 92-115
+  s_d35642bdaf0d90::t_24bcc652913028 27-82,86-91
+  s_d35642bdaf0d90::t_93df5dc9d8049d 83-85
+  s_d35642bdaf0d90::t_8dcef2554e34bd 1-26
+autocoding/skills/teamclaw-verifier/scripts/verifier/local_light.py
+  s_d35642bdaf0d90::t_1df39b589cb6b9 224
+  s_d35642bdaf0d90::t_c312dea26d545a 136-140
+  s_d35642bdaf0d90::t_405197bd226f04 111-135,141-182,201,223
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b3bc02bfe45299862d55cc3c7575dcbeebba3f65",
+  "prompts": {},
+  "sessions": {
+    "s_d35642bdaf0d90": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26b2f-3398-7f80-bb70-a7d28dd9d485",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_1df39b589cb6b9": 1,
+    "t_24bcc652913028": 1,
+    "t_405197bd226f04": 1,
+    "t_8dcef2554e34bd": 1,
+    "t_b1a586f1cdfa19": 1,
+    "t_c312dea26d545a": 1
+  }
+}

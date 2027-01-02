@@ -1,0 +1,38 @@
+apps/evolverun/clawweb/README.md
+  h_5f06d4d8b4bdd5 10-11
+apps/evolverun/clawweb/docs/dingtalk-notifications.md
+  h_5f06d4d8b4bdd5 1-43
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-archive-compatibility.test.ts
+  h_5f06d4d8b4bdd5 1-111
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-notifications-fixture.ts
+  h_5f06d4d8b4bdd5 1-125
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-notifications-mount.test.ts
+  h_5f06d4d8b4bdd5 1-72
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-notifications-routes.test.ts
+  h_5f06d4d8b4bdd5 1-200
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-notifications-store.test.ts
+  h_5f06d4d8b4bdd5 1-62
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/dingtalk-notifications-client.ts
+  h_5f06d4d8b4bdd5 1-180
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/dingtalk-notifications-mount.ts
+  h_5f06d4d8b4bdd5 1-23
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/dingtalk-notifications-routes.ts
+  h_5f06d4d8b4bdd5 1-282
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/dingtalk-notifications-store.ts
+  h_5f06d4d8b4bdd5 1-204
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/dingtalk-notifications.ts
+  h_5f06d4d8b4bdd5 1-34
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_5f06d4d8b4bdd5 77,564
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0836af0cbb98c7845172365c81c8db68c5b24874",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

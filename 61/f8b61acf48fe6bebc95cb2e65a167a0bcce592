@@ -1,0 +1,14 @@
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/bound-run-registration.test.ts
+  h_bb3ca6fb13c5df 6,69-75,201-213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "61f8b61acf48fe6bebc95cb2e65a167a0bcce592",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

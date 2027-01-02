@@ -1,0 +1,92 @@
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/capabilities_write.py
+  s_a0c12bb4c0a252::t_4c5381b0bbfc69 184,191-194,198-207
+  s_a0c12bb4c0a252::t_8ce08a71c89d20 228
+apps/backend/src/agentclaw/community/core/apply_engine/skill_set_apply_port.py
+  s_a0c12bb4c0a252::t_4c5381b0bbfc69 38
+apps/backend/src/agentclaw/community/core/skill_center/skill_set_apply.py
+  s_a0c12bb4c0a252::t_4c5381b0bbfc69 17,27,36-37,50,69-76,94-95
+apps/backend/src/agentclaw/community/core/bot_copy/manifest_document.py
+  s_a0c12bb4c0a252::t_fcc8421d527e7a 47,67,115-123,141-150,175,177-178,185-200,256-257
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/capabilities_plan.py
+  s_a0c12bb4c0a252::t_b603582f8d650f 86,222,224,226,228
+  s_a0c12bb4c0a252::t_9c6e813f7fc839 217
+  s_a0c12bb4c0a252::t_4c5381b0bbfc69 83-85,87,89,136,218-221,223,225,227
+apps/backend/src/agentclaw/community/core/bot_config_manifest/schema/skill_sets.py
+  s_a0c12bb4c0a252::t_90411b122bdd5c 3,19-20,22,32,36,46,67,88,104,109,118-138
+apps/backend/tests/community/core/apply_engine/test_capability_full_replace_contract.py
+  s_a0c12bb4c0a252::t_84aecc98beb337 9,14,20-22,301,318,340,345-349,401,407,436,438-440,589-596,598-599,602-603,606,608-622,627,631-680
+  s_a0c12bb4c0a252::t_91955b8428d9d4 597,600-601,604-605,607,623-626,628,630
+  s_a0c12bb4c0a252::t_9473ff115127fb 629
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/capabilities_resolve.py
+  s_a0c12bb4c0a252::t_4c5381b0bbfc69 5-6,27,41
+apps/backend/docs/bot-config-manifest/config-manifest-export.zh-CN.md
+  s_a0c12bb4c0a252::t_dc536d5b77e45e 74-75,82-86
+apps/backend/src/agentclaw/community/core/skill_center/skill_set_management_service_protocol.py
+  s_a0c12bb4c0a252::t_4c5381b0bbfc69 30
+apps/backend/src/agentclaw/community/core/repository/protocols/capability_desired_state.py
+  s_a0c12bb4c0a252::t_4c5381b0bbfc69 37
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/capabilities_types.py
+  s_a0c12bb4c0a252::t_4c5381b0bbfc69 56
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/capabilities_clis.py
+  s_a0c12bb4c0a252::t_4c5381b0bbfc69 1-10,12-13,15-55,57-68,70-75,77-79,81-82,84-86
+  s_a0c12bb4c0a252::t_9c6e813f7fc839 83
+  s_a0c12bb4c0a252::t_106f6b65bc05e4 11,14,56,69,76,80
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/apply_claim_commands.py
+  s_a0c12bb4c0a252::t_9600e9059e51f5 225-233
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_set_apply_service.py
+  s_a0c12bb4c0a252::t_4c5381b0bbfc69 5-6,43,65,119,141,158-159
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/apply_cli_commands.py
+  s_a0c12bb4c0a252::t_ae2ac707c477d6 1-141
+apps/backend/src/agentclaw/community/core/bot_config_manifest/compiler/entries/capabilities.py
+  s_a0c12bb4c0a252::t_4030a5c030638f 9,63,71,76
+apps/backend/src/agentclaw/community/core/bot_copy/export.py
+  s_a0c12bb4c0a252::t_d02998fc669c1f 37,70,120,196
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/apply_skill_set_commands.py
+  s_a0c12bb4c0a252::t_4c5381b0bbfc69 238
+  s_a0c12bb4c0a252::t_1ccfcbb1def144 8-20,22,99-101,106-111,188,224-226,247-256,278-279,292-302,480-481,502,512,515,529-530,533,545-557,623-624,632-635,638
+apps/backend/src/agentclaw/community/core/apply_engine/skill_set_apply_delegates.py
+  s_a0c12bb4c0a252::t_4c5381b0bbfc69 46,56
+apps/backend/src/agentclaw/community/core/apply_engine/README.md
+  s_a0c12bb4c0a252::t_51c4133c286f0d 193
+apps/backend/src/agentclaw/community/core/bot_config_manifest/README.md
+  s_a0c12bb4c0a252::t_d118031c1f3194 236-248
+  s_a0c12bb4c0a252::t_51c4133c286f0d 634
+apps/backend/src/agentclaw/community/core/skill_center/services/_mutation_flow.py
+  s_a0c12bb4c0a252::t_9c6e813f7fc839 143,188,200-201,205,215,227,266
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/__init__.py
+  s_a0c12bb4c0a252::t_87fa11c676750c 223
+apps/backend/tests/community/core/bot_config_manifest/test_capability_manifest.py
+  s_a0c12bb4c0a252::t_272e95866fd772 20,41,64-66
+  s_a0c12bb4c0a252::t_19fdb8d5c9ea1e 12-18
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_routes.py
+  s_a0c12bb4c0a252::t_51c4133c286f0d 205
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/capabilities.py
+  s_a0c12bb4c0a252::t_4c5381b0bbfc69 47,173,190-192
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/copy.py
+  s_a0c12bb4c0a252::t_2220cdfe3f6eb1 76,221,237,365
+apps/backend/src/agentclaw/community/core/apply_engine/desired_state.py
+  s_a0c12bb4c0a252::t_c70f9b36109ed3 521,538-546,552,556
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id.py
+  s_a0c12bb4c0a252::t_51c4133c286f0d 674,887
+apps/backend/tests/community/adapters/http/openapi_v1/test_managed_cli_delivery.py
+  s_a0c12bb4c0a252::t_51c4133c286f0d 170-171,421-499
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "da3d4f73ff37639e2d9330cec17c0a7909449f5f",
+  "prompts": {},
+  "sessions": {
+    "s_a0c12bb4c0a252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24bb7-3a14-77d2-ac39-0c3754399042",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_51c4133c286f0d": 1
+  }
+}

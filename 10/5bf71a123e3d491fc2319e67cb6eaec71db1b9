@@ -1,0 +1,52 @@
+apps/backend/tests/community/core/skills_pool/test_runtime.py
+  s_2d4c997ea3abf0::t_93705aa0e03862 1016
+  s_2d4c997ea3abf0::t_af0b5fc3876faa 5,13
+  s_2d4c997ea3abf0::t_4006c12d1b267d 1025,1083-1176,1180,1209-1222,1224
+  s_2d4c997ea3abf0::t_f671fb398aeed5 293-334
+  s_2d4c997ea3abf0::t_d3ef755f4528d8 1177-1179,1181-1208,1223,1225
+  s_2d4c997ea3abf0::t_14d875eb738929 900,909,942-944,952,983-987,989-1015,1017-1022
+  s_2d4c997ea3abf0::t_442c98810deaa3 988
+  s_d8226bc69aa520::t_50c4707e405aba 1023-1024,1026-1027
+apps/backend/src/agentclaw/community/core/skills_pool/runtime.py
+  s_2d4c997ea3abf0::t_dd3f8552bbadc4 68-76
+  s_2d4c997ea3abf0::t_3997b4c4538260 886
+  s_2d4c997ea3abf0::t_b12b66a65193cf 898-899,907-920,922,924-926,929-933,941-951,962
+  s_2d4c997ea3abf0::t_eb2441daf39676 860
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "105bf71a123e3d491fc2319e67cb6eaec71db1b9",
+  "prompts": {},
+  "sessions": {
+    "s_2d4c997ea3abf0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26d459e7-7204-4d95-a765-4da01b5893c2",
+        "model": "GLM-5.2"
+      },
+      "human_author": "r19-bot <r19-bot@local>"
+    },
+    "s_d8226bc69aa520": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "eacb3f48-b451-4b99-9aca-3cfff9308711",
+        "model": "GLM-5.3"
+      },
+      "human_author": "r19-bot <r19-bot@local>"
+    }
+  },
+  "trace_turns": {
+    "t_14d875eb738929": 1,
+    "t_3997b4c4538260": 1,
+    "t_4006c12d1b267d": 1,
+    "t_442c98810deaa3": 1,
+    "t_93705aa0e03862": 1,
+    "t_af0b5fc3876faa": 1,
+    "t_b12b66a65193cf": 1,
+    "t_d3ef755f4528d8": 1,
+    "t_dd3f8552bbadc4": 1,
+    "t_eb2441daf39676": 1,
+    "t_f671fb398aeed5": 1
+  }
+}

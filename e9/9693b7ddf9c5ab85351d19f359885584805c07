@@ -1,0 +1,22 @@
+simulator/scripts/cluster-common.sh
+  h_a129abc57ede46 366-368,420,425-426
+simulator/scripts/cluster/native-k3s.sh
+  h_a129abc57ede46 246,354
+simulator/scripts/deploy/plan.sh
+  h_a129abc57ede46 416
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 3018-3073,4749
+simulator/scripts/up.sh
+  h_a129abc57ede46 243,289
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e99693b7ddf9c5ab85351d19f359885584805c07",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

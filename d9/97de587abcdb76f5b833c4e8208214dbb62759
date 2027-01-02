@@ -1,0 +1,36 @@
+FEATURE-MAP.md
+  h_b601d8706f5d44 11
+apps/evolverun/tests/e2e/test_clawweb_recovery.py
+  h_b601d8706f5d44 1-49
+  s_6dc51c33913a45::t_6f1c6b2f70369a 50-93
+apps/evolverun/tests/e2e/conftest.py
+  h_b601d8706f5d44 1-16,18-32
+  s_6dc51c33913a45::t_9d19a2cd82cbec 17
+apps/evolverun/tests/e2e/FEATURE-MAP.md
+  h_b601d8706f5d44 1-15
+.github/auto-merge/clawweb-recovery.yml
+  s_6dc51c33913a45::t_24ff45b44323ec 47-49,64,71,76
+tests/e2e/test_clawweb_recovery_policy.py
+  s_6dc51c33913a45::t_32a05fdf1aa507 39-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "d997de587abcdb76f5b833c4e8208214dbb62759",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_6dc51c33913a45": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a6b9-02ec-78e0-b0ce-442a0fbfc587",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

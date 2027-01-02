@@ -1,0 +1,46 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/bot_team_router.py
+  h_7d0b9a8bece088 70,150
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_7d0b9a8bece088 280-281
+apps/backend/src/agentclaw/community/core/task/todos/bot_team_template_lifecycle_protocol.py
+  h_7d0b9a8bece088 1-93
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_auto_import_service.py
+  h_7d0b9a8bece088 34,113,122,124,200,255,257
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_bot_team_service.py
+  h_7d0b9a8bece088 40-42,160,189,294,301,332,389
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_template_service.py
+  h_7d0b9a8bece088 13-15,32-34,67-84,164-179,198-215,264-285,307-320,335-343,370-376
+apps/backend/src/agentclaw/community/core/task/todos/sql/2026_11_27_todo_auto_import_schedule.sql
+  h_7d0b9a8bece088 5
+apps/backend/src/agentclaw/community/di/modules/task/todo_bindings.py
+  h_7d0b9a8bece088 96-98,299-303
+apps/backend/tests/community/architecture/test_service_api_conformance.py
+  h_7d0b9a8bece088 426-428,479
+apps/backend/tests/community/core/task/todos/test_todo_auto_import_service.py
+  h_7d0b9a8bece088 71-72,74-78,80-86,352,356
+apps/backend/tests/community/core/task/todos/test_todo_bot_team_product_profile.py
+  h_7d0b9a8bece088 177,197
+apps/backend/tests/community/core/task/todos/test_todo_bot_team_service.py
+  h_7d0b9a8bece088 238,260,294,308,330
+apps/backend/tests/community/core/task/todos/test_todo_template_service.py
+  h_7d0b9a8bece088 386-431
+apps/backend/tests/community/di/test_task_todo_bindings.py
+  h_7d0b9a8bece088 56-58,321,325
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoAutomationEditor.tsx
+  h_7d0b9a8bece088 129,140
+apps/frontend-nextgen/src/pages/Lab/Todos/index.tsx
+  h_7d0b9a8bece088 10,126
+apps/frontend-nextgen/test/pages/Lab/Todos/botScope.test.ts
+  h_7d0b9a8bece088 2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7150c9666a3e6d262fd7a38f73b36af3846eed2a",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

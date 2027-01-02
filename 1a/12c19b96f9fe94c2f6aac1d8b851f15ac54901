@@ -1,0 +1,24 @@
+apps/bcs/scripts/e2e-test/worker_runtime_dispatch_story.py
+  s_220aa523dbc4cd::t_71d93fd58d30ec 42-43,49,57
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/dispatch.rs
+  s_220aa523dbc4cd::t_71d93fd58d30ec 42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "1a12c19b96f9fe94c2f6aac1d8b851f15ac54901",
+  "prompts": {},
+  "sessions": {
+    "s_220aa523dbc4cd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a5df-6e56-7c41-b668-1aed71c3ada4",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_71d93fd58d30ec": 7
+  }
+}

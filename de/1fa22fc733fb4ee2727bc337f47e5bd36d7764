@@ -1,0 +1,18 @@
+apps/backend/tests/community/endpoints/test_openapi_service_bot_scale.py
+  h_3141242c39a938 56,59-60
+apps/backend/tests/e2e/FEATURE-MAP.md
+  h_3141242c39a938 79
+apps/backend/tests/e2e/test_service_bot_scale.py
+  h_3141242c39a938 1-89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "de1fa22fc733fb4ee2727bc337f47e5bd36d7764",
+  "prompts": {},
+  "humans": {
+    "h_3141242c39a938": {
+      "author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

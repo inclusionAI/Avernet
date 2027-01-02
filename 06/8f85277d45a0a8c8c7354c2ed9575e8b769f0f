@@ -1,0 +1,39 @@
+apps/backend/tests/community/core/skill_center/test_per_domain_skill_reconcile_degradation.py
+  s_3859fad6cd284d::t_1ee72f90d0f2a1 291-295
+  s_3859fad6cd284d::t_c106bd41e45710 1028-1031,1038-1058
+  s_3859fad6cd284d::t_1111d8f4ba1177 927-1023
+  s_3859fad6cd284d::t_1610304afd80e8 46,50
+  s_3859fad6cd284d::t_851ea4dabb8061 254-262
+  s_d33b3a20d2a272::t_4d8fdf312d1b6d 926
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "068f85277d45a0a8c8c7354c2ed9575e8b769f0f",
+  "prompts": {},
+  "sessions": {
+    "s_3859fad6cd284d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aaa4615a-da38-494a-a9e6-4fc4747a2098",
+        "model": "GLM-5.2"
+      },
+      "human_author": "r19-bot <r19-bot@local>"
+    },
+    "s_d33b3a20d2a272": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f0cc8fda-31ab-4214-953d-1376b98953df",
+        "model": "GLM-5.3"
+      },
+      "human_author": "r19-bot <r19-bot@local>"
+    }
+  },
+  "trace_turns": {
+    "t_1111d8f4ba1177": 1,
+    "t_1610304afd80e8": 1,
+    "t_1ee72f90d0f2a1": 1,
+    "t_851ea4dabb8061": 1,
+    "t_c106bd41e45710": 1
+  }
+}

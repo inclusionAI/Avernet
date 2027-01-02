@@ -1,0 +1,51 @@
+apps/baas/src/secbaas/community/core/service/bot_run/_executor.py
+  s_2bb2440cb6cc60::t_7a84daf9a4d30e 695-697
+  s_2bb2440cb6cc60::t_52b5f1d690c856 694
+apps/baas/tests/unit/core/service/bot_run/test_queue_task_message_dispatcher_coverage.py
+  s_2bb2440cb6cc60::t_6aa045733c43a1 758-839
+apps/baas/src/secbaas/community/core/service/bot_run/_queue_task_message_dispatcher.py
+  s_2bb2440cb6cc60::t_6af18077ab141b 105
+  s_2bb2440cb6cc60::t_0cdd12c759e152 313-315,317,320-326,357
+  s_2bb2440cb6cc60::t_cb474409125c17 336,349-356
+  s_2bb2440cb6cc60::t_2686b876682718 37
+apps/baas/src/secbaas/community/core/service/bot_run/_queue_chunk_codec.py
+  s_2bb2440cb6cc60::t_7e9023720bb3ec 75-78
+  s_2bb2440cb6cc60::t_1f793dbf0e9241 19-38
+  s_2bb2440cb6cc60::t_3ae734420e9685 66-68
+  s_2bb2440cb6cc60::t_e293efcde51a6d 72
+  s_2bb2440cb6cc60::t_f6652b552d3cf5 1-18,39-65,69-71,73-74,79-83
+apps/baas/tests/unit/core/service/bot_run/test_bot_run_executor.py
+  s_2bb2440cb6cc60::t_c057c7c6acb883 1231-1235
+  s_2bb2440cb6cc60::t_53ce7229b1233a 1118-1230
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f87aeca9dd4510e5a576ee018e864a148c0c21bc",
+  "prompts": {},
+  "sessions": {
+    "s_2bb2440cb6cc60": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "52251c37-b9e0-495d-9bc8-5bd0c4ed8898",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_0cdd12c759e152": 1,
+    "t_1f793dbf0e9241": 1,
+    "t_2686b876682718": 1,
+    "t_3ae734420e9685": 1,
+    "t_52b5f1d690c856": 1,
+    "t_53ce7229b1233a": 1,
+    "t_6aa045733c43a1": 1,
+    "t_6af18077ab141b": 1,
+    "t_7a84daf9a4d30e": 1,
+    "t_7e9023720bb3ec": 1,
+    "t_cb474409125c17": 1,
+    "t_e293efcde51a6d": 1,
+    "t_f6652b552d3cf5": 1
+  }
+}

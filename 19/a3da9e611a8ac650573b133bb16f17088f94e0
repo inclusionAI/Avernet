@@ -1,0 +1,26 @@
+apps/backend/src/agentclaw/community/adapters/http/bot_management/router.py
+  s_46748f6f0b3180::t_9282d6b151fc46 2157-2170
+apps/backend/tests/community/api/bot_management/test_router_search_disconnect.py
+  s_46748f6f0b3180::t_4d8af6966c6184 1-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "19a3da9e611a8ac650573b133bb16f17088f94e0",
+  "prompts": {},
+  "sessions": {
+    "s_46748f6f0b3180": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9cbedbb0-26c7-4de4-a16e-cdd82cbaab43",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2054597d981187": 1,
+    "t_4d8af6966c6184": 1,
+    "t_5b0d50dc7dc36d": 1
+  }
+}

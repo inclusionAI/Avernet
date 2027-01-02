@@ -1,0 +1,22 @@
+apps/backend/tests/community/endpoints/test_openapi_config_manifest_apply.py
+  s_4004ca1751ba5b::t_e0c7adcb285702 64,74,138,605
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1860f6e9b384b08dc75059e670e40bce141e1ae8",
+  "prompts": {},
+  "sessions": {
+    "s_4004ca1751ba5b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2515f-f7d7-7961-b930-25b3c37df118",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_e0c7adcb285702": 1
+  }
+}

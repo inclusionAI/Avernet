@@ -1,0 +1,16 @@
+.github/CODEOWNERS
+  h_9d7cfd405752f5 191
+.github/auto-merge/baas.yml
+  h_9d7cfd405752f5 1-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "22ef8fcb883a5ba8fc86d2bc01527ec1c8b98b92",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

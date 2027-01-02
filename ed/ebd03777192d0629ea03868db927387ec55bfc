@@ -1,0 +1,66 @@
+autocoding/README.md
+  h_059e888e5e4e82 90
+autocoding/skills/teamclaw-cdo-patrol/references/cdo-intake.md
+  h_059e888e5e4e82 14
+autocoding/skills/teamclaw-cdo-patrol/references/dima-labels.md
+  h_059e888e5e4e82 7,9
+autocoding/skills/teamclaw-clarify/references/dima-labels.md
+  h_059e888e5e4e82 7,9
+autocoding/skills/teamclaw-clarify/scripts/stage_events.py
+  h_059e888e5e4e82 191
+autocoding/skills/teamclaw-dima-difficulty/references/dima-labels.md
+  h_059e888e5e4e82 7,9
+autocoding/skills/teamclaw-dima-dispatch/SKILL.md
+  h_059e888e5e4e82 13
+autocoding/skills/teamclaw-dima-scan/references/dima-labels.md
+  h_059e888e5e4e82 7,9
+autocoding/skills/teamclaw-explore/references/dima-labels.md
+  h_059e888e5e4e82 7,9
+autocoding/skills/teamclaw-implement/references/dima-labels.md
+  h_059e888e5e4e82 7,9
+autocoding/skills/teamclaw-implement/scripts/impl/reporting.py
+  h_059e888e5e4e82 294
+autocoding/skills/teamclaw-implement/scripts/stage_events.py
+  h_059e888e5e4e82 191
+autocoding/skills/teamclaw-implement/tests/test_reporting.py
+  h_059e888e5e4e82 817-847
+autocoding/skills/teamclaw-implement/tests/test_stage_events.py
+  h_059e888e5e4e82 245-281
+autocoding/skills/teamclaw-plan/references/dima-labels.md
+  h_059e888e5e4e82 7,9
+autocoding/skills/teamclaw-plan/scripts/stage_events.py
+  h_059e888e5e4e82 191
+autocoding/skills/teamclaw-pr-debate/references/dima-labels.md
+  h_059e888e5e4e82 7,9
+autocoding/skills/teamclaw-pr-debate/scripts/debate.py
+  h_059e888e5e4e82 269
+autocoding/skills/teamclaw-pr-debate/scripts/stage_events.py
+  h_059e888e5e4e82 191
+autocoding/skills/teamclaw-pr-debate/tests/test_debate.py
+  h_059e888e5e4e82 583-599
+autocoding/skills/teamclaw-req-clarify/references/dima-labels.md
+  h_059e888e5e4e82 7,9
+autocoding/skills/teamclaw-req-clarify/scripts/stage_events.py
+  h_059e888e5e4e82 191
+autocoding/skills/teamclaw-simulator-feature/SKILL.md
+  h_059e888e5e4e82 36
+autocoding/skills/teamclaw-simulator-feature/scripts/preview_tags.py
+  h_059e888e5e4e82 42,59
+autocoding/skills/teamclaw-simulator-feature/tests/test_preview_tags.py
+  h_059e888e5e4e82 59,63-64,143-164
+autocoding/skills/teamclaw-workflow/references/dima-labels.md
+  h_059e888e5e4e82 7,9
+autocoding/tests/test_ac_dima_batch.py
+  h_059e888e5e4e82 90-96,110,211,425,427-456,458-459,461-462,464,481
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "edebd03777192d0629ea03868db927387ec55bfc",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

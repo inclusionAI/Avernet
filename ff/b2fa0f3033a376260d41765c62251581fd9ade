@@ -1,0 +1,16 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/plan-notification.test.ts
+  h_b601d8706f5d44 21-22,24,36,551-570
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/plan-card.ts
+  h_b601d8706f5d44 5,134-135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "ffb2fa0f3033a376260d41765c62251581fd9ade",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

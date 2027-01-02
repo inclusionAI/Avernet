@@ -1,0 +1,43 @@
+apps/backend/src/agentclaw/community/core/bot_management/engines/aicoding/restart_task.py
+  s_75f6c098b60728::t_bf876baa1a71ab 12,18-23,41-42,139-140,142-147,166,189-190,192,197-231,254,261,280-287,291,322,326-330,378,387,614-617,619,621,625-626
+  s_75f6c098b60728::t_af63497493fb24 441,456,459-471,475,477-478,481-490,533-536,582-588
+  s_75f6c098b60728::t_6699dfd3264b87 379-386,430,442-446,457-458,589,592
+apps/backend/src/agentclaw/community/di/modules/bot_management_module.py
+  s_75f6c098b60728::t_bf876baa1a71ab 204-207,209,391-395,419,425-433
+apps/backend/tests/community/core/bot_management/aicoding/test_restart_task.py
+  s_75f6c098b60728::t_bf876baa1a71ab 100,106,110-111,115,938-948
+  s_75f6c098b60728::t_fe4d70ad547645 949-956
+apps/backend/tests/community/core/bot_management/aicoding/test_restart_service.py
+  s_75f6c098b60728::t_af63497493fb24 748,751-752,755,761-762,768-770,772-773,777,780-783,807,811,813,816,820,824-878
+  s_75f6c098b60728::t_9b137aea2730b3 68-70,746-747,749-750,753-754,756-760,763-767,771,774-776,778-779,784-806,808-810,812,814-815,817-819,821-823
+apps/backend/src/agentclaw/community/core/bot_management/engines/aicoding/restart_arca_lifecycle.py
+  s_75f6c098b60728::t_fba09245c2c52d 36-39,60-67,71-72,87
+apps/backend/src/agentclaw/community/core/bot_management/engines/aicoding/restart_state.py
+  s_dba8d60578801d::t_b6db8593343d7f 15-18,24,140-143,226-234,253-254,323-325,362-373,379-380
+apps/backend/src/agentclaw/community/core/bot_management/services/bot_service.py
+  s_dba8d60578801d::t_5813914974c7ef 4940-4941
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "56507af03e3f85d9e7e312d3f310a2ae8a47580b",
+  "prompts": {},
+  "sessions": {
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_dba8d60578801d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232b4-5651-7a21-91d8-8c6500caf5b7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

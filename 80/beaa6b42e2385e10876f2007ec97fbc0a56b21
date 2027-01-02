@@ -1,0 +1,50 @@
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/test_verifier_integration.py
+  s_590d830457c69e::t_84be34c38f3cef 94,391-392
+autocoding/skills/teamclaw-pr-handoff-patrol/SKILL.md
+  s_590d830457c69e::t_84be34c38f3cef 97
+autocoding/skills/teamclaw-verifier/tests/test_qr_seal.py
+  s_590d830457c69e::t_84be34c38f3cef 7,103
+autocoding/skills/teamclaw-pr-handoff-patrol/references/verifier-integration.md
+  s_590d830457c69e::t_84be34c38f3cef 11,54
+autocoding/skills/teamclaw-verifier/SKILL.md
+  s_590d830457c69e::t_84be34c38f3cef 40
+autocoding/skills/teamclaw-pr-handoff-patrol/assets/scheduled-patrol-prompt.md
+  s_590d830457c69e::t_84be34c38f3cef 23,33
+autocoding/skills/teamclaw-verifier/scripts/verification_adapter.py
+  s_590d830457c69e::t_84be34c38f3cef 23
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verification_reuse.py
+  s_590d830457c69e::t_84be34c38f3cef 17
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/remote_vm_funnel.py
+  s_590d830457c69e::t_84be34c38f3cef 33,404
+autocoding/skills/teamclaw-verifier/scripts/verification_reuse.py
+  s_590d830457c69e::t_84be34c38f3cef 17
+autocoding/skills/teamclaw-pr-handoff-patrol/references/vm-funnel.md
+  s_590d830457c69e::t_84be34c38f3cef 7
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_qr_seal.py
+  s_590d830457c69e::t_84be34c38f3cef 7,103
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verification_adapter.py
+  s_590d830457c69e::t_84be34c38f3cef 23
+autocoding/skills/teamclaw-verifier/scripts/verifier/remote_vm_funnel.py
+  s_590d830457c69e::t_84be34c38f3cef 33,404
+autocoding/skills/teamclaw-verifier/references/vm-funnel.md
+  s_590d830457c69e::t_84be34c38f3cef 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "80beaa6b42e2385e10876f2007ec97fbc0a56b21",
+  "prompts": {},
+  "sessions": {
+    "s_590d830457c69e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a283ce-2763-7ab2-95ff-63fc93fe7c2c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_84be34c38f3cef": 1
+  }
+}

@@ -1,0 +1,24 @@
+apps/backend/tests/community/core/devices/test_mcp_device_transport.py
+  s_4cfed462bfd102::t_e5f15b228de697 25-27
+  s_4cfed462bfd102::t_568d5ff3787776 818-934
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c29bc7a630a64205b43b45403d0419fe2335f78c",
+  "prompts": {},
+  "sessions": {
+    "s_4cfed462bfd102": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ddc8aba0-7778-4a37-b15e-0a00f314892b",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_568d5ff3787776": 1,
+    "t_e5f15b228de697": 1
+  }
+}

@@ -1,0 +1,47 @@
+autocoding/skills/teamclaw-pr-handoff-patrol/references/unified-comment.md
+  s_ac238520812e1e::t_5614be7e05b716 35
+autocoding/skills/teamclaw-pr-handoff-patrol/references/verifier-integration.md
+  s_ac238520812e1e::t_ee9853206a42f8 9
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/test_verifier_integration.py
+  s_ac238520812e1e::t_33ae11e76909f1 401-423
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verification_adapter.py
+  s_ac238520812e1e::t_a3de69fb556852 173,184-186,192,233,242-251
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verification_worker.py
+  s_ac238520812e1e::t_1298cccf23d1ee 23-28
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/local_light.py
+  s_ac238520812e1e::t_33c4a32b94102a 75-135,146,305-308,325
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/red_green.py
+  s_ac238520812e1e::t_d1fd130c1730dd 155
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/remote_vm_funnel.py
+  s_ac238520812e1e::t_4a5fb0e80dba2c 44,56-57,241,244-245,257-264,266,270,275,277,283,285,293,302-307,320,327-328,331,333-338,341,460,470
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/vm_runtime.py
+  s_ac238520812e1e::t_505bec52adf831 58-64
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_stage2_unblock.py
+  s_ac238520812e1e::t_d1f44c234290fe 1-75
+autocoding/skills/teamclaw-verifier/scripts/verifier/local_light.py
+  s_ac238520812e1e::t_bbdec40d3295ea 75-135,146,305-308,325
+autocoding/skills/teamclaw-verifier/scripts/verifier/red_green.py
+  s_ac238520812e1e::t_96ceb7a469e8e5 155
+autocoding/skills/teamclaw-verifier/scripts/verifier/remote_vm_funnel.py
+  s_ac238520812e1e::t_829b4d7a501d85 44,56-57,241,244-245,257-264,266,270,275,277,283,285,293,302-307,320,327-328,331,333-338,341,460,470
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_runtime.py
+  s_ac238520812e1e::t_c4534ea3f8d9d4 58-64
+autocoding/skills/teamclaw-verifier/tests/test_stage2_unblock.py
+  s_ac238520812e1e::t_f5ef3696012b75 1-75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "3ecb660e20c4bed10bccd31cddaece8cfaf2960a",
+  "prompts": {},
+  "sessions": {
+    "s_ac238520812e1e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27cff-a42b-73b2-894e-8764b1d6e7c8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

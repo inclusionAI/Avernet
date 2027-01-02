@@ -1,0 +1,78 @@
+singlebox/modules/bots_manifest.sh
+  s_a72bdf412ae229::t_66fed46ca8655c 221
+  s_a72bdf412ae229::t_81946e6217b7c2 181-185,266-270,337-339,403-407,418-421
+apps/bcs/scripts/bcs_bots/openclaw_process.sh
+  s_a72bdf412ae229::t_cc16c4405e687b 10-86,90-92,98,105-111,113-130,132-133,137-138,141
+singlebox/modules/bcs_baas_provider.sh
+  s_a72bdf412ae229::t_6840b9bbbcf918 344-349
+singlebox/verity/test_singlebox_cleanup.py
+  s_a72bdf412ae229::t_6a4e8677466134 2151,2192,2200,2209,2214,2222,2386
+  s_a72bdf412ae229::t_9ee52888da28cb 212,907
+  s_a72bdf412ae229::t_32bb33b5c3e9ad 138-139,198,230,263,818,879,2115-2150,2152-2191,2193-2199,2201-2208,2210-2213,2215-2221,2223-2385,2387-2421
+  s_a72bdf412ae229::t_ffddf199e4e298 2422
+singlebox/modules/bots_openclaw.sh
+  s_a72bdf412ae229::t_ab9015af94d0e5 535-540
+apps/bcs/scripts/bcs_bots/runtime.sh
+  s_a72bdf412ae229::t_3e39412f3fb062 242,269
+  s_a72bdf412ae229::t_8ad437f96748fc 132,175
+singlebox/modules/bots.sh
+  s_a72bdf412ae229::t_d51ba15166488a 641,654-664,666-667,671,1097-1100,1104-1108,1131,1135-1137,1143,1145-1147,1150
+apps/bcs/scripts/bcs_bots/plugin.sh
+  s_a72bdf412ae229::t_830376c182cbfb 34-85,135-136
+singlebox/modules/bcs.sh
+  s_a72bdf412ae229::t_e572e6418f6941 773,938-981,983-984,988,995,1020,1053,1105,1112-1122,1142-1145,1162-1187,1189-1218,1220-1223,1236,1239-1256,1329,1332,1338
+apps/bcs/scripts/start_bcs_bots.sh
+  s_a72bdf412ae229::t_ef39fe98428d59 509,531,536,546,549
+  s_a72bdf412ae229::t_adc2c599b9741b 532,548,1146-1150,1160
+singlebox/modules/claude_relays.sh
+  s_a72bdf412ae229::t_d8e758e7c34597 242
+singlebox/modules/claude_bots.sh
+  s_a72bdf412ae229::t_aaafafdf04d995 236,238
+apps/bcs/scripts/ci/tests/test_legacy_bot_cleanup.py
+  s_a72bdf412ae229::t_f5e27315f81d8f 524-525,527,529-532,534-542,544
+  s_a72bdf412ae229::t_84338ff27501a6 533
+  s_a72bdf412ae229::t_d6eb2a174eb503 526,543
+  s_a72bdf412ae229::t_c4500f86857ea6 528
+singlebox/env/utils.sh
+  s_a72bdf412ae229::t_41e84be2def4f3 276-279
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "129bb81d460f6346cf05a6043c2f81b5d04183dc",
+  "prompts": {},
+  "sessions": {
+    "s_a72bdf412ae229": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "399e18b7-179c-45ee-b59f-2d2c40cdc9c0",
+        "model": "gemini-4-neon-high"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_32bb33b5c3e9ad": 8,
+    "t_3e39412f3fb062": 8,
+    "t_41e84be2def4f3": 8,
+    "t_66fed46ca8655c": 8,
+    "t_6840b9bbbcf918": 8,
+    "t_6a4e8677466134": 8,
+    "t_81946e6217b7c2": 8,
+    "t_830376c182cbfb": 8,
+    "t_84338ff27501a6": 8,
+    "t_8ad437f96748fc": 8,
+    "t_9ee52888da28cb": 8,
+    "t_aaafafdf04d995": 8,
+    "t_ab9015af94d0e5": 8,
+    "t_adc2c599b9741b": 8,
+    "t_c4500f86857ea6": 8,
+    "t_cc16c4405e687b": 8,
+    "t_d51ba15166488a": 8,
+    "t_d6eb2a174eb503": 8,
+    "t_d8e758e7c34597": 8,
+    "t_e572e6418f6941": 8,
+    "t_ef39fe98428d59": 8,
+    "t_f5e27315f81d8f": 8
+  }
+}

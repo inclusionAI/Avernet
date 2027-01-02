@@ -1,0 +1,26 @@
+apps/bcs/scripts/ci/tests/test_bot_fixture.sh
+  h_63fb2d0a97db37 16,133-136,138-140,143,145-157,273
+apps/bcs/scripts/ci/tests/test_e2e_deployment.py
+  h_63fb2d0a97db37 77
+apps/bcs/scripts/e2e-test/README.md
+  h_63fb2d0a97db37 15-20
+apps/bcs/scripts/e2e-test/bot_fixture.sh
+  h_63fb2d0a97db37 43-47,111,114-116,190-192
+apps/bcs/scripts/e2e-test/cli-stories.sh
+  h_63fb2d0a97db37 119
+apps/bcs/scripts/e2e-test/common.sh
+  h_63fb2d0a97db37 24-30,397-398
+apps/bcs/scripts/e2e-test/e2e.sh
+  h_63fb2d0a97db37 29-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "e7ae710e0f7aeaaf51b683d1efd17fee04581e9a",
+  "prompts": {},
+  "humans": {
+    "h_63fb2d0a97db37": {
+      "author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+apps/backend/tests/community/core/bot_dormant/test_auto_governance.py
+  h_9d7cfd405752f5 987-1136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "28067b43a022514785ad27d1cc30ec0f0fa706fc",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

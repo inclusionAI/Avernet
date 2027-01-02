@@ -1,0 +1,34 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_assessment_review.py
+  s_ac7d6e0c9512bc::t_213d71ecb7ae00 877,882-887,2079,2082
+  s_ac7d6e0c9512bc::t_b05ac66f960585 1301-1302,2058-2078,2080-2081,2083-2110
+  s_ac7d6e0c9512bc::t_bccfcf9f8403b4 1899,2030-2056
+  s_ac7d6e0c9512bc::t_53471933a06fbb 2057
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/runner.py
+  s_ac7d6e0c9512bc::t_b05ac66f960585 648
+  s_ac7d6e0c9512bc::t_213d71ecb7ae00 647,649
+  s_ac7d6e0c9512bc::t_bccfcf9f8403b4 644-646,660-662
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/assessment_review.py
+  s_ac7d6e0c9512bc::t_213d71ecb7ae00 504-507
+  s_ac7d6e0c9512bc::t_b05ac66f960585 301,358,428
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "df5562f6ec4a3d3938da3e330d9e6f8587763aa7",
+  "prompts": {},
+  "sessions": {
+    "s_ac7d6e0c9512bc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a277d5-d5fa-7312-b62c-5ec28a648e4b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_213d71ecb7ae00": 7,
+    "t_b05ac66f960585": 7,
+    "t_bccfcf9f8403b4": 7
+  }
+}

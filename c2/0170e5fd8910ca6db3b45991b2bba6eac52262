@@ -1,0 +1,45 @@
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_set_resource_projection.py
+  s_7d8dc54295e76b::t_22c4e28972cf7e 32,40-45,68-75,80
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_set_mcps.py
+  s_7d8dc54295e76b::t_336e0907b61ed6 37-39,50,68-69,77-79
+  s_7d8dc54295e76b::t_2d3ccf44a11972 80
+apps/backend/src/agentclaw/community/core/mcp/services/repositories.py
+  s_7d8dc54295e76b::t_336e0907b61ed6 8,20-23,34,40
+apps/backend/src/agentclaw/community/core/caller_identity/service.py
+  s_7d8dc54295e76b::t_336e0907b61ed6 418-421,428,441-444,446-449
+apps/backend/tests/community/core/skill_center/test_handoff_mcp_projection.py
+  s_7d8dc54295e76b::t_c7296a194cd6a7 116-134
+apps/backend/src/agentclaw/community/core/caller_identity/README.md
+  s_7d8dc54295e76b::t_336e0907b61ed6 33-35
+apps/backend/tests/community/endpoints/test_skillset_cli_resources.py
+  s_7d8dc54295e76b::t_22c4e28972cf7e 161-164,244
+  s_7d8dc54295e76b::t_c315865df6cb0c 241
+apps/backend/src/agentclaw/community/core/skill_center/capability_state_contract.py
+  s_7d8dc54295e76b::t_336e0907b61ed6 94,96,100
+apps/backend/src/agentclaw/community/core/skill_center/services/bot_capability_state_reader.py
+  s_7d8dc54295e76b::t_336e0907b61ed6 172,176-179
+apps/backend/tests/community/core/caller_identity/test_cli_owner_sync.py
+  s_7d8dc54295e76b::t_c7296a194cd6a7 154-178
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c20170e5fd8910ca6db3b45991b2bba6eac52262",
+  "prompts": {},
+  "sessions": {
+    "s_7d8dc54295e76b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24c18-22a6-7442-b45f-a93f40c5b918",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_22c4e28972cf7e": 4,
+    "t_336e0907b61ed6": 4,
+    "t_c315865df6cb0c": 4,
+    "t_c7296a194cd6a7": 4
+  }
+}

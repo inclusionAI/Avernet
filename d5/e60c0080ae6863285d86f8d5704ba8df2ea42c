@@ -1,0 +1,27 @@
+apps/bcsfuse/docs/agents/existing-knowledge.md
+  s_af09cf16edd20a::t_95938a937f0e7d 33
+apps/bcsfuse/README.md
+  s_af09cf16edd20a::t_5ff7cc615563b7 321-344
+  s_af09cf16edd20a::t_3c04352bd74973 20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "d5e60c0080ae6863285d86f8d5704ba8df2ea42c",
+  "prompts": {},
+  "sessions": {
+    "s_af09cf16edd20a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ccac98c1-9e2c-4dc0-a741-b31728a09ae6",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "Weijia Sun <29280241+FreddieSun@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3c04352bd74973": 1,
+    "t_5ff7cc615563b7": 1,
+    "t_95938a937f0e7d": 1
+  }
+}

@@ -1,0 +1,67 @@
+apps/backend/tests/community/repository/bot/test_stage_catalog_safety.py
+  s_4bfe940a7f7e7f::t_bef0b3e1fc0a58 233-248
+apps/backend/src/agentclaw/community/core/work_orders/services/work_order_service.py
+  s_4bfe940a7f7e7f::t_68df0de41a6445 41,577,584-588
+apps/frontend-nextgen/src/services/admin/workOrderService.ts
+  s_4bfe940a7f7e7f::t_3b34a0a9ddbd5a 115,118
+  s_4bfe940a7f7e7f::t_0d04b6b732a410 25,110,116-117
+apps/frontend-nextgen/test/shell/GlobalSearch.test.tsx
+  s_4bfe940a7f7e7f::t_bef0b3e1fc0a58 178-188
+apps/backend/src/agentclaw/community/core/repository/implementations/work_orders/work_order.py
+  s_4bfe940a7f7e7f::t_3b34a0a9ddbd5a 410,413,424
+  s_4bfe940a7f7e7f::t_31086fc5bf59f4 425-426
+apps/frontend-nextgen/test/services/admin/workOrderService.api.test.ts
+  s_4bfe940a7f7e7f::t_3b34a0a9ddbd5a 168-177
+apps/backend/src/agentclaw/community/core/work_orders/errors.py
+  s_4bfe940a7f7e7f::t_68df0de41a6445 80-83
+apps/backend/src/agentclaw/community/core/work_orders/callbacks.py
+  s_4bfe940a7f7e7f::t_68df0de41a6445 15,342-345,349-356
+  s_4bfe940a7f7e7f::t_6d38279b11f641 346-348
+apps/backend/src/agentclaw/community/core/engine_runtime/README.md
+  s_4bfe940a7f7e7f::t_1b6011d9567004 198-206
+apps/backend/src/agentclaw/community/core/engine_runtime/stage.py
+  s_4bfe940a7f7e7f::t_dd983dfe32b10f 230,234-240
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/stage_catalog.py
+  s_4bfe940a7f7e7f::t_7d76ebc7bc8b90 52-58,68-69,113,125
+apps/backend/src/agentclaw/community/core/repository/implementations/work_orders/bot_editor.py
+  s_4bfe940a7f7e7f::t_3140584157b4e1 53-58,325,466,616
+apps/backend/src/agentclaw/community/core/work_orders/README.md
+  s_4bfe940a7f7e7f::t_925b57c43b7a3d 386-399
+apps/backend/tests/community/core/engine_runtime/test_stage.py
+  s_4bfe940a7f7e7f::t_624c1ff041d6e3 403-411
+apps/backend/tests/community/core/repository/implementations/test_bot_editor_auto_approval.py
+  s_4bfe940a7f7e7f::t_40da4d47456548 169,274-280
+apps/backend/tests/community/core/repository/implementations/test_work_order_auto_flow.py
+  s_4bfe940a7f7e7f::t_2b4f939595721a 200,234
+apps/backend/tests/community/core/repository/implementations/test_work_order_business_repositories.py
+  s_4bfe940a7f7e7f::t_d79e687cb78495 532
+apps/backend/tests/community/core/work_orders/test_work_order_callbacks.py
+  s_4bfe940a7f7e7f::t_00c540b8c881bf 605-622
+apps/backend/tests/community/core/work_orders/test_work_order_service.py
+  s_4bfe940a7f7e7f::t_c9bda99414371f 665-668,671,683,701
+apps/frontend-nextgen/src/hooks/useWorkOrders.ts
+  s_4bfe940a7f7e7f::t_c914aebf920d6b 86-87
+apps/frontend-nextgen/src/shell/GlobalSearch/useGlobalSearchModel.ts
+  s_4bfe940a7f7e7f::t_930b4722efa484 113-114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "f41babfbb09d139e2c4f90ea2a021da6a357e206",
+  "prompts": {},
+  "sessions": {
+    "s_4bfe940a7f7e7f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282b9-2ac3-7af3-97cb-1c88d07465c0",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3b34a0a9ddbd5a": 15,
+    "t_68df0de41a6445": 15,
+    "t_bef0b3e1fc0a58": 13
+  }
+}

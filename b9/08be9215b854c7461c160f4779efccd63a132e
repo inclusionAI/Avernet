@@ -1,0 +1,27 @@
+apps/baas/src/secbaas/community/core/service/bot_run/_baas_service.py
+  s_b1187e6eabd4f4::t_9107354855b665 1224-1229,1232
+  s_b1187e6eabd4f4::t_425504c049fdd8 1247-1252,1255,1269-1273,1276
+apps/baas/tests/unit/core/service/bot_run/test_baas_service.py
+  s_b1187e6eabd4f4::t_6bab3815e185bf 936-944,947-954,957-960,963-970
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b908be9215b854c7461c160f4779efccd63a132e",
+  "prompts": {},
+  "sessions": {
+    "s_b1187e6eabd4f4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3c7c0353-c90e-4741-b169-7ce884c238b8",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_425504c049fdd8": 1,
+    "t_6bab3815e185bf": 1,
+    "t_9107354855b665": 1
+  }
+}

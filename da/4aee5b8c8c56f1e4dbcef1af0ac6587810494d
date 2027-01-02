@@ -1,0 +1,36 @@
+autocoding/tools/verifier-dashboard/tests/test_scopes.py
+  s_7274f0b3353057::t_6b1825afc6f06d 1-52,54-57,62-63,71,73-83,86-95,97-112
+  s_7274f0b3353057::t_9d7ff59e973534 53,58-61,64-70,72,84-85,96
+autocoding/tools/verifier-dashboard/dashboard.py
+  s_7274f0b3353057::t_a043b4bb50afe7 126-142,230,232,235,280,294-295,326-332,370-388,393-398,400
+  s_7274f0b3353057::t_6b1825afc6f06d 215-228,231,318,325
+autocoding/tools/verifier-dashboard/sources.py
+  s_7274f0b3353057::t_6b1825afc6f06d 137-139
+  s_7274f0b3353057::t_a3cd9a72925311 176-184,191-192
+  s_7274f0b3353057::t_a043b4bb50afe7 132-136,140-152,156-164,169,185-190,193-195,212-213
+autocoding/tools/verifier-dashboard/page.html
+  s_7274f0b3353057::t_c8700c2eac7e99 166,176-214,218-219,227-253,258-259,266,274,276,294-295,301-302,304-307,324,352-364
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "da4aee5b8c8c56f1e4dbcef1af0ac6587810494d",
+  "prompts": {},
+  "sessions": {
+    "s_7274f0b3353057": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a284e0-0cc0-7363-86b5-9540f342a0b5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_6b1825afc6f06d": 1,
+    "t_9d7ff59e973534": 1,
+    "t_a043b4bb50afe7": 1,
+    "t_a3cd9a72925311": 1,
+    "t_c8700c2eac7e99": 1
+  }
+}

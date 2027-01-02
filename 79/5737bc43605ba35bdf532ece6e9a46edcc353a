@@ -1,0 +1,48 @@
+apps/backend/tests/community/core/bot_config_manifest/compiler/test_compile.py
+  s_4099a086aa10c2::t_07c61d4984a604 174,178,182
+  s_4099a086aa10c2::t_e0fab502d676d6 246-260
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_engine_restart.py
+  s_4099a086aa10c2::t_e0fab502d676d6 115-119
+engine/adapter/src/engine/community/plugins/openclaw/tests/test_chat_stream.py
+  s_4099a086aa10c2::t_07c61d4984a604 148-164,168
+  s_4099a086aa10c2::t_2a9a6067fbc2a8 165-167,169-171
+apps/backend/src/agentclaw/community/core/bot_config_manifest/compiler/compile.py
+  s_4099a086aa10c2::t_07c61d4984a604 165-166
+  s_4099a086aa10c2::t_1cc6e563cd4f16 167
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/engine_runtime/engine/router.py
+  s_4099a086aa10c2::t_a302a4093acad7 310-312
+apps/backend/src/agentclaw/community/core/bot_config_manifest/README.md
+  s_4099a086aa10c2::t_7e87ae1d34ce66 326-329
+apps/backend/tests/community/core/apply_engine/test_apply_engine.py
+  s_4099a086aa10c2::t_52d395124e9dc5 139
+apps/backend/tests/community/core/apply_engine/test_apply_reports_and_failures.py
+  s_4099a086aa10c2::t_3c5c42060d4a10 598
+apps/backend/tests/community/core/apply_engine/test_apply_service_uses_strategy.py
+  s_4099a086aa10c2::t_d9579d9bc6fc92 78
+apps/backend/tests/e2e/test_capability_golden.py
+  s_4099a086aa10c2::t_5c9e7a61316589 141
+engine/adapter/src/engine/community/openclaw/client/README.md
+  s_4099a086aa10c2::t_3e17988c4e94d9 47-54
+engine/adapter/src/engine/community/plugins/openclaw/_chat.py
+  s_4099a086aa10c2::t_4612e8e7043282 199-213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "795737bc43605ba35bdf532ece6e9a46edcc353a",
+  "prompts": {},
+  "sessions": {
+    "s_4099a086aa10c2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2752a-c5a0-7252-848f-be51cd539cce",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_07c61d4984a604": 1,
+    "t_e0fab502d676d6": 1
+  }
+}

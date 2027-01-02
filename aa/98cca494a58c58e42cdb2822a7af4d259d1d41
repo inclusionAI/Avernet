@@ -1,0 +1,22 @@
+apps/backend/src/agentclaw/community/core/cron/services/cron_runtime_targets.py
+  s_50bdbd8ce1ebd7::t_c91d2b9196da14 578-584
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "aa98cca494a58c58e42cdb2822a7af4d259d1d41",
+  "prompts": {},
+  "sessions": {
+    "s_50bdbd8ce1ebd7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7ee9b0f0-e29a-4cc9-8510-5f57ac428b75",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_c91d2b9196da14": 1
+  }
+}

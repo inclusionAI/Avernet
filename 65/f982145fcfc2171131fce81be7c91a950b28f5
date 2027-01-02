@@ -1,0 +1,28 @@
+apps/backend/src/agentclaw/community/core/skill_center/services/runtime_projections/per_domain.py
+  s_deaf2059903b28::t_fead86e41231d9 29
+  s_deaf2059903b28::t_183a35175cc374 189-207
+  s_deaf2059903b28::t_71e3992fe86b56 312-321
+apps/backend/src/agentclaw/community/core/skill_center/services/runtime_projections/skill_runtime_delivery.py
+  s_deaf2059903b28::t_a4141251462c07 239-269
+  s_deaf2059903b28::t_46a6232a1a2023 929
+apps/backend/tests/community/core/skill_center/test_per_domain_skill_reconcile_degradation.py
+  s_deaf2059903b28::t_9aa3add78b6946 1094-1101
+  s_deaf2059903b28::t_c38ca01dfd6581 1423-1589
+  s_deaf2059903b28::t_776e42127e9a61 66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "65f982145fcfc2171131fce81be7c91a950b28f5",
+  "prompts": {},
+  "sessions": {
+    "s_deaf2059903b28": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cce90192-6db3-48a8-bad9-e87f00522cbd",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    }
+  }
+}

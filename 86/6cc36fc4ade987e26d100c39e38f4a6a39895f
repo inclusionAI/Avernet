@@ -1,0 +1,31 @@
+apps/backend/src/agentclaw/community/core/skills_pool/runtime.py
+  s_160c970da16051::t_655e6a17b93a3f 931-942
+  s_160c970da16051::t_0cc4cb3d8ccaa1 60-66,70-74
+  s_160c970da16051::t_9ce5535125f4b0 178,180
+  s_160c970da16051::t_bdcac61cb3d7f8 179
+apps/backend/tests/community/core/skills_pool/test_runtime.py
+  s_160c970da16051::t_e8e5cba5b8a163 469
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "866cc36fc4ade987e26d100c39e38f4a6a39895f",
+  "prompts": {},
+  "sessions": {
+    "s_160c970da16051": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6be1a9bd-1ec9-4603-a01c-b33970a4d3b7",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_0cc4cb3d8ccaa1": 1,
+    "t_655e6a17b93a3f": 1,
+    "t_9ce5535125f4b0": 1,
+    "t_bdcac61cb3d7f8": 1,
+    "t_e8e5cba5b8a163": 1
+  }
+}

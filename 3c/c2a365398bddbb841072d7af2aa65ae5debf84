@@ -1,0 +1,23 @@
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_images.py
+  s_48e4ee4e496e30::t_689f76e8cc2bf1 8-9,44-53,64,85-86,117-125,156-162
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_runtime.py
+  s_48e4ee4e496e30::t_d0675b9da823a5 143-144
+autocoding/skills/teamclaw-verifier/tests/test_passport_env.py
+  s_48e4ee4e496e30::t_475336be051623 1-48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3cc2a365398bddbb841072d7af2aa65ae5debf84",
+  "prompts": {},
+  "sessions": {
+    "s_48e4ee4e496e30": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26687-c4ce-7d82-9bf9-1a737c8d6793",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

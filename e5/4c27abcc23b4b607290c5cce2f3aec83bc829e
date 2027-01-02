@@ -1,0 +1,14 @@
+simulator/modules/bcsfuse/manifest/pod.yaml
+  h_45bbed694cc8b0 38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e54c27abcc23b4b607290c5cce2f3aec83bc829e",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

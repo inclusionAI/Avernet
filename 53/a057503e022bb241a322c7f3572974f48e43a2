@@ -1,0 +1,44 @@
+apps/backend/tests/community/core/desktop_bot/services/test_desktop_bot_service.py
+  s_e90f7d1ca46b7d::t_88c2c522a1aa89 382-383
+  s_e90f7d1ca46b7d::t_342e092514ece8 428-431,458-471,473-491
+  s_e90f7d1ca46b7d::t_713497aeb1aea1 472
+  s_e90f7d1ca46b7d::t_3f6a437c2bbef6 514-517
+  s_e90f7d1ca46b7d::t_3b99b01f876ddd 379-381,384-400,407-427,432-457,492-493
+  s_e90f7d1ca46b7d::t_e2eac937c20631 539,541,547
+  s_e90f7d1ca46b7d::t_e972877558097b 401-406
+apps/backend/src/agentclaw/community/core/desktop_bot/services/desktop_bot_service.py
+  s_e90f7d1ca46b7d::t_e680a28dec1e99 912,922,933
+  s_e90f7d1ca46b7d::t_e1629836ee2489 873-876
+  s_e90f7d1ca46b7d::t_969154a33db238 926-932,934
+  s_e90f7d1ca46b7d::t_c0522f189ed986 877-879,881
+  s_e90f7d1ca46b7d::t_2c9022bc5d0e08 923-925,935
+  s_e90f7d1ca46b7d::t_99d8f97bdc547a 110-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "53a057503e022bb241a322c7f3572974f48e43a2",
+  "prompts": {},
+  "sessions": {
+    "s_e90f7d1ca46b7d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4b6e49b0-fdfc-4982-8ee3-9ebcc70551c5",
+        "model": "GLM-5.3"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_342e092514ece8": 1,
+    "t_3b99b01f876ddd": 1,
+    "t_3f6a437c2bbef6": 1,
+    "t_713497aeb1aea1": 1,
+    "t_88c2c522a1aa89": 1,
+    "t_969154a33db238": 1,
+    "t_99d8f97bdc547a": 1,
+    "t_c0522f189ed986": 1,
+    "t_e2eac937c20631": 1,
+    "t_e972877558097b": 1
+  }
+}

@@ -1,0 +1,18 @@
+apps/backend/src/agentclaw/community/adapters/http/service_bot/eval_env_selection.py
+  h_8cf115709f234f 8
+apps/backend/src/agentclaw/community/di/modules/infrastructure/test/eval_env.py
+  h_8cf115709f234f 3-4,26,28
+apps/backend/tests/community/adapters/http/service_bot/test_router_publish_coverage.py
+  h_8cf115709f234f 242-250
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "7840adcb89a3f98fd269880a827c0d3e9212be95",
+  "prompts": {},
+  "humans": {
+    "h_8cf115709f234f": {
+      "author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}

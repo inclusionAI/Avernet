@@ -1,0 +1,45 @@
+apps/frontend-nextgen/src/internal/market/components/CliDetailPage.tsx
+  s_7e236c75f8aac5::t_cee53b09f45537 7,9,76-80,82-97
+  s_7e236c75f8aac5::t_148ebe1878f3d2 81
+apps/frontend-nextgen/src/internal/market/components/MarketPage.tsx
+  s_7e236c75f8aac5::t_cee53b09f45537 27-28,118,191,298-301
+apps/frontend-nextgen/src/internal/market/components/CliMarketPanel.tsx
+  s_7e236c75f8aac5::t_cee53b09f45537 17,19-21,34,78,81,98
+apps/frontend-nextgen/src/internal/market/constants.ts
+  s_7e236c75f8aac5::t_148ebe1878f3d2 15-17
+  s_7e236c75f8aac5::t_cee53b09f45537 18
+apps/frontend-nextgen/test/internal/market/components/CliMarket.test.tsx
+  s_7e236c75f8aac5::t_148ebe1878f3d2 219
+  s_7e236c75f8aac5::t_49fb814cb91e0e 5,10-11,123-126,211,226
+  s_7e236c75f8aac5::t_4d3cb039be4fa5 173-210,212-218,220-225,227
+apps/frontend-nextgen/src/internal/market/components/MarketCardAddButton.tsx
+  s_7e236c75f8aac5::t_cee53b09f45537 1-25
+apps/frontend-nextgen/src/internal/market/components/MarketItemCard.tsx
+  s_7e236c75f8aac5::t_cee53b09f45537 2,6,10,145-150
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1a557f21a5a621186f88256aafbfafcf564b89d3",
+  "prompts": {},
+  "sessions": {
+    "s_7e236c75f8aac5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e8b-4fb1-7e83-92f0-43f220d3345a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_148ebe1878f3d2": 2,
+    "t_420337073fc63d": 1,
+    "t_49fb814cb91e0e": 2,
+    "t_4e3b2c42db77fe": 1,
+    "t_92522c33a047ee": 1,
+    "t_a74c54a3c59696": 2,
+    "t_be4b405846044f": 1,
+    "t_cee53b09f45537": 2
+  }
+}

@@ -1,0 +1,24 @@
+apps/bcs/crates/services/bcs-session-store/tests/mysql_session_lock_wait.rs
+  s_6dded31ae6240c::t_89eee8c036d026 449-454,456-459
+  s_6dded31ae6240c::t_e519d95818e3f4 509-514
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9c29b26c6983e6a5b6a2e97f0b622da261c4b4a9",
+  "prompts": {},
+  "sessions": {
+    "s_6dded31ae6240c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aedde88e-f5ff-4f33-aa0f-74714d55b804",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_89eee8c036d026": 1,
+    "t_e519d95818e3f4": 1
+  }
+}

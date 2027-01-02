@@ -1,0 +1,21 @@
+apps/bcs/crates/bootstrap/bcs/src/logging.rs
+  s_155a3db811967d::t_f1d9f6d27795b4 343,346-349,378,421,759-769,795-796,802,812,833,840,857-859,866,891,902,907,909,929,932
+apps/bcs/crates/bootstrap/bcs/src/logging/correlation/tests.rs
+  s_155a3db811967d::t_d50a77d66d5490 8,124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "60fc8dee0f8d17f5807f4eda51c1ae640b9a8323",
+  "prompts": {},
+  "sessions": {
+    "s_155a3db811967d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a216a8-a18f-7290-a635-da819381e74a",
+        "model": "GLM-5.3"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

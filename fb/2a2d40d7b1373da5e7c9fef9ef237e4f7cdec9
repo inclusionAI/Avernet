@@ -1,0 +1,44 @@
+apps/bcs/crates/services/bcs-message-store/src/mysql.rs
+  s_f9ce49aee673f0::t_0b4ba39b554726 525-530
+apps/bcs/crates/plugin-api/bcs-db-api/src/transaction.rs
+  s_f9ce49aee673f0::t_22969066a9f5e5 737-742,762-764
+  s_f9ce49aee673f0::t_148617bf5fe611 4,20-35,41-44,48
+  s_f9ce49aee673f0::t_de3386f3542ce8 65-72,81,88-92
+  s_5b9528a63cc3bc::t_82f09801e2a6a8 647
+  s_f9ce49aee673f0::t_0710c69ad67223 562,582,700,717,728-736,743-761,765-789
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fb2a2d40d7b1373da5e7c9fef9ef237e4f7cdec9",
+  "prompts": {},
+  "sessions": {
+    "s_5b9528a63cc3bc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "37efa662-dffa-4e0d-beaf-b7c72ee3fb55",
+        "model": "GLM-5.2"
+      },
+      "human_author": "r19-bot <r19-bot@local>"
+    },
+    "s_f9ce49aee673f0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "98d85a20-c68f-4505-a50e-dee1829cdeab",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_06aa7543b2e0c0": 1,
+    "t_0710c69ad67223": 1,
+    "t_0b4ba39b554726": 1,
+    "t_148617bf5fe611": 1,
+    "t_22969066a9f5e5": 1,
+    "t_9fbe5993b6d377": 1,
+    "t_c299cae6f1741c": 1,
+    "t_de3386f3542ce8": 1,
+    "t_f13ce16f331252": 1
+  }
+}

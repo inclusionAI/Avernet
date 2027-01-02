@@ -1,0 +1,21 @@
+.gitmodules
+  s_4a11c41fb99341::t_fc417d6772b38c 4
+submodules/avernet
+  s_4a11c41fb99341::t_397a5a29a086d8 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "490eb8be404abd7d5a22c5d2259b16362a069ffd",
+  "prompts": {},
+  "sessions": {
+    "s_4a11c41fb99341": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "019fac85-1b54-7092-97bd-b1bcf8746122",
+        "model": "gpt-6-luna"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

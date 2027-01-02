@@ -1,0 +1,28 @@
+apps/bcs-internal/crates/plugins/bcs-sofa-services/src/runtime.rs
+  s_8ebfdd3ae58741::t_67cf8a7d49367e 132-136,138-146,149,171-175
+apps/bcs-internal/crates/bootstrap/bcs-internal/src/main.rs
+  s_8ebfdd3ae58741::t_67cf8a7d49367e 9,106,123,164-174,183,314
+apps/bcs-internal/docs/sofa-rpc/operations.md
+  s_8ebfdd3ae58741::t_67cf8a7d49367e 96-101
+apps/bcs-internal/tests/test_sofa_rpc_process.py
+  s_8ebfdd3ae58741::t_a6f02c148f2d4c 438-439,442-444,446-447
+  s_8ebfdd3ae58741::t_88f5423e4cdec7 434,440-441,445
+apps/bcs-internal/crates/bootstrap/bcs-internal/src/sofa_rpc.rs
+  s_8ebfdd3ae58741::t_67cf8a7d49367e 4,103,114-115,199,259
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e84daec015ed384f5a0457d5103955ca47d4fbbc",
+  "prompts": {},
+  "sessions": {
+    "s_8ebfdd3ae58741": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f919-55a4-7193-9454-716ed8e66070",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  }
+}

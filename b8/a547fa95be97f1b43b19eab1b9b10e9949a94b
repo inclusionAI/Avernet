@@ -1,0 +1,52 @@
+apps/bcs/crates/services/bcs-dist-connector/tests/recovery.rs
+  s_05e170128f2170::t_226643cdbbf372 34,39,41,44,47,49,51,60,63,66,68-92,94,101-102,104-107
+  s_05e170128f2170::t_8fe03aa1876476 35-38,40,42-43,45-46,48,50,52-59,61-62,64-65,67,93,95-100,103,108
+apps/bcs/crates/bootstrap/bcs/src/dist_direct_a2a.rs
+  s_05e170128f2170::t_8959689562c4b0 171
+apps/bcs/crates/service-api/bcs-service-api/src/core/dist_connector.rs
+  s_05e170128f2170::t_44635c908e2444 53-56
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/distributed/dispatch.rs
+  s_05e170128f2170::t_e5f74f4db9734e 214-215
+apps/bcs/crates/services/bcs-dist-connector-store/src/held.rs
+  s_05e170128f2170::t_08f44d1cd33b17 42,255,260-262
+apps/bcs/crates/services/bcs-dist-connector-store/tests/held.rs
+  s_05e170128f2170::t_7f99c3e546004f 25-37
+apps/bcs/crates/services/bcs-dist-connector/src/call.rs
+  s_05e170128f2170::t_777ffd795f6fda 6-7
+apps/bcs/crates/services/bcs-dist-connector/src/config.rs
+  s_05e170128f2170::t_8ce9c76d56a8a2 22,138-139
+apps/bcs/crates/services/bcs-dist-connector/src/send.rs
+  s_05e170128f2170::t_89039fcf9f9a25 31,35,66-68,121-132,138-142,191-214
+apps/bcs/crates/services/bcs-dist-connector/tests/rig/mod.rs
+  s_05e170128f2170::t_e02840a0b1a269 344,393,431
+apps/bcs/crates/services/bcs-dist-worker/README.md
+  s_05e170128f2170::t_215e69daa962b5 57-62
+apps/bcs/crates/services/bcs-dist-worker/src/runtime.rs
+  s_05e170128f2170::t_3fae61b1410d73 320-323,372,495-503,513-516,642-645
+apps/bcs/crates/services/bcs-dist-worker/tests/direct_a2a_chain.rs
+  s_05e170128f2170::t_1c4acb38b0c53b 268-271
+apps/bcs/crates/services/bcs-dist-worker/tests/heartbeat.rs
+  s_05e170128f2170::t_a364a97e22f7bc 12,17,25-26,42-44,54,76-77,110-153
+apps/bcs/specs/2026-11-17-connector-runtime/plan.md
+  s_05e170128f2170::t_84034cea373a04 202
+apps/bcs/specs/2026-11-17-connector-runtime/spec.md
+  s_05e170128f2170::t_1a1a766ecfb870 87-92,101
+apps/bcs/specs/2026-11-17-connector-runtime/validation.md
+  s_05e170128f2170::t_b6891569c2e483 47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b8a547fa95be97f1b43b19eab1b9b10e9949a94b",
+  "prompts": {},
+  "sessions": {
+    "s_05e170128f2170": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22778-4727-7621-97af-0569bab82951",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

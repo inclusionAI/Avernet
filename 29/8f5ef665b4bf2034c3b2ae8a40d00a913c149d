@@ -1,0 +1,27 @@
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_stage_addressing.py
+  s_abdb1570177d4b::t_a3063ec09b3bee 128-129,131-132
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useCallerConversationRuntime.ts
+  s_abdb1570177d4b::t_c878055f8c3d98 201-203
+apps/frontend-nextgen/test/pages/Workspace/Chat/hooks/useCallerConversationRuntime.test.tsx
+  s_abdb1570177d4b::t_c878055f8c3d98 85-87,100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "298f5ef665b4bf2034c3b2ae8a40d00a913c149d",
+  "prompts": {},
+  "sessions": {
+    "s_abdb1570177d4b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0b282-ff28-7120-9bb4-93105473a49e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_a3063ec09b3bee": 21,
+    "t_c878055f8c3d98": 20
+  }
+}

@@ -1,0 +1,23 @@
+src/mobile/lib/services/task_service.dart
+  s_6838c091e882c5::t_51c29021d02933 422-424
+src/mobile/test/pages/task_run_history_test.dart
+  s_6838c091e882c5::t_82b9d613572679 235,237
+src/mobile/test/services/cron_runtime_stage_test.dart
+  s_6838c091e882c5::t_cd7a3eb2eb6122 50-63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "18dad51633d2630814e6f775d7bf85cd4cb619c9",
+  "prompts": {},
+  "sessions": {
+    "s_6838c091e882c5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20b6a-b199-7843-94c1-796433b905a3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}

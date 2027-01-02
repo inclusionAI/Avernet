@@ -1,0 +1,36 @@
+apps/evolverun/clawweb/README.md
+  h_bb3ca6fb13c5df 17-18
+apps/evolverun/clawweb/public/modules/workflow/docs/compression-observability.md
+  h_bb3ca6fb13c5df 1-20
+apps/evolverun/clawweb/public/modules/workflow/web/components/CompressionPanel.tsx
+  h_bb3ca6fb13c5df 20-24,136-137,152-153,381-393
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/CompressionPanel.test.tsx
+  h_bb3ca6fb13c5df 12,213-243
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/Sidebar.tsx
+  h_bb3ca6fb13c5df 3,23,45
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/WorkflowCompressionView.tsx
+  h_bb3ca6fb13c5df 1-43
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/OverviewTabAbnormalRuns.test.tsx
+  h_bb3ca6fb13c5df 115
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/WorkflowCompressionView.test.tsx
+  h_bb3ca6fb13c5df 1-36
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/WorkspaceSidebar.test.tsx
+  h_bb3ca6fb13c5df 59
+apps/evolverun/clawweb/public/modules/workflow/web/pages/Dashboard/index.tsx
+  h_bb3ca6fb13c5df 16,19,24,162,246-251
+apps/evolverun/clawweb/public/modules/workflow/web/pages/WorkflowWorkspace.tsx
+  h_bb3ca6fb13c5df 11,29,39,490
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/WorkflowWorkspaceNavigation.test.tsx
+  h_bb3ca6fb13c5df 44,89-95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "25a06af5475fa3869fd7d3ebb6aa3bafe3f260b4",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

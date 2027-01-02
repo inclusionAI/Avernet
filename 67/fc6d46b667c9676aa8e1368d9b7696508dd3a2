@@ -1,0 +1,30 @@
+apps/evolverun/clawweb/docs/workflow-overview-analytics.md
+  h_5f06d4d8b4bdd5 89-92
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/abnormal-runs-logging.test.ts
+  h_5f06d4d8b4bdd5 9,12,39-40,48,85,87,89-90,118-128
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/abnormal-runs-mount.test.ts
+  h_5f06d4d8b4bdd5 14,85,101
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/shutdown.test.ts
+  h_5f06d4d8b4bdd5 118-121
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/abnormal-runs-mount.ts
+  h_5f06d4d8b4bdd5 1
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_5f06d4d8b4bdd5 79,125,476-477,528
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/abnormal-runs-path.ts
+  h_5f06d4d8b4bdd5 1-6
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/admin-auth.ts
+  h_5f06d4d8b4bdd5 20,118-120
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/request-logger.ts
+  h_5f06d4d8b4bdd5 2,10,264,267-272
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "67fc6d46b667c9676aa8e1368d9b7696508dd3a2",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

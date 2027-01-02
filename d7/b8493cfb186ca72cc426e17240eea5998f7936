@@ -1,0 +1,17 @@
+engine/docker/arca-openclaw/Dockerfile
+  h_a17f92f6f7b2b9 131-132,137-141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d7b8493cfb186ca72cc426e17240eea5998f7936",
+  "prompts": {},
+  "humans": {
+    "h_109ba21d0fda5e": {
+      "author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "h_a17f92f6f7b2b9": {
+      "author": "evilcoda <yipu.hj@antgroup.com>"
+    }
+  }
+}

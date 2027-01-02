@@ -1,0 +1,43 @@
+apps/backend/src/agentclaw/community/core/bot_management/services/bot_service.py
+  s_566d2fe4c91a3f::t_d13e19676fbbd9 21-24,6589,6591-6592,6611-6615,6653-6659,6678-6683,6749,6762,6764-6773,6832-6841,6897-6901,6927,6946-6951,7000-7005
+  s_566d2fe4c91a3f::t_df0226333b0898 6740-6741
+  s_566d2fe4c91a3f::t_07cd9dacb7ff1a 6684
+apps/backend/src/agentclaw/community/core/bot_management/README.md
+  s_566d2fe4c91a3f::t_df0226333b0898 511-527
+apps/backend/tests/community/services/test_passport_lifecycle.py
+  s_566d2fe4c91a3f::t_e10c00718d1ea7 264-273
+  s_566d2fe4c91a3f::t_ea59903788a824 1-91
+  s_566d2fe4c91a3f::t_959e193bf8aa3b 92-263
+apps/backend/src/agentclaw/community/core/bot_management/passport_lifecycle.py
+  s_566d2fe4c91a3f::t_cbd4ede2487252 4-6
+  s_566d2fe4c91a3f::t_ce8b9445880044 1-3,7-25
+apps/backend/tests/community/core/bot_management/services/test_scheduled_caller_refresh.py
+  s_566d2fe4c91a3f::t_e10c00718d1ea7 39-42
+apps/backend/tests/community/services/test_passport_runtime_ack.py
+  s_566d2fe4c91a3f::t_ea59903788a824 20,85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b7a179f543e5dbb75ee85de41c28812c4e599cb0",
+  "prompts": {},
+  "sessions": {
+    "s_566d2fe4c91a3f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27340-1380-7102-8f7c-6e2c2f522283",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_959e193bf8aa3b": 1,
+    "t_cbd4ede2487252": 1,
+    "t_ce8b9445880044": 1,
+    "t_d13e19676fbbd9": 1,
+    "t_df0226333b0898": 1,
+    "t_e10c00718d1ea7": 1,
+    "t_ea59903788a824": 1
+  }
+}

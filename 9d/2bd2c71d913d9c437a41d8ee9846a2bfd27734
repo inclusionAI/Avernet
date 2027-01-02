@@ -1,0 +1,21 @@
+apps/frontend-nextgen/config/config.ts
+  s_11dc7822d62c7b::t_b7aded714b031c 89-105
+apps/frontend-nextgen/public/runtime-config.js
+  s_11dc7822d62c7b::t_42399867f8f482 1-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9d2bd2c71d913d9c437a41d8ee9846a2bfd27734",
+  "prompts": {},
+  "sessions": {
+    "s_11dc7822d62c7b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fd3-6d04-7043-865d-216292e01bfd",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

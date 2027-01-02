@@ -1,0 +1,26 @@
+apps/baas/docs/async-chat-transports.md
+  h_a129abc57ede46 202-206
+apps/baas/src/secbaas/community/bootstrap/_core_services.py
+  h_a129abc57ede46 712
+apps/baas/src/secbaas/community/core/service/bot_run/_run_outcome.py
+  h_a129abc57ede46 132,138,141,144,147
+apps/baas/src/secbaas/community/core/service/bot_run/_stream_disconnect.py
+  h_a129abc57ede46 15,19,39-111
+apps/baas/src/secbaas/community/core/service/bot_run/_task_message_dispatcher.py
+  h_a129abc57ede46 21-24,29-34,37,58,63,174-177,189-193,198-206,212-270
+apps/baas/src/secbaas/community/core/service/config/_constants.py
+  h_a129abc57ede46 84-94
+apps/baas/tests/unit/core/service/bot_run/test_stream_disconnect.py
+  h_a129abc57ede46 21-23,33-40,48-53,58,319-507
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "08bd286b66e58404dc3054463bda0507f36f5d25",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

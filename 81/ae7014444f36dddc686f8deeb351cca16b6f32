@@ -1,0 +1,58 @@
+apps/evolverun/clawweb/public/app/clawweb/server/public-bootstrap.ts
+  s_edd6bc472d3bd5::t_19da30cee2e923 338-359,361-368,371-372,380-381,383-384,397-398,404-410,412
+  s_edd6bc472d3bd5::t_eb596e8e80623b 81
+  s_edd6bc472d3bd5::t_33d00c8a12a55d 369-370,379
+  s_edd6bc472d3bd5::t_bc464e09ba2946 373-378,382
+  s_edd6bc472d3bd5::t_5501f9a625e8e3 386,390-393,399-403
+apps/evolverun/clawweb/public/shared/server/middleware/admin-auth.ts
+  s_edd6bc472d3bd5::t_e6fc26dd147a52 76-81
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/__tests__/insight.test.ts
+  s_edd6bc472d3bd5::t_9c782c5d52ca70 1775-1863
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/public-insight-principal.test.ts
+  s_edd6bc472d3bd5::t_7daab1c738bb06 155-157,185-186,190-206,210-216,218-220,225-226,228-231,233-236,238-241,243-246,248-250,258-261
+  s_edd6bc472d3bd5::t_833e63461345db 207-209,217
+  s_edd6bc472d3bd5::t_22c8d536e89831 221-224,227,232,237,242,247,254
+  s_edd6bc472d3bd5::t_214bb436f641c3 251-253,255-257
+  s_4cfed462bfd102::t_d850270e5de7ef 52
+  s_edd6bc472d3bd5::t_44942c316f987d 5,10-17,25-51
+  s_edd6bc472d3bd5::t_79adf8fbb7fa62 18-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "81ae7014444f36dddc686f8deeb351cca16b6f32",
+  "prompts": {},
+  "sessions": {
+    "s_4cfed462bfd102": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ddc8aba0-7778-4a37-b15e-0a00f314892b",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    },
+    "s_edd6bc472d3bd5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1137dda3-8484-421e-8ffa-f28dab37ec95",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_19da30cee2e923": 1,
+    "t_214bb436f641c3": 1,
+    "t_22c8d536e89831": 1,
+    "t_33d00c8a12a55d": 1,
+    "t_44942c316f987d": 1,
+    "t_5501f9a625e8e3": 1,
+    "t_79adf8fbb7fa62": 1,
+    "t_7daab1c738bb06": 1,
+    "t_833e63461345db": 1,
+    "t_9c782c5d52ca70": 1,
+    "t_bc464e09ba2946": 1,
+    "t_e6fc26dd147a52": 1,
+    "t_eb596e8e80623b": 1
+  }
+}

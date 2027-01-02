@@ -1,0 +1,16 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/executable-workflows-mount.test.ts
+  h_bb3ca6fb13c5df 66-67,69,202-203,205-208
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-binding-activation.test.ts
+  h_bb3ca6fb13c5df 26-27,42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "6f963c3ad1053a91da776a5170f78328cdc2f415",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

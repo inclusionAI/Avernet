@@ -1,0 +1,28 @@
+apps/evolverun/clawweb/README.md
+  h_5f06d4d8b4bdd5 61
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/approval-cards.fixture.ts
+  h_5f06d4d8b4bdd5 1-20
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/approval-ready-polling-composition.test.ts
+  h_5f06d4d8b4bdd5 15,21,96,100,107-108,119,130-135,137-138,140,142-143,145-159,164-177,186-187,191,193,197-200,207,209-215,217,224-238,240-250
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/approval-workbench-gateway.test.ts
+  h_5f06d4d8b4bdd5 4,7,9,14,59-81,107,126,135,167,243
+apps/evolverun/clawweb/internal/modules/archive/src/components/AppConfigPanel.tsx
+  h_5f06d4d8b4bdd5 234-236
+apps/evolverun/clawweb/internal/modules/archive/src/components/__tests__/AppConfigPanel.integration.test.tsx
+  h_5f06d4d8b4bdd5 26,68-70,74
+apps/evolverun/clawweb/internal/modules/archive/src/components/__tests__/AppConfigPanel.test.tsx
+  h_5f06d4d8b4bdd5 182-183
+apps/evolverun/clawweb/internal/modules/archive/src/components/app-config/README.md
+  h_5f06d4d8b4bdd5 30-33,39-40,46-50,87-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "4840725abcdf7919d3e21f0711298ca27bfe40ab",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

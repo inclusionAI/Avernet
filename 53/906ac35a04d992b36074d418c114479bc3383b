@@ -1,0 +1,24 @@
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/public-insight-principal.test.ts
+  s_18015154e3fadb::t_ea912ce6a50441 592
+  s_18015154e3fadb::t_4f2f9093206eb0 585-591,593-634
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "53906ac35a04d992b36074d418c114479bc3383b",
+  "prompts": {},
+  "sessions": {
+    "s_18015154e3fadb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "df10933a-6ed1-47e2-bc24-de62226bff9a",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4f2f9093206eb0": 1,
+    "t_ea912ce6a50441": 1
+  }
+}

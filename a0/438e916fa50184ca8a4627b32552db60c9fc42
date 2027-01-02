@@ -1,0 +1,72 @@
+apps/bcs/crates/plugins/bcs-db-mysql/src/manager.rs
+  s_4c284eb6bc5b05::t_45948330a85fcd 661-662
+  s_4c284eb6bc5b05::t_906a5c2dce4859 445-446
+  s_4c284eb6bc5b05::t_45c9673ba2ee33 453-456
+  s_4c284eb6bc5b05::t_306ba2e01e2571 731,734
+  s_4c284eb6bc5b05::t_edcc9b418ea2e6 729-730,732-733
+  s_4c284eb6bc5b05::t_13b65f16847917 625-626
+  s_4c284eb6bc5b05::t_ba3de0a412e67f 688-689,691-692
+  s_4c284eb6bc5b05::t_3e2dab6d57e010 461,466
+  s_4c284eb6bc5b05::t_49b16e68700dbc 462-465
+  s_4c284eb6bc5b05::t_679acaf857f4d5 451,460
+  s_4c284eb6bc5b05::t_02369fb2ea6a8e 690,693
+  s_4c284eb6bc5b05::t_fe8316da9e4cb2 448-450,452,458
+  s_976890b19c084a::t_13fbb98970635d 459
+apps/bcs/crates/plugins/bcs-db-mysql/src/manager_regression_tests.rs
+  s_4c284eb6bc5b05::t_ba16dbae8cf711 55-86,89,91-94
+  s_4c284eb6bc5b05::t_3d6baf6a5cc3ad 87-88,90
+apps/bcs/crates/plugin-api/bcs-db-api/src/transaction.rs
+  s_4c284eb6bc5b05::t_f2dc81b8e5746f 622-691
+apps/bcs/crates/plugin-api/bcs-db-api/src/lib.rs
+  s_4c284eb6bc5b05::t_e0b9fa39a8b3c7 114-115,117-125,127-132,139-148
+  s_4c284eb6bc5b05::t_76dae972a85c08 232
+  s_4c284eb6bc5b05::t_9dd6a24b20ea37 57-63
+  s_4c284eb6bc5b05::t_a65e297ff96b4c 207-231,233-241
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a0438e916fa50184ca8a4627b32552db60c9fc42",
+  "prompts": {},
+  "sessions": {
+    "s_4c284eb6bc5b05": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "302c5afe-cd3a-4b42-956d-73b856e4f021",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    },
+    "s_976890b19c084a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c79d-99ee-76c3-b640-b7ca1d11c2d7",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_02369fb2ea6a8e": 1,
+    "t_13b65f16847917": 1,
+    "t_306ba2e01e2571": 1,
+    "t_3d6baf6a5cc3ad": 1,
+    "t_3e2dab6d57e010": 1,
+    "t_45948330a85fcd": 1,
+    "t_45c9673ba2ee33": 1,
+    "t_49b16e68700dbc": 1,
+    "t_53feb710303024": 1,
+    "t_679acaf857f4d5": 1,
+    "t_76dae972a85c08": 1,
+    "t_906a5c2dce4859": 1,
+    "t_9dd6a24b20ea37": 1,
+    "t_a54b3fc244886d": 1,
+    "t_a65e297ff96b4c": 1,
+    "t_ba16dbae8cf711": 1,
+    "t_ba3de0a412e67f": 1,
+    "t_e0b9fa39a8b3c7": 1,
+    "t_edcc9b418ea2e6": 1,
+    "t_f2dc81b8e5746f": 1,
+    "t_fe8316da9e4cb2": 1
+  }
+}

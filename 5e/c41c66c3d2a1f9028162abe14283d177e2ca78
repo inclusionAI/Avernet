@@ -1,0 +1,25 @@
+apps/baas/src/secbaas/community/core/service/a2a/_gateway_service.py
+  s_2905ab51f8a76a::t_b771d1d597d79f 32,37
+apps/baas/tests/unit/core/service/a2a/test_http_target_resolver.py
+  s_2905ab51f8a76a::t_0d05fa276341e0 100
+  s_2905ab51f8a76a::t_76315e34c2a14a 98
+apps/baas/src/secbaas/community/core/service/a2a/_http_target_resolver.py
+  s_2905ab51f8a76a::t_75981cea7f9647 101
+  s_2905ab51f8a76a::t_9971f2af15ffa8 77,89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5ec41c66c3d2a1f9028162abe14283d177e2ca78",
+  "prompts": {},
+  "sessions": {
+    "s_2905ab51f8a76a": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "1f42f07c-f62a-46c4-8c6f-3cbe4b5b6d74",
+        "model": "DeepSeek-V4.1-Flash-1214"
+      },
+      "human_author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

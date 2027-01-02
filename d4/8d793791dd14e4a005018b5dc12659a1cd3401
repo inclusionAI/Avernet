@@ -1,0 +1,44 @@
+src/ecb/ecb/application/task_benchmark/online_service.py
+  s_885ffb973587a3::t_c75dcd69c5c917 7772
+  s_0ce64e2c707902::t_4ce50a055aed6c 2871-2876,2953-2956,2973
+  s_885ffb973587a3::t_f45f1e9b74a787 6902-6903,6944-6945,6960,7790-7792,7905-7907
+  s_885ffb973587a3::t_d0e4a8c63df9b8 7775
+  s_885ffb973587a3::t_b33a3e6381faf9 245,7752-7753,7770-7771,7773-7774,7776-7777
+src/ecb/tests/application/task_benchmark/test_wave_batch.py
+  s_885ffb973587a3::t_41f0d0df39ba9b 439
+  s_885ffb973587a3::t_bc510be806d461 487-488,510-513,515-527,532-533,535-539
+  s_885ffb973587a3::t_d0e4a8c63df9b8 534
+  s_885ffb973587a3::t_5bfc9169536e0a 564,780-781,793,800-828
+  s_885ffb973587a3::t_3ae9a783a9f45e 514,528-531,540-563
+  s_885ffb973587a3::t_0af4d1f6ad595d 565-566,829-830
+src/ecb/tests/application/task_benchmark/test_trace_latest_execution.py
+  s_0ce64e2c707902::t_4ce50a055aed6c 16-50
+src/ecb/docs/2026-09-29-TASK_BENCHMARK_WAVE_BATCH_DESIGN.md
+  s_885ffb973587a3::t_400fd93d235bad 329
+  s_885ffb973587a3::t_78b84191361383 93,95,103,108,121,220-221,330-334
+  s_885ffb973587a3::t_41f0d0df39ba9b 287-288
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d48d793791dd14e4a005018b5dc12659a1cd3401",
+  "prompts": {},
+  "sessions": {
+    "s_0ce64e2c707902": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b0a-eb30-75f0-a344-160ffeeb589c",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    },
+    "s_885ffb973587a3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a17742-1085-7833-94e1-041d70172b63",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

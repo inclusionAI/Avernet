@@ -1,0 +1,148 @@
+apps/backend/docs/arch/generated/dependents.md
+  h_059e888e5e4e82 372-383,457-458
+apps/backend/specs/2026-12-07-context-collab-multi-mode-dsl/implementation.md
+  h_059e888e5e4e82 1-112
+apps/backend/specs/2026-12-07-context-collab-multi-mode-dsl/plan.md
+  h_059e888e5e4e82 3,68,70-71,86-94
+apps/backend/specs/2026-12-07-context-collab-multi-mode-dsl/research.md
+  h_059e888e5e4e82 101-105
+apps/backend/specs/2026-12-07-context-collab-multi-mode-dsl/spec.md
+  h_059e888e5e4e82 7,16-17,894-898
+apps/backend/specs/README.md
+  h_059e888e5e4e82 15
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/README.md
+  h_059e888e5e4e82 164,180-181
+apps/backend/src/agentclaw/community/adapters/http/task/product_profiles.py
+  h_059e888e5e4e82 17-18,71-76,78-80,87,92-108,144-146,185-195,225-230,251-255
+apps/backend/src/agentclaw/community/adapters/http/task/product_rollout_schemas.py
+  h_059e888e5e4e82 4,55,64-77
+apps/backend/src/agentclaw/community/api/task/product_profile_service.py
+  h_059e888e5e4e82 5-6
+apps/backend/src/agentclaw/community/core/task/context_collab/README.md
+  h_059e888e5e4e82 3-14
+apps/backend/src/agentclaw/community/core/task/context_collab/g1_secure_govern/collaboration_access.py
+  h_059e888e5e4e82 1-28
+apps/backend/src/agentclaw/community/core/task/context_collab/l4_context_primitives/TASK-HANDOFF.md
+  h_059e888e5e4e82 1-50
+apps/backend/src/agentclaw/community/core/task/context_collab/l4_context_primitives/collaboration_collet.py
+  h_059e888e5e4e82 1-13
+apps/backend/src/agentclaw/community/core/task/context_collab/l4_context_primitives/persistence/models.py
+  h_059e888e5e4e82 3,94-95,224-228,232-244
+apps/backend/src/agentclaw/community/core/task/context_collab/l4_context_primitives/task_handoff.py
+  h_059e888e5e4e82 1-199
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/README.md
+  h_059e888e5e4e82 3-11
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/collaboration_runtime/README.md
+  h_059e888e5e4e82 1-71
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/collaboration_runtime/commands.py
+  h_059e888e5e4e82 1-362
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/collaboration_runtime/interpreter.py
+  h_059e888e5e4e82 1-580
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/collaboration_runtime/program.py
+  h_059e888e5e4e82 1-94
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/collaboration_runtime/proposals.py
+  h_059e888e5e4e82 1-50
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/collaboration_runtime/registry.py
+  h_059e888e5e4e82 1-28
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/collaboration_runtime/state.py
+  h_059e888e5e4e82 1-47
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/collaboration_runtime/views.py
+  h_059e888e5e4e82 1-20
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/collaboration_runtime/worker.py
+  h_059e888e5e4e82 1-525
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/README.md
+  h_059e888e5e4e82 3-13
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_dsl/README.md
+  h_059e888e5e4e82 1-56
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_dsl/compiler.py
+  h_059e888e5e4e82 1-311
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_dsl/definition.py
+  h_059e888e5e4e82 1-81
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_dsl/options.py
+  h_059e888e5e4e82 1-86
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_dsl/parser.py
+  h_059e888e5e4e82 1-131
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_dsl/templates.py
+  h_059e888e5e4e82 1-286
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md
+  h_059e888e5e4e82 1-116
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/service.py
+  h_059e888e5e4e82 1-674
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/settings.py
+  h_059e888e5e4e82 1-52
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/storage.py
+  h_059e888e5e4e82 1-622
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/templates.py
+  h_059e888e5e4e82 1-216
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/RELATIONAL-STORAGE.md
+  h_059e888e5e4e82 3-13
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/collaboration_models.py
+  h_059e888e5e4e82 1-131
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/collet_harness.py
+  h_059e888e5e4e82 97
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/product_profile_config_repository.py
+  h_059e888e5e4e82 7,42-43,47-48,50-53
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/product_relational_models.py
+  h_059e888e5e4e82 51,72-73,78-85,104-105,117-123
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/product_relational_repository.py
+  h_059e888e5e4e82 379-380,458-460
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/runtime_relational_codec.py
+  h_059e888e5e4e82 52-53
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 3-16,154-157
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/contracts.py
+  h_059e888e5e4e82 25-33,59,61-65,102-104,114,116-122,126,151,161-162,175,180,182
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/ports.py
+  h_059e888e5e4e82 83
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/service.py
+  h_059e888e5e4e82 3-5,80-89,121,123,138-147,240-250,361-376,549-553,579-583,602-608,814-818
+apps/backend/src/agentclaw/community/core/task/context_collab/sql/2026_12_08_collaboration_dsl.sql
+  h_059e888e5e4e82 1-90
+apps/backend/src/agentclaw/community/di/modules/task/collaboration_dsl.py
+  h_059e888e5e4e82 1-179
+apps/backend/src/agentclaw/community/di/modules/task/product_profile_runtime.py
+  h_059e888e5e4e82 11-13,133-135,338,349
+apps/backend/src/agentclaw/community/plugin_api/task/collaboration.py
+  h_059e888e5e4e82 1-53
+apps/backend/tests/community/architecture/test_module_boundaries.py
+  h_059e888e5e4e82 116-118
+apps/backend/tests/community/architecture/test_protocol_contracts.py
+  h_059e888e5e4e82 19,33,49,68,85-89,102-104
+apps/backend/tests/community/contracts/test_collaboration.py
+  h_059e888e5e4e82 1-94
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/conftest.py
+  h_059e888e5e4e82 1-3
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/fixtures.py
+  h_059e888e5e4e82 1-214
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_compiler.py
+  h_059e888e5e4e82 1-127
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_http_and_configuration.py
+  h_059e888e5e4e82 1-204
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_migration.py
+  h_059e888e5e4e82 1-131
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_runtime.py
+  h_059e888e5e4e82 1-257
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_safety.py
+  h_059e888e5e4e82 1-816
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_actor_scope.py
+  h_059e888e5e4e82 30,39,56-60
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_http.py
+  h_059e888e5e4e82 302-303
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_evidence_and_schema.py
+  h_059e888e5e4e82 39-40,53,132-141,154-157
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_profile_config_admin.py
+  h_059e888e5e4e82 120-124,314-316,327-329,462-475
+apps/backend/tests/community/repository/task/context_collab/test_models.py
+  h_059e888e5e4e82 43-44,132-136,168-182
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "90edec9e0dea687ba510cbf2acf4d8ae7ecd5d4a",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+apps/frontend-nextgen/src/components/BotWorkshop/TaskEscortFlowConfig/index.tsx
+  h_bb3ca6fb13c5df 58,86,98-107,112-116,125-129,133-139,146,156,166
+apps/frontend-nextgen/src/hooks/useTaskEscortFlowConfig.ts
+  h_bb3ca6fb13c5df 4-5,9-10,35,39-42,44,48-60,62-69,75-77,79,82,85-93,96-104,107-108,111,116-119,123,126-129,131,134-141
+apps/frontend-nextgen/src/hooks/useTaskEscortFlowScope.ts
+  h_bb3ca6fb13c5df 1-208
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/DetailPanelContent.tsx
+  h_bb3ca6fb13c5df 185
+apps/frontend-nextgen/src/services/backendApi/workflows/workflowController.ts
+  h_bb3ca6fb13c5df 4,87
+apps/frontend-nextgen/src/services/taskEscort/index.ts
+  h_bb3ca6fb13c5df 1
+apps/frontend-nextgen/src/services/taskEscort/taskEscortService.ts
+  h_bb3ca6fb13c5df 20-25,53-63,82,96,101-131,179-214,244,246,249,252-254
+apps/frontend-nextgen/test/components/BotWorkshop/TaskEscortFlowConfig.test.tsx
+  h_bb3ca6fb13c5df 5,8,11-14,20,27-106,144-184
+apps/frontend-nextgen/test/hooks/useTaskEscortFlowConfig.test.tsx
+  h_bb3ca6fb13c5df 5-6,10,14,16,21-34,38-44,47-274,276-311,313,315-385,387-391,393-397
+apps/frontend-nextgen/test/services/taskEscort/taskEscortService.test.ts
+  h_bb3ca6fb13c5df 1-6,8-9,21-29,32-158,165-177,181-182,184-191,194-195,203-206,231,236-337
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "6d865e2d894889fb4303dccc3de377c041bb0f44",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

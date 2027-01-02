@@ -1,0 +1,26 @@
+apps/backend/src/agentclaw/community/core/bot_management/services/bot_service.py
+  s_75f6c098b60728::t_ca9f41de948cca 5669-5693,5703
+apps/backend/src/agentclaw/community/core/devices/services/baas_publish_task_handlers.py
+  s_75f6c098b60728::t_ca9f41de948cca 444-445,469-470,519-520,665-676
+  s_75f6c098b60728::t_1271c621f44f70 677
+apps/backend/tests/community/core/bot_management/services/test_bot_service_restart_idempotency.py
+  s_75f6c098b60728::t_4b87e2a6769a1f 2439-2440,2451-2452,2467-2479
+apps/backend/tests/community/core/devices/services/test_baas_publish_task_handlers.py
+  s_75f6c098b60728::t_2b6d277ed6c0d2 2679-2707
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3d9dc5ec260edd60a0f2af6efa7cb4910c174ba5",
+  "prompts": {},
+  "sessions": {
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

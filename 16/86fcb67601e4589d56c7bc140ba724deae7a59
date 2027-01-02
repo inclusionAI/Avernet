@@ -1,0 +1,19 @@
+apps/baas/tests/architecture/check_protocols/api/bot_runtime/check_bot_run_abort_service.py
+  s_b0f202e366e394::t_91e3d3566c2360 3,16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "1686fcb67601e4589d56c7bc140ba724deae7a59",
+  "prompts": {},
+  "sessions": {
+    "s_b0f202e366e394": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "5874daa0-fd6f-41a1-8769-e47d14858ccd",
+        "model": "GLM-5.4-SPOT:glink_domestic"
+      },
+      "human_author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

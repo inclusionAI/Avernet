@@ -1,0 +1,32 @@
+apps/frontend-nextgen/test/evolution/recovery.test.tsx
+  s_2d99229fb10757::t_dd81ed885e67c3 558-559,568-569,581,593,600-614
+  s_8fb0c507c3c063::t_5bb1d9b95f368d 615-616
+apps/frontend-nextgen/src/domain/recovery/records.ts
+  s_2d99229fb10757::t_dd81ed885e67c3 16
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryList.tsx
+  s_2d99229fb10757::t_dd81ed885e67c3 56,65,71-72,80-81,210
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "13a874b969ff107c5bb9525b581a070848976732",
+  "prompts": {},
+  "sessions": {
+    "s_2d99229fb10757": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23afe-b910-7e21-a9a7-8e07449b42c8",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    },
+    "s_8fb0c507c3c063": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b11-2739-7b51-b645-6232f7da4689",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

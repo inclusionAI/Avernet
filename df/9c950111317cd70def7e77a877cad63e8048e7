@@ -1,0 +1,23 @@
+apps/evolverun/clawweb/public/modules/clawevolve/server/create-module.ts
+  s_0102b8cf7e2db9::t_df36fcb2b42010 50-51,188
+apps/evolverun/clawweb/public/modules/clawevolve/server/routes/__tests__/host-capabilities.test.ts
+  s_0102b8cf7e2db9::t_23f057090d44b3 31-62
+apps/evolverun/clawweb/public/modules/clawevolve/server/routes/internal/evolve.ts
+  s_0102b8cf7e2db9::t_8a44252e9d1f2d 88,455,459,472,476,563-564,566
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "df9c950111317cd70def7e77a877cad63e8048e7",
+  "prompts": {},
+  "sessions": {
+    "s_0102b8cf7e2db9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a286d6-f7ae-7353-8809-275d2bc24578",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

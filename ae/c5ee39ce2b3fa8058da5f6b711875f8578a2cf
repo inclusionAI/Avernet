@@ -1,0 +1,28 @@
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id.py
+  s_dff91eb9328eec::t_bd4e3dfc6701da 485
+  s_dff91eb9328eec::t_4db6c376b13948 486
+apps/backend/tests/community/adapters/http/openapi_v1/test_user_scoped_operation_count.py
+  s_dff91eb9328eec::t_b16b261c58c5b6 194-197
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "aec5ee39ce2b3fa8058da5f6b711875f8578a2cf",
+  "prompts": {},
+  "sessions": {
+    "s_dff91eb9328eec": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a08131-6f5d-7ec0-98ef-57f54596a8fd",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_45cf694790ede9": 12,
+    "t_4db6c376b13948": 13,
+    "t_b16b261c58c5b6": 12,
+    "t_bd4e3dfc6701da": 12
+  }
+}

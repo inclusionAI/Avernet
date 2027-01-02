@@ -1,0 +1,22 @@
+docs/aicoding/2026-12-03-related-bot-config-sync-spec.md
+  s_d7f296cd450321::t_41a721bdcd99f3 120
+  s_d7f296cd450321::t_3cb18c573e6d12 127
+  s_d7f296cd450321::t_6e691b22064576 68
+  s_d7f296cd450321::t_519601c65fc3af 106,109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ca468bbc3f8c42fbc685c62806ff971f3bcbbe17",
+  "prompts": {},
+  "sessions": {
+    "s_d7f296cd450321": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "ff7c5685-d40f-4c5b-bf66-3cf3b4cabb86",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "CapQing <honghu.hq@antgroup.com>"
+    }
+  }
+}

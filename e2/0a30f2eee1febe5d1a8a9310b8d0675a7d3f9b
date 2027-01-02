@@ -1,0 +1,22 @@
+apps/frontend-nextgen/test/components/Workspace/WorkflowRunCard/ChatMessageList.workflowRun.test.tsx
+  s_3bdecea1894f33::t_c91b2cc38a3712 139-140,142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "e20a30f2eee1febe5d1a8a9310b8d0675a7d3f9b",
+  "prompts": {},
+  "sessions": {
+    "s_3bdecea1894f33": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "99a942a4-e161-4157-b111-3e0fa0a813f4",
+        "model": "codefuse_official_channel/GLM-5.4-SPOT:glink_domestic"
+      },
+      "human_author": "fengtai <fengtai.xmy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_c91b2cc38a3712": 73
+  }
+}

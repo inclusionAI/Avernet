@@ -1,0 +1,64 @@
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/vm_tests.py
+  s_5087efba5332bf::t_4ce465a2e9625b 220
+  s_5087efba5332bf::t_efbd6e658e2c44 111-114,129-130,148-149,221
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_review_fixes.py
+  s_5087efba5332bf::t_4ce465a2e9625b 43,47
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_tests.py
+  s_5087efba5332bf::t_4ce465a2e9625b 220
+  s_5087efba5332bf::t_f9a7d8dee73498 111-114,129-130,148-149,221
+autocoding/skills/teamclaw-verifier/scripts/verifier/local_light.py
+  s_5087efba5332bf::t_f9a7d8dee73498 45-73
+autocoding/skills/teamclaw-verifier/tests/test_local_light.py
+  s_5087efba5332bf::t_811a0a28c555b4 311-380
+autocoding/skills/teamclaw-verifier/scripts/hold_backfill.py
+  s_5087efba5332bf::t_4ce465a2e9625b 33-34
+  s_5087efba5332bf::t_32dcacaea78ae9 24-32,35-62
+autocoding/skills/teamclaw-verifier/tests/test_review_fixes.py
+  s_5087efba5332bf::t_4ce465a2e9625b 43,47
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/hold_backfill.py
+  s_5087efba5332bf::t_4ce465a2e9625b 31,33-34
+  s_5087efba5332bf::t_b901db7b5d41d2 24-30,32,35-62
+autocoding/skills/teamclaw-verifier/tests/test_merge_input_facts.py
+  s_5087efba5332bf::t_32dcacaea78ae9 1-41
+autocoding/skills/teamclaw-pr-handoff-patrol/SKILL.md
+  s_5087efba5332bf::t_b9e206596cae92 92-93
+autocoding/skills/teamclaw-pr-handoff-patrol/references/merge-input-facts.md
+  s_5087efba5332bf::t_1a9b0fcc19847d 1-17
+autocoding/skills/teamclaw-pr-handoff-patrol/references/vm-funnel.md
+  s_5087efba5332bf::t_6f2f85afc56846 7-8
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/local_light.py
+  s_5087efba5332bf::t_9fc3c615408a82 45-73
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_local_light.py
+  s_5087efba5332bf::t_31bd5772ca6ae1 311-380
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_merge_input_facts.py
+  s_5087efba5332bf::t_97016614a46ab9 1-41
+autocoding/skills/teamclaw-verifier/SKILL.md
+  s_5087efba5332bf::t_b531a19ad2155b 35-36
+autocoding/skills/teamclaw-verifier/references/merge-input-facts.md
+  s_5087efba5332bf::t_378da106705445 1-17
+autocoding/skills/teamclaw-verifier/references/vm-funnel.md
+  s_5087efba5332bf::t_3d50011f8a33b8 7-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "3b26c9106440d8b93356135b19b8367156f424fa",
+  "prompts": {},
+  "sessions": {
+    "s_5087efba5332bf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a274ff-bcc0-72c0-8cfd-073c0911d205",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_32dcacaea78ae9": 1,
+    "t_4ce465a2e9625b": 1,
+    "t_811a0a28c555b4": 1,
+    "t_c1b65b86501d4c": 1,
+    "t_f9a7d8dee73498": 1
+  }
+}

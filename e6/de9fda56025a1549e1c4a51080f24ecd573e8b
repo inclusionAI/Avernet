@@ -1,0 +1,60 @@
+apps/bcs/migrations/README.md
+  s_d0f149fcb5c36e::t_ad62bb03942260 235-239
+apps/bcs/specs/2026-12-07-retire-legacy-friendship/fixtures/legacy-friendship-upgrade/README.md
+  s_d0f149fcb5c36e::t_ad62bb03942260 21-26
+apps/bcs/crates/services/bcs-edge-permission-store/src/edge_grants.rs
+  s_d0f149fcb5c36e::t_ad62bb03942260 315-316
+apps/bcs/scripts/ci/tests/checker_scope_regression.sh
+  s_d0f149fcb5c36e::t_ad62bb03942260 127-135
+apps/gateway/configs/schemas/bcn.openapi.json
+  s_d0f149fcb5c36e::t_ad62bb03942260 1
+apps/bcs/crates/adapters/http/bcs-api-http/tests/boundary_contract.rs
+  s_d0f149fcb5c36e::t_ad62bb03942260 38
+.gitignore
+  s_d0f149fcb5c36e::t_ad62bb03942260 47-48
+apps/bcs/crates/services/bcs-edge-permission-store/CONTEXT.md
+  s_d0f149fcb5c36e::t_ad62bb03942260 207-211,240-243
+apps/bcs/crates/bootstrap/bcs/tests/human_friend_dual_write_integration.rs
+  s_d0f149fcb5c36e::t_ad62bb03942260 1-3,23
+apps/bcs/crates/application/v1/bcs-app-session/src/authorization.rs
+  s_d0f149fcb5c36e::t_ad62bb03942260 399,456-457
+apps/bcs/api-contracts/v1/openapi/friendships.yaml
+  s_d0f149fcb5c36e::t_ad62bb03942260 450,494
+apps/bcs/crates/bootstrap/bcs/tests/integration_friend_cutover.rs
+  s_d0f149fcb5c36e::t_1c61fad9f215bc 326-338,395-416
+apps/bcs/crates/services/bcs-db-migrations/src/migrations/retire_legacy_friendship_tests.rs
+  s_d0f149fcb5c36e::t_884d3032bc857a 599-619
+apps/bcs/crates/services/bcs-edge-permission-store/src/memory.rs
+  s_d0f149fcb5c36e::t_296e601cf46787 632-637
+apps/bcs/crates/services/bcs-edge-permission-store/src/memory_tests.rs
+  s_d0f149fcb5c36e::t_cc00ef6fbfe18a 465-483
+apps/bcs/crates/services/bcs-edge-permission-store/src/requests.rs
+  s_d0f149fcb5c36e::t_8e5c8ec1315591 516-536
+apps/bcs/crates/services/bcs-edge-permission/src/tests/connect_creation_regressions.rs
+  s_d0f149fcb5c36e::t_814546e0918696 183-202
+apps/bcs/crates/tools/bcs-admin/src/migrate_connect_creation_contract.rs
+  s_d0f149fcb5c36e::t_ab8cc308db7b79 113-148
+apps/bcs/crates/tools/bcs-admin/src/migrate_retire_chain_contract.rs
+  s_d0f149fcb5c36e::t_01a033478b5efb 743-756
+apps/bcs/specs/2026-12-07-retire-legacy-friendship/rollback-handoff.md
+  s_d0f149fcb5c36e::t_b7abe90cdba7ce 32-34,65-67,69-77
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e6de9fda56025a1549e1c4a51080f24ecd573e8b",
+  "prompts": {},
+  "sessions": {
+    "s_d0f149fcb5c36e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fd0-1716-7a00-b2f2-6200d6c70636",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ad62bb03942260": 12
+  }
+}

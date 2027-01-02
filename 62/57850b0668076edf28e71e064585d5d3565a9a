@@ -1,0 +1,14 @@
+apps/frontend-nextgen/config/internal/runtime/config.ts
+  h_79ce6ccbd9fd24 47-49,171,173-182
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6257850b0668076edf28e71e064585d5d3565a9a",
+  "prompts": {},
+  "humans": {
+    "h_79ce6ccbd9fd24": {
+      "author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}

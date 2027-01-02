@@ -1,0 +1,19 @@
+apps/backend/src/agentclaw/community/core/evolution_runs/service.py
+  s_c4a675123fccc6::t_447d2280e14895 179
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "085a12671a9b3b1efb54bda382c19ec640bf8d47",
+  "prompts": {},
+  "sessions": {
+    "s_c4a675123fccc6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a279f8-54d5-7082-96dc-848533fb176c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

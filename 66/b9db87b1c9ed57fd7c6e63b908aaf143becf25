@@ -1,0 +1,27 @@
+simulator/modules/storage/README.md
+  s_3412f764dbe03b::t_835ba8b1982c0c 24,28
+simulator/modules/storage/kustomization.yaml
+  s_3412f764dbe03b::t_298a8e01d8f7f3 24
+simulator/modules/storage/sql/agentclawdb-structure.sql
+  s_3412f764dbe03b::t_c92f7f158a4bb3 4766
+simulator/modules/storage/sql/migrations/003_2026-12-16_bcs_checkpoint.sql
+  s_3412f764dbe03b::t_a1fc87b6d0dc65 1-2
+simulator/scripts/tests/test_db_provider.py
+  s_3412f764dbe03b::t_1b4abbdd22a5c1 246-257
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "66b9db87b1c9ed57fd7c6e63b908aaf143becf25",
+  "prompts": {},
+  "sessions": {
+    "s_3412f764dbe03b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278fc-b081-7bb1-9b1c-a6d523b51c3e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

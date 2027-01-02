@@ -1,0 +1,22 @@
+simulator/AGENTS.md
+  h_a129abc57ede46 181,445
+simulator/justfile
+  h_a129abc57ede46 110-112
+simulator/scripts/help.sh
+  h_a129abc57ede46 95-97,273
+simulator/scripts/image/build.sh
+  h_a129abc57ede46 7,758-761,778
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 1768-1804,4926
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4ed0b543659e348934f9f4830137bbb81ab89d05",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

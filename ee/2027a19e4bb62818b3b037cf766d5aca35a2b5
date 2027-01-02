@@ -1,0 +1,43 @@
+apps/backend/src/agentclaw/community/core/evolution_runs/control/README.md
+  s_0c2c33cfe0f596::t_689fa248e4c555 55-77
+apps/backend/src/agentclaw/community/core/evolution_runs/control/cases.py
+  s_0c2c33cfe0f596::t_fea53c51692d6a 6-13,18-19,25,29-32,35
+apps/backend/src/agentclaw/community/core/evolution_runs/control/delivery.py
+  s_0c2c33cfe0f596::t_8153335a26c0a9 10-16,31-59,98-106
+apps/backend/src/agentclaw/community/core/evolution_runs/control/driver.py
+  s_0c2c33cfe0f596::t_3ebb02fd1fe7aa 99,103-107
+apps/backend/src/agentclaw/community/core/evolution_runs/control/submissions.py
+  s_0c2c33cfe0f596::t_0c55da7ed2f6b5 6,23-67,204,218,221-222,224-236,246-252
+apps/backend/src/agentclaw/community/core/evolution_runs/experience_exporter.py
+  s_0c2c33cfe0f596::t_5110e3e4b4a777 11,19,53-56,97-147,238-258
+apps/backend/src/agentclaw/community/core/repository/implementations/bot_message_feedback/repo.py
+  s_0c2c33cfe0f596::t_eef61f5111f7be 4-5,43-64
+apps/backend/src/agentclaw/community/core/repository/protocols/bot_message_feedback.py
+  s_0c2c33cfe0f596::t_86f2771c153267 15-20
+apps/backend/tests/community/core/evolution_runs/test_bot_assets.py
+  s_0c2c33cfe0f596::t_2c606406a2b75e 1-116
+apps/backend/tests/community/core/evolution_runs/test_mounted_http.py
+  s_0c2c33cfe0f596::t_2e070c34a0f520 170,858-907
+apps/evolution/examples/image-strategies/bot-goal-rsi/bot_goal_strategy.py
+  s_0c2c33cfe0f596::t_051cc637a02bc8 17-21,86-133,150-163,227-236,256,264-265,267-282
+apps/evolution/examples/image-strategies/bot-goal-rsi/strategy.json
+  s_0c2c33cfe0f596::t_01c7c033a0a81a 26
+apps/evolution/tests/unit/evolution_strategy/test_bot_goal_rsi_strategy.py
+  s_0c2c33cfe0f596::t_c562d5cfbb507b 8,150-197
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "ee2027a19e4bb62818b3b037cf766d5aca35a2b5",
+  "prompts": {},
+  "sessions": {
+    "s_0c2c33cfe0f596": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28886-39ee-7ab3-b3a3-338a6263cf8c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

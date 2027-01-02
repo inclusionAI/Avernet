@@ -1,0 +1,36 @@
+apps/backend/tests/community/endpoints/test_legacy_resource_reads.py
+  s_42bbb8a8fc72a0::t_4623e0f0b5a9ed 482-483,512-533
+  s_12c2cd87272909::t_c386010e3c5c32 510-511
+apps/backend/src/agentclaw/community/adapters/http/resources/legacy_storage.py
+  s_42bbb8a8fc72a0::t_77d61ae8a7eba6 74-76,78-79
+  s_12c2cd87272909::t_4a64628e615706 82-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "29ce255996228ac113ce704d6b6ffe2ac09d6bec",
+  "prompts": {},
+  "sessions": {
+    "s_12c2cd87272909": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6d2408ea-1f42-44d2-892a-4e33bfefefee",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    },
+    "s_42bbb8a8fc72a0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c1ca9d13-1ea4-4fd7-b262-2f1fd86e8094",
+        "model": "GLM-5.3"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4623e0f0b5a9ed": 1,
+    "t_4a64628e615706": 1,
+    "t_c386010e3c5c32": 1
+  }
+}

@@ -1,0 +1,39 @@
+apps/bcs/crates/services/bcs-fusion/src/core/card_sync.rs
+  s_7285d30f831241::t_1f4da0e0edf00d 182-186,188-192,205-207
+  s_7285d30f831241::t_4fe775400e8ab1 292-301,305-314
+  s_7285d30f831241::t_e748b5026765db 259-264,266,268
+  s_f69fb6629de330::t_45b3b69120cd7a 208,315-316
+apps/bcs/crates/external-clients/bcs-fuse-client/src/lib.rs
+  s_7285d30f831241::t_3a09d5f8ceee0e 94-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ad3cf0ee94cf05155192019599cae56b8ec9aedd",
+  "prompts": {},
+  "sessions": {
+    "s_7285d30f831241": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3027f413-2e33-426a-9885-38b0189d6313",
+        "model": "GLM-5.2"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    },
+    "s_f69fb6629de330": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cb0c-c864-7823-81d5-08d6105206cd",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "avernet-bot <avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1f4da0e0edf00d": 1,
+    "t_3a09d5f8ceee0e": 1,
+    "t_4fe775400e8ab1": 1,
+    "t_998b68058eb455": 1,
+    "t_e748b5026765db": 1
+  }
+}

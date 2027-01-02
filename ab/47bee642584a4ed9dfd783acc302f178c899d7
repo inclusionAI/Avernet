@@ -1,0 +1,30 @@
+apps/backend/src/agentclaw/community/core/devices/services/mcp_device_transport.py
+  s_3665effbd08642::t_3f138ed65c32e9 445-452,466-471
+  s_3665effbd08642::t_cc379c84a94c63 387-395
+apps/backend/tests/community/core/devices/test_mcp_device_transport.py
+  s_3665effbd08642::t_4814d230a263c9 825-848
+  s_3665effbd08642::t_4073af5729bed7 880-892
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ab47bee642584a4ed9dfd783acc302f178c899d7",
+  "prompts": {},
+  "sessions": {
+    "s_3665effbd08642": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "478c4f36-565c-4753-aece-b0dac07cb5dd",
+        "model": "GLM-5.2"
+      },
+      "human_author": "r19-bot <r19-bot@local>"
+    }
+  },
+  "trace_turns": {
+    "t_3f138ed65c32e9": 1,
+    "t_4073af5729bed7": 1,
+    "t_4814d230a263c9": 1,
+    "t_cc379c84a94c63": 1,
+    "t_d9512f3e927cc7": 1
+  }
+}

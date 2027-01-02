@@ -1,0 +1,26 @@
+tests/e2e/test_golden_support.py
+  s_4099a086aa10c2::t_eae737f404678c 221-226,228-229,231-262
+  s_4099a086aa10c2::t_2ff06087957737 227,230
+apps/baas/tests/e2e/contracts/test_openapi_runtime.py
+  s_4099a086aa10c2::t_da328bae20eede 61-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e2cbeef3bc69c2be5c86f8b04b4675245a355033",
+  "prompts": {},
+  "sessions": {
+    "s_4099a086aa10c2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2752a-c5a0-7252-848f-be51cd539cce",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2ff06087957737": 1,
+    "t_eae737f404678c": 1
+  }
+}

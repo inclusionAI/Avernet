@@ -1,0 +1,102 @@
+apps/frontend-nextgen/src/internal/productGuide/config/resolveGuideConfig.ts
+  s_ab7df2b58dcdd9::t_d858c82a4c27bc 38-41
+  s_ab7df2b58dcdd9::t_7745cc712816b6 60
+apps/frontend-nextgen/src/internal/productGuide/config/assistantConfig.ts
+  s_ab7df2b58dcdd9::t_22698ffe404f29 1-47
+apps/frontend-nextgen/src/internal/productGuide/components/GuideAssistantPanel.tsx
+  s_ab7df2b58dcdd9::t_9787cc8d239347 247-251
+  s_ab7df2b58dcdd9::t_11ddf4f01b9e1c 206
+  s_ab7df2b58dcdd9::t_86d1195ca9d58d 126
+  s_ab7df2b58dcdd9::t_b477fbb05123e2 75
+  s_ab7df2b58dcdd9::t_a1a5bc2537574d 16,19
+apps/frontend-nextgen/docs/ops/yuyan-assistant-config.md
+  s_ab7df2b58dcdd9::t_563d105f19248a 14-21
+  s_ab7df2b58dcdd9::t_70a164df03fd57 1-13,22-554
+apps/frontend-nextgen/test/internal/productGuide/GuideAssistantPanel.test.tsx
+  s_ab7df2b58dcdd9::t_500b1183aab8d7 36-43
+apps/frontend-nextgen/src/internal/productGuide/assistantConfigService.ts
+  s_ab7df2b58dcdd9::t_47681e31275f37 1-76
+apps/frontend-nextgen/src/internal/help/yuyanEnv.ts
+  s_ab7df2b58dcdd9::t_ba62b003507a63 1-26
+apps/frontend-nextgen/src/internal/productGuide/productGuideStore.ts
+  s_ab7df2b58dcdd9::t_4366d74efa87ae 86-87
+  s_ab7df2b58dcdd9::t_9ec3b67fb06ab8 8-9,12-13,29-30,45-46
+  s_ab7df2b58dcdd9::t_8caf509cb247a5 62
+apps/frontend-nextgen/src/internal/productGuide/components/WelcomeGuideModal.tsx
+  s_ab7df2b58dcdd9::t_bb6d508b02acbb 23,25,39,41-44
+apps/frontend-nextgen/src/internal/productGuide/productGuideService.ts
+  s_ab7df2b58dcdd9::t_5371dced8516ca 3-6,9
+  s_ab7df2b58dcdd9::t_88b07d55c3b61d 23-26,38-44
+  s_ab7df2b58dcdd9::t_cdbad9f499b682 45
+apps/frontend-nextgen/src/internal/productGuide/components/ProductGuideOverlay.tsx
+  s_ab7df2b58dcdd9::t_9735c2553fc2bf 5-6,8-9,14-27
+apps/frontend-nextgen/src/internal/productGuide/index.ts
+  s_ab7df2b58dcdd9::t_c605efb32ebe4b 7-9
+apps/frontend-nextgen/test/internal/productGuide/WelcomeGuideModal.test.tsx
+  s_ab7df2b58dcdd9::t_a2a03031a0665e 24-26,30-37,43
+apps/frontend-nextgen/test/internal/help/releaseNoteService.test.ts
+  s_ab7df2b58dcdd9::t_19979dac2b4179 11-13,18
+  s_ab7df2b58dcdd9::t_9f94a09530229b 14-17
+  s_ab7df2b58dcdd9::t_06204dc92e65f7 78-112
+apps/frontend-nextgen/src/internal/help/releaseNoteService.ts
+  s_ab7df2b58dcdd9::t_e927310aa6db7b 1-2,9-10
+apps/frontend-nextgen/src/internal/productGuide/components/GuidedTour.tsx
+  s_ab7df2b58dcdd9::t_6f93a43cec6582 81
+  s_ab7df2b58dcdd9::t_cbe2856008c8d9 39
+apps/frontend-nextgen/test/internal/productGuide/assistantConfigService.test.ts
+  s_ab7df2b58dcdd9::t_2712a9cb39f32c 1-143
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "6b9babc35432acd4b0dcc751988bde7eb1afa31b",
+  "prompts": {},
+  "sessions": {
+    "s_ab7df2b58dcdd9": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "6bef3bbf-0969-4c55-81b1-88e7c4fbbfb0",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_06204dc92e65f7": 4,
+    "t_11ddf4f01b9e1c": 10,
+    "t_19979dac2b4179": 4,
+    "t_22698ffe404f29": 10,
+    "t_2712a9cb39f32c": 10,
+    "t_29390198f5f94f": 4,
+    "t_32c06dd023e4b7": 10,
+    "t_4366d74efa87ae": 10,
+    "t_46c4864882afe6": 4,
+    "t_47681e31275f37": 10,
+    "t_500b1183aab8d7": 10,
+    "t_5371dced8516ca": 10,
+    "t_563d105f19248a": 11,
+    "t_588319193894eb": 4,
+    "t_6f93a43cec6582": 10,
+    "t_70a164df03fd57": 9,
+    "t_7745cc712816b6": 10,
+    "t_86d1195ca9d58d": 10,
+    "t_88b07d55c3b61d": 10,
+    "t_8caf509cb247a5": 10,
+    "t_9735c2553fc2bf": 10,
+    "t_9787cc8d239347": 10,
+    "t_9ec3b67fb06ab8": 10,
+    "t_9f94a09530229b": 4,
+    "t_a1a5bc2537574d": 10,
+    "t_a2a03031a0665e": 10,
+    "t_a643f1877b1618": 4,
+    "t_b477fbb05123e2": 10,
+    "t_ba62b003507a63": 10,
+    "t_bb6d508b02acbb": 10,
+    "t_c605efb32ebe4b": 10,
+    "t_c6f3c5682f1d61": 10,
+    "t_cbe2856008c8d9": 10,
+    "t_d858c82a4c27bc": 10,
+    "t_e049a92907dc2a": 4,
+    "t_e927310aa6db7b": 10
+  }
+}

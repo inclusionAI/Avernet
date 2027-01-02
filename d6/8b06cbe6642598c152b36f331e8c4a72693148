@@ -1,0 +1,14 @@
+apps/bcs-internal/.aci/bcs-pre-deploy-coverage.aci.yml
+  h_63fb2d0a97db37 7-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d68b06cbe6642598c152b36f331e8c4a72693148",
+  "prompts": {},
+  "humans": {
+    "h_63fb2d0a97db37": {
+      "author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}

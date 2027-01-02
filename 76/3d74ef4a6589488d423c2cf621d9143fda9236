@@ -1,0 +1,19 @@
+docs/create-bot-flow.md
+  s_d3a4a94bb80e44::t_3820105763cbf2 134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "763d74ef4a6589488d423c2cf621d9143fda9236",
+  "prompts": {},
+  "sessions": {
+    "s_d3a4a94bb80e44": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "03ca528c-9062-46a0-ba7d-ae189f8cd6df",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

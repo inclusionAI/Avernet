@@ -1,0 +1,60 @@
+apps/backend/docs/arch/generated/dependents.md
+  h_7a798d84ef6599 238
+apps/backend/src/agentclaw/community/adapters/http/app.py
+  h_7a798d84ef6599 990-991
+apps/backend/src/agentclaw/community/adapters/http/evolution_external.py
+  h_7a798d84ef6599 1-104
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/evolution.py
+  h_7a798d84ef6599 18,24-34,173-178,244-246,301-308
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/evolution_offline.py
+  h_7a798d84ef6599 46,56,127-129
+apps/backend/src/agentclaw/community/core/evolution_bindings/clawevolve.py
+  h_7a798d84ef6599 1-56
+apps/backend/src/agentclaw/community/core/evolution_bindings/protocols.py
+  h_7a798d84ef6599 25-26
+apps/backend/src/agentclaw/community/core/evolution_bindings/service.py
+  h_7a798d84ef6599 13,15,48-49,57-77
+apps/backend/src/agentclaw/community/core/evolution_runs/README.md
+  h_7a798d84ef6599 27,34-51
+apps/backend/src/agentclaw/community/core/evolution_runs/protocols.py
+  h_7a798d84ef6599 71-72
+apps/backend/src/agentclaw/community/core/evolution_runs/service.py
+  h_7a798d84ef6599 24,29-44,70-81,92-134,278-296,380-385
+apps/backend/src/agentclaw/community/di/evolution_control_config.py
+  h_7a798d84ef6599 55-73,75,77-81,116-123,126,142-151,156-165
+apps/backend/src/agentclaw/community/di/evolution_dispatch.py
+  h_7a798d84ef6599 28,100,141-147
+apps/backend/tests/community/contracts/test_evolution_clawevolve.py
+  h_7a798d84ef6599 1-172
+apps/evolution/src/avernet_evolution/plugins/offline_step.py
+  h_7a798d84ef6599 26-46
+apps/evolverun/clawweb/public/modules/clawevolve/server/routes/__tests__/evolve.test.ts
+  h_7a798d84ef6599 26,77-81,799-813
+apps/evolverun/clawweb/public/modules/clawevolve/server/routes/evolve.ts
+  h_7a798d84ef6599 1,2169-2232,2741-2742,2831-2851,2892-2907,2910-2914,2916,3751,4686
+apps/evolverun/clawweb/public/modules/clawevolve/server/services/evolve/__tests__/rsi-result.test.ts
+  h_7a798d84ef6599 1-29
+apps/evolverun/clawweb/public/modules/clawevolve/server/services/evolve/__tests__/rsi-sync.test.ts
+  h_7a798d84ef6599 1-47
+apps/evolverun/clawweb/public/modules/clawevolve/server/services/evolve/rsi-result.ts
+  h_7a798d84ef6599 1-28
+apps/evolverun/clawweb/public/modules/clawevolve/server/services/evolve/rsi-sync.ts
+  h_7a798d84ef6599 1-72
+apps/frontend-nextgen/src/components/rsi/RsiPanel.tsx
+  h_7a798d84ef6599 44-46,227-232,247,268,271-276,285,309-311
+apps/frontend-nextgen/src/components/rsi/RsiRunDetails.tsx
+  h_7a798d84ef6599 34-35
+apps/frontend-nextgen/test/components/rsi/RsiPanel.test.tsx
+  h_7a798d84ef6599 166-182
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "a4b4887707a6dd331ffb4ec46df977b4dc778fbf",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

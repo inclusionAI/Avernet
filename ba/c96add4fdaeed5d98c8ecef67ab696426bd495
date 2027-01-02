@@ -1,0 +1,22 @@
+tests/e2e/avernet_e2e/golden.py
+  s_e7bb78cc724c37::t_81a62aa2b51464 1-92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "bac96add4fdaeed5d98c8ecef67ab696426bd495",
+  "prompts": {},
+  "sessions": {
+    "s_e7bb78cc724c37": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27589-5381-71f3-9d6c-4e2c2142a327",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7bf6182d59b519": 1
+  }
+}

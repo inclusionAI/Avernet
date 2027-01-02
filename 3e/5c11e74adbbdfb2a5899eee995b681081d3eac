@@ -1,0 +1,26 @@
+apps/bcs/crates/plugin-api/bcs-db-api/tests/duplicate_key_and_rollback_not_retried.rs
+  s_38481255eff7d2::t_592ebbc1b61ebb 48-67
+apps/bcs/crates/plugin-api/bcs-db-api/src/lib.rs
+  s_38481255eff7d2::t_4588e062b5a023 154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3e5c11e74adbbdfb2a5899eee995b681081d3eac",
+  "prompts": {},
+  "sessions": {
+    "s_38481255eff7d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c58edacb-16cf-40e6-9285-216768a47e9f",
+        "model": "GLM-5.2"
+      },
+      "human_author": "r19-bot <r19-bot@local>"
+    }
+  },
+  "trace_turns": {
+    "t_18588b534b3563": 1,
+    "t_4588e062b5a023": 1,
+    "t_592ebbc1b61ebb": 1
+  }
+}

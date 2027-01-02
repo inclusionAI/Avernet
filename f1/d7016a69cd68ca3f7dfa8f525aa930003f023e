@@ -1,0 +1,24 @@
+apps/backend/tests/e2e/legacy/skill_support.py
+  s_3aba18e9f5a8b3::t_e46d445c389fe9 60-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f1d7016a69cd68ca3f7dfa8f525aa930003f023e",
+  "prompts": {},
+  "sessions": {
+    "s_3aba18e9f5a8b3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27aaf-364e-7df0-af1d-12f6c510734c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_6c4550e613cb5c": 1,
+    "t_a74ab4321bc2dd": 1,
+    "t_e46d445c389fe9": 1
+  }
+}

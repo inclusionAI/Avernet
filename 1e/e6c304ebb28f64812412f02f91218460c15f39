@@ -1,0 +1,23 @@
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/cli.rs
+  s_64a7c1d7255982::t_a47447934dca31 86-89,136-165,167-179,181-246
+  s_64a7c1d7255982::t_76f3c6c720b6da 166,180
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/shutdown.rs
+  s_64a7c1d7255982::t_76f3c6c720b6da 90
+  s_64a7c1d7255982::t_a47447934dca31 68-89,91-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "1ee6c304ebb28f64812412f02f91218460c15f39",
+  "prompts": {},
+  "sessions": {
+    "s_64a7c1d7255982": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21302-a515-7f10-8bae-1a51fe8e47d1",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+apps/frontend-nextgen/src/capabilities/defaultCapabilities.ts
+  h_79ce6ccbd9fd24 382-383
+apps/frontend-nextgen/src/capabilities/types.ts
+  h_79ce6ccbd9fd24 965-972
+apps/frontend-nextgen/src/extensions/collab.ts
+  h_79ce6ccbd9fd24 54-56
+apps/frontend-nextgen/src/hooks/useBotGrantReconciliation.ts
+  h_79ce6ccbd9fd24 1,15-17
+apps/frontend-nextgen/test/extensions/collab.test.ts
+  h_79ce6ccbd9fd24 33-38
+apps/frontend-nextgen/test/hooks/useBotGrantReconciliation.test.tsx
+  h_79ce6ccbd9fd24 2,36-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "87f4a2a92aa475d7daf3399b2df90fa01b963ad6",
+  "prompts": {},
+  "humans": {
+    "h_79ce6ccbd9fd24": {
+      "author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+apps/backend/tests/community/endpoints/test_session_lock_router.py
+  s_fd3b10fda4aae0::t_7fb12773af16f6 33,42,541-559
+  s_fd3b10fda4aae0::t_05bb123775b0c5 16
+apps/backend/src/agentclaw/community/adapters/http/bot_collaborator/session_lock_router.py
+  s_fd3b10fda4aae0::t_6e1d499bf7b469 13,23,49-50,80-81,109-110,142-143
+apps/backend/src/agentclaw/community/core/bot_collaborator/services/collaborator_lock_service.py
+  s_fd3b10fda4aae0::t_0a7ebb008dd4ff 10,355-366,380,419,441,460
+apps/backend/tests/community/core/bot_collaborator/test_collaborator_lock_service.py
+  s_fd3b10fda4aae0::t_5ee60856575537 12,34,36,172,274,302,408,416,694-712
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "a3848939cecd7267563a442d775b5bbb6a96f831",
+  "prompts": {},
+  "sessions": {
+    "s_fd3b10fda4aae0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c079-5e10-7610-9627-6dbbae338f09",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7fb12773af16f6": 10
+  }
+}

@@ -1,0 +1,39 @@
+apps/backend/src/agentclaw/community/core/evolution_runs/control/README.md
+  s_8b3ca3c9fb8d43::t_5b4776459f3fd7 275-279,525-533
+apps/backend/src/agentclaw/community/core/evolution_runs/control/agent_relay.py
+  s_8b3ca3c9fb8d43::t_7cd515b994d2da 202-205
+apps/backend/src/agentclaw/community/core/evolution_runs/control/receipts.py
+  s_8b3ca3c9fb8d43::t_3973aba7621595 147-148,159-165,174-177,179-186,188
+apps/backend/src/agentclaw/community/core/evolution_runs/control/service.py
+  s_8b3ca3c9fb8d43::t_2a00dfc7a7876f 399
+apps/backend/src/agentclaw/community/core/evolution_runs/control/views.py
+  s_8b3ca3c9fb8d43::t_5b144a2be36d80 86-108,110-113
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_run_coordinator.py
+  s_8b3ca3c9fb8d43::t_670bd74cd3bb9b 245-248
+apps/backend/tests/community/core/evolution_runs/test_bot_catalog_http.py
+  s_8b3ca3c9fb8d43::t_30da831db5dc53 337-347
+apps/backend/tests/community/core/evolution_runs/test_legacy_paired.py
+  s_8b3ca3c9fb8d43::t_d1a95d8ff5e180 86-99,167-182,190-215,218
+apps/backend/tests/community/core/evolution_runs/test_strategy_relay_contract.py
+  s_8b3ca3c9fb8d43::t_bdcaba18da06e5 289-332
+apps/evolution/src/avernet_evolution/core/evolution_strategy/local_v2.py
+  s_8b3ca3c9fb8d43::t_f5b9adb58d1489 277-278
+apps/evolution/tests/unit/evolution_strategy/test_local.py
+  s_8b3ca3c9fb8d43::t_f9df42fc6c3d0d 262-284
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "8e90e6f7cc6d5cf23387022a48a1c28cccb7934a",
+  "prompts": {},
+  "sessions": {
+    "s_8b3ca3c9fb8d43": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a632-9c45-7cf3-a64a-7cb175bae95e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

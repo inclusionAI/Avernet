@@ -1,0 +1,21 @@
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_980f88dc417414::t_e605befaa67bb3 66
+apps/backend/tests/e2e/test_knowledge_search.py
+  s_980f88dc417414::t_849101e15a02d8 1-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "6a5269e4456305180eceb2467e8ddaa5dc5b3f1e",
+  "prompts": {},
+  "sessions": {
+    "s_980f88dc417414": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2967e-7078-7e30-90f8-9c830a6ee48c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "qiaoyifan <28057829+qiaoyifan@users.noreply.github.com>"
+    }
+  }
+}

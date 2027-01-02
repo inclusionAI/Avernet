@@ -1,0 +1,41 @@
+apps/backend/tests/community/knowledge_management/test_auto_authorization_recovery.py
+  s_beda41716b791c::t_c0c58c296b8ba8 128,130-135,137,139,143,147-148,151-222,229-230
+  s_beda41716b791c::t_36439d818fce2e 125-127,129,136,138,140-142,144-146,149-150,223-228,231-238
+apps/backend/src/agentclaw/community/core/knowledge_management/README.md
+  s_beda41716b791c::t_583f1b826a8144 238-239
+  s_beda41716b791c::t_4df792a852bb37 235-237
+  s_beda41716b791c::t_9f77a52e9bde48 18,240-244
+apps/backend/src/agentclaw/community/api/README.md
+  s_beda41716b791c::t_0889f593440406 108,161
+apps/backend/src/agentclaw/community/api/knowledge_automation_service.py
+  s_beda41716b791c::t_2bd10a00d77189 1,3-5,7
+apps/backend/src/agentclaw/community/core/knowledge_management/automation/contracts.py
+  s_beda41716b791c::t_a256277c215845 1-22
+apps/backend/src/agentclaw/community/core/knowledge_management/automation/executor.py
+  s_beda41716b791c::t_2f922dad1718c8 7,81-85,108-121
+apps/backend/src/agentclaw/community/core/knowledge_management/automation/policy.py
+  s_beda41716b791c::t_ce52e19c46817c 3-5,10
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/mutations.py
+  s_beda41716b791c::t_f819407c0459e3 158-164
+apps/backend/tests/community/architecture/test_service_api_conformance.py
+  s_beda41716b791c::t_447ea01780ba1a 489-496,499
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "36c15c14536fde26f35c9499afb6c6cea4b13b82",
+  "prompts": {},
+  "sessions": {
+    "s_beda41716b791c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a96-3e0a-79c2-87ae-59af5a50eb65",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "qiaoyifan <28057829+qiaoyifan@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_9baa2bf00c0f90": 8
+  }
+}

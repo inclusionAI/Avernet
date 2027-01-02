@@ -1,0 +1,24 @@
+apps/bcs/crates/services/bcs-bot-store/tests/support/streaming_regressions.rs
+  s_55e8352393a620::t_9e0200ec2ffe8c 100,115,132,143,171,174,188,195,213,230,252,331
+apps/bcs/crates/services/bcs-bot-store/tests/conformance_bot_repo.rs
+  s_55e8352393a620::t_9e0200ec2ffe8c 17-20,39,80,123,174,223,352,419,445,511,561,576,594,611,638,702,779
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "5365093216e69264135da6322d46cebfba128ab0",
+  "prompts": {},
+  "sessions": {
+    "s_55e8352393a620": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c6ed-9416-7681-b508-094fd6a0e1a3",
+        "model": "DeepSeek-V4.1-Flash-1214"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_9e0200ec2ffe8c": 9
+  }
+}

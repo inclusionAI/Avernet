@@ -1,0 +1,26 @@
+apps/bcs-internal/specs/2026-11-28-direct-a2a-assembly/plan.md
+  s_e721af861a1ecd::t_1ea9d3e3ba8f6a 138-147
+  s_e721af861a1ecd::t_fc0338e57ffb2f 10-11,22-24,39,128-137
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/README.md
+  s_e721af861a1ecd::t_955780060e4380 10-16
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  s_e721af861a1ecd::t_ad2d16427af959 55-56,60-61,65-67,69,84,198,202-212,217-222,241
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/tests/dev_process.rs
+  s_e721af861a1ecd::t_4bfe87c2eb3aa0 78-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "238e817a3787ad1d714e9ce61b85143eeae2455a",
+  "prompts": {},
+  "sessions": {
+    "s_e721af861a1ecd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a222b3-3c62-76c0-bfa0-509979c59b97",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

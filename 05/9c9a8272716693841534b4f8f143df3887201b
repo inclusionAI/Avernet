@@ -1,0 +1,46 @@
+apps/baas/src/secbaas/community/adapters/web/routers/a2a/route_registrar.py
+  s_d09aece7bd0e2f::t_37a7514b1d91cb 6
+apps/baas/tests/unit/core/service/a2a/test_http_target_resolver.py
+  s_d09aece7bd0e2f::t_1de7fe94b13e77 177-179
+apps/baas/tests/unit/adapters/web/routers/a2a/test_auth.py
+  s_d09aece7bd0e2f::t_1de7fe94b13e77 88-90
+apps/baas/tests/community/service/bot_run/test_bot_a2a_client.py
+  s_d09aece7bd0e2f::t_1de7fe94b13e77 2844-2846
+apps/baas/tests/architecture/test_logger_usage.py
+  s_d09aece7bd0e2f::t_25aca5f2c407ee 89-90
+apps/baas/tests/architecture/architecture-baseline.json
+  s_d09aece7bd0e2f::t_c79f98d7d4fdda 185-187
+  s_d09aece7bd0e2f::t_e875aaa9e6b463 71
+apps/baas/tests/unit/core/service/a2a/test_a2a_domain.py
+  s_d09aece7bd0e2f::t_1de7fe94b13e77 504-508
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "059c9a8272716693841534b4f8f143df3887201b",
+  "prompts": {},
+  "sessions": {
+    "s_d09aece7bd0e2f": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "c3f5f781-e123-491c-8a41-ee5af9b2f976",
+        "model": "DeepSeek-V4.1-Flash-1214"
+      },
+      "human_author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1de7fe94b13e77": 4,
+    "t_25aca5f2c407ee": 4,
+    "t_36215d884d1bb9": 4,
+    "t_37a7514b1d91cb": 4,
+    "t_5650a797e20a65": 4,
+    "t_8ff0a945bf1e6c": 5,
+    "t_9ad971e7cfde81": 4,
+    "t_a0399b7609a50c": 4,
+    "t_a08dea331797e6": 4,
+    "t_c79f98d7d4fdda": 5,
+    "t_d4258af3145611": 4,
+    "t_e875aaa9e6b463": 4
+  }
+}

@@ -1,0 +1,32 @@
+apps/bcs/crates/services/bcs-bot-store/tests/conformance_agent_registration.rs
+  s_acb09e0168a108::t_69e68c6edb10c2 88
+  s_acb09e0168a108::t_9351f347f1ada4 1,18,41,85-86,89,93,95-100,103-112,166,169,172-175,188-191
+  s_acb09e0168a108::t_9cd255a5812917 25
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/agent_bots.rs
+  s_acb09e0168a108::t_e6ce14ecbe4877 12-13,21,31-32
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/agent_registration.rs
+  s_acb09e0168a108::t_1c4266f8b07b37 4,23-28,32-34,36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "9c9f10bbdb8f41b1001a5f32b02bed07656e6808",
+  "prompts": {},
+  "sessions": {
+    "s_acb09e0168a108": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "b2bf6cdc-13e2-46bc-96c3-118dbab9fe20",
+        "model": "gemini-4-neon-high"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1c4266f8b07b37": 2,
+    "t_69e68c6edb10c2": 2,
+    "t_9351f347f1ada4": 2,
+    "t_9cd255a5812917": 2,
+    "t_e6ce14ecbe4877": 2
+  }
+}

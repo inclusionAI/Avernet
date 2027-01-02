@@ -1,0 +1,34 @@
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/DetailHeader.tsx
+  s_76a4a530addbcb::t_db68f9be40427e 7
+  s_76a4a530addbcb::t_3108806f9f5e8e 75-93
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatPanelHeader.tsx
+  s_76a4a530addbcb::t_17c9f94ea07e52 1-220
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatPanel.tsx
+  s_76a4a530addbcb::t_dd732ef6a4cc19 47
+  s_76a4a530addbcb::t_222154ac42043d 7
+  s_76a4a530addbcb::t_5537b24d30c82e 331-338,342-368
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "e6033b7b42867d2fd220a90d5651a1875b00f016",
+  "prompts": {},
+  "sessions": {
+    "s_76a4a530addbcb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c10c1a4c-8505-4900-a9a6-7191432d2b68",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_17c9f94ea07e52": 2,
+    "t_222154ac42043d": 2,
+    "t_3108806f9f5e8e": 2,
+    "t_5537b24d30c82e": 2,
+    "t_db68f9be40427e": 2,
+    "t_dd732ef6a4cc19": 2
+  }
+}

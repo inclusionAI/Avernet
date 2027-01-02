@@ -1,0 +1,24 @@
+apps/backend/tests/community/plugins/prod/test_baas_device_filesystem.py
+  s_17385afce60834::t_f582b979b7172c 1558-1565
+  s_17385afce60834::t_14f4fa1030a25b 1584-1662
+  s_17385afce60834::t_14eb6dc8bc16f0 1527-1537
+apps/backend/src/agentclaw/community/core/devices/services/baas_device_filesystem.py
+  s_17385afce60834::t_4d283e8db13231 297-298,309-333
+  s_17385afce60834::t_df43a310f0cd5d 732-749
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "add874ffe209f1a3bcd1d578023a7ed172f9859b",
+  "prompts": {},
+  "sessions": {
+    "s_17385afce60834": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d6829496-44d7-45f6-9a46-0029e0b1f668",
+        "model": "GLM-5.2"
+      },
+      "human_author": null
+    }
+  }
+}

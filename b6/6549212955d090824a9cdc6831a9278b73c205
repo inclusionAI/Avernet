@@ -1,0 +1,66 @@
+apps/bcs/crates/services/bcs-bot-store/tests/conformance_agent_registration.rs
+  s_0f26f9ada4ee2b::t_e41c5eb1ee2716 196-283
+  s_0f26f9ada4ee2b::t_641373d3666ada 195
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/bot_repo_port.rs
+  s_0f26f9ada4ee2b::t_6522a8c14c7f00 125-126,129-134
+apps/bcs/crates/services/bcs-bot/tests/agent_code_column_lookup.rs
+  s_0f26f9ada4ee2b::t_6aa43962a571db 249-258,260-404
+  s_0f26f9ada4ee2b::t_87d683c6a3e9e4 259
+apps/bcs/crates/bootstrap/bcs/tests/e2e_ensure_agent_code_preservation.rs
+  s_0f26f9ada4ee2b::t_7496359e79c6c8 195-201,206,209,212,215-216,218,229-232,234-240,248,251-254,256-275
+  s_0f26f9ada4ee2b::t_d752fe6e46c5d7 1-194,202-205,207-208,210-211,213-214,217,219-228,233,241-247,249-250,255,276-310,322-656
+  s_0f26f9ada4ee2b::t_ebb841acaa618c 311-321
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/actor_ops.rs
+  s_0f26f9ada4ee2b::t_a9c7f0eb0b79a7 47-59,96-98,144-153,192-193
+  s_3ce2675c11cd8a::t_5fc277868d6bbf 194
+apps/bcs/crates/services/bcs-bot/src/application/onboarding_tests/ownership.rs
+  s_0f26f9ada4ee2b::t_27f6108a1120cd 175-212
+  s_0f26f9ada4ee2b::t_07b29108b9a829 174
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/registry_storage.rs
+  s_0f26f9ada4ee2b::t_cf35fe6c8caf1c 74-77,180-183,186-191,193-194,196-209
+apps/bcs/crates/services/bcs-bot/src/application/onboarding.rs
+  s_0f26f9ada4ee2b::t_792e1b6f2f08b0 314-316
+apps/bcs/crates/services/bcs-bot-store/CONTEXT.md
+  s_0f26f9ada4ee2b::t_27bbe82ca5b3ae 30-34
+apps/bcs/docs/agent-code-column-lookup-rollout.md
+  s_0f26f9ada4ee2b::t_8319d66cccf2ef 248-250
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "b66549212955d090824a9cdc6831a9278b73c205",
+  "prompts": {},
+  "sessions": {
+    "s_0f26f9ada4ee2b": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "aee91768-1a61-48a4-8b69-15cd41e4541e",
+        "model": "gemini-4-neon-high"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    },
+    "s_3ce2675c11cd8a": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "d0b5a093-1196-4ab1-a4ab-2b67959df353",
+        "model": "gemini-4-hydrogen-tiered-high"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_27bbe82ca5b3ae": 1,
+    "t_27f6108a1120cd": 1,
+    "t_6522a8c14c7f00": 1,
+    "t_6aa43962a571db": 1,
+    "t_7496359e79c6c8": 1,
+    "t_792e1b6f2f08b0": 1,
+    "t_8319d66cccf2ef": 1,
+    "t_87d683c6a3e9e4": 1,
+    "t_a9c7f0eb0b79a7": 1,
+    "t_cf35fe6c8caf1c": 1,
+    "t_d752fe6e46c5d7": 1,
+    "t_e41c5eb1ee2716": 1,
+    "t_ebb841acaa618c": 1
+  }
+}

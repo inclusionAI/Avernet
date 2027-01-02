@@ -1,0 +1,40 @@
+apps/bcs/migrations/mysql/056_event_scope_epoch_backfill.sql
+  s_771d341cb03f95::t_1d77a6481aa215 14-38
+apps/bcs/crates/services/bcs-event-store/src/transaction_plan.rs
+  s_771d341cb03f95::t_658722c4e4e48b 811-854
+apps/bcs/migrations/sqlite/052_event_scope_epoch_backfill.sql
+  s_771d341cb03f95::t_5817a8b3f8f141 6-12
+apps/bcs/crates/services/bcs-group-store/src/store_tests.rs
+  s_771d341cb03f95::t_f63eb71c8050d3 398-432,434,453-455,457-463
+  s_771d341cb03f95::t_f673cd4074da08 393-397,433,435-452,456,464-465
+  s_771d341cb03f95::t_6228479e939957 392
+apps/bcs/crates/services/bcs-event-store/src/lib.rs
+  s_771d341cb03f95::t_293b4664ba054c 16-17
+apps/bcs/crates/services/bcs-group-store/src/store_dm.rs
+  s_771d341cb03f95::t_1904a579836a60 158-167,170
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3c1db9c7abf9c74d4861d0536f9ab146a2a88412",
+  "prompts": {},
+  "sessions": {
+    "s_771d341cb03f95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3ff356e0-142a-4567-8153-17c465f9c244",
+        "model": "GLM-5.2"
+      },
+      "human_author": "r19-bot <r19-bot@local>"
+    }
+  },
+  "trace_turns": {
+    "t_1904a579836a60": 1,
+    "t_1d77a6481aa215": 1,
+    "t_293b4664ba054c": 1,
+    "t_5817a8b3f8f141": 1,
+    "t_658722c4e4e48b": 1,
+    "t_f63eb71c8050d3": 1,
+    "t_f673cd4074da08": 1
+  }
+}

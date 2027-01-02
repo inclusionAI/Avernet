@@ -1,0 +1,45 @@
+apps/bcs-internal/Cargo.lock
+  s_7b8661dea6ce2f::t_8d9a0d599216e2 2284-2297,2566
+apps/bcs-internal/Cargo.toml
+  s_126622014de225::t_0ece8a79d0a633 31,191-192
+apps/bcs-internal/bcn-configs/README.md
+  s_7b8661dea6ce2f::t_61fc2c9a30b0f2 17-26
+apps/bcs-internal/bcn-configs/fuse-card-sofarpc.toml
+  s_7b8661dea6ce2f::t_93ef16be740015 1-9
+apps/bcs-internal/configs/fuse-card-sofarpc.toml
+  s_7b8661dea6ce2f::t_bc1ba3ec2dd953 1-9
+apps/bcs-internal/crates/bootstrap/bcs-internal/Cargo.toml
+  s_126622014de225::t_7f6ff4c80513cb 18-19
+apps/bcs-internal/crates/bootstrap/bcs-internal/src/a2a_sdk_tests.rs
+  s_7b8661dea6ce2f::t_670b8bc18a830d 317
+apps/bcs-internal/crates/bootstrap/bcs-internal/src/main.rs
+  s_7b8661dea6ce2f::t_dcdf75c6bfde5b 15,80,89,91-106,160-162,198,239-248,301,318,331-364
+apps/bcs-internal/crates/external-clients/bcs-fuse-card-sofarpc/Cargo.toml
+  s_7b8661dea6ce2f::t_59a46a697bbc2f 1-21
+apps/bcs-internal/crates/external-clients/bcs-fuse-card-sofarpc/src/lib.rs
+  s_7b8661dea6ce2f::t_5389cd5a4f9e0a 1-227
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "25a18f0845295b6c3bed6255e8b89dd36f71d1e8",
+  "prompts": {},
+  "sessions": {
+    "s_126622014de225": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ce9-855b-71a1-9df6-0731fc92e405",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "仰望 <lifang.shen@antgroup.com>"
+    },
+    "s_7b8661dea6ce2f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27a5f-8aed-7f10-b6de-f3387fc4754b",
+        "model": "gpt-6-sol"
+      },
+      "human_author": "仰望 <lifang.shen@antgroup.com>"
+    }
+  }
+}

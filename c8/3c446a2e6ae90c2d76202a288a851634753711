@@ -1,0 +1,39 @@
+apps/bcsfuse/docs/architecture/alipay-ard-search.md
+  s_daf638e773a322::t_7c644359d044d6 1,5-6,9,70-91
+apps/bcsfuse/docs/diagnostics/README.md
+  s_daf638e773a322::t_ac1f779ee9f346 13
+apps/bcsfuse/docs/flows/README.md
+  s_daf638e773a322::t_c8da1e932ce413 9
+apps/bcsfuse/internal/bcsfuse_internal/bootstrap/zbcsfuse.py
+  s_daf638e773a322::t_8a51bdc574d553 19-20,138,151,238,246,269-273,276-278
+apps/bcsfuse/internal/zbcsfuse_internal/adapters/ard_http.py
+  s_daf638e773a322::t_587544060122ac 23-35,44,52,58,61,63,69-71,81,83,100-139
+apps/bcsfuse/internal/zbcsfuse_internal/application/card_lookup.py
+  s_daf638e773a322::t_4b2baef1bd3d33 1-70
+apps/bcsfuse/internal/zbcsfuse_internal/providers/bcn_card_reader.py
+  s_daf638e773a322::t_5cfd3e5948983e 1-41
+apps/bcsfuse/internal/zbcsfuse_internal/providers/bcn_relations.py
+  s_daf638e773a322::t_bbd00c58c8a6f4 20,23
+apps/bcsfuse/tests/alipay/test_ard_card_lookup.py
+  s_daf638e773a322::t_50482a98adef11 1-169
+apps/bcsfuse/tests/alipay/test_ard_search.py
+  s_daf638e773a322::t_b415a30e9585ee 59-61,76
+apps/bcsfuse/tests/alipay/test_bcn_relations.py
+  s_daf638e773a322::t_0a80b8f456e4b0 96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c83c446a2e6ae90c2d76202a288a851634753711",
+  "prompts": {},
+  "sessions": {
+    "s_daf638e773a322": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2181a-8afc-7cf1-b1aa-4a41ae1828ab",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,58 @@
+apps/backend/tests/community/core/devices/services/test_device_service_router.py
+  s_dd05d582942db9::t_3642e5dafff64f 135-148
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/copy.py
+  s_dd05d582942db9::t_3642e5dafff64f 66,292
+apps/backend/tests/community/core/bot_inventory/services/test_bot_inventory_service.py
+  s_dd05d582942db9::t_3642e5dafff64f 1033-1047
+  s_dd05d582942db9::t_de4be4ea767c58 1032
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/router_listings.py
+  s_dd05d582942db9::t_3642e5dafff64f 365
+apps/backend/src/agentclaw/community/core/bot_inventory/services/bot_inventory_service.py
+  s_dd05d582942db9::t_3642e5dafff64f 41,311-312,331-335
+apps/backend/src/agentclaw/community/core/devices/services/baas_device_service.py
+  s_dd05d582942db9::t_3642e5dafff64f 19-20,361,384
+apps/backend/tests/community/core/bot_management/test_openclaw_profile.py
+  s_dd05d582942db9::t_d836aff9f16caa 1-86
+apps/backend/src/agentclaw/community/core/bot_management/README.md
+  s_dd05d582942db9::t_3642e5dafff64f 21-32
+apps/backend/src/agentclaw/community/core/common_config/bot_config_service.py
+  s_dd05d582942db9::t_3642e5dafff64f 21,229-237
+apps/backend/src/agentclaw/community/core/bot_inventory/policies/combo_policy.py
+  s_dd05d582942db9::t_3642e5dafff64f 9,41-43
+apps/backend/tests/community/core/common_config/test_bot_storage_policy.py
+  s_dd05d582942db9::t_3642e5dafff64f 358-386
+apps/backend/src/agentclaw/community/core/bot_management/create_flow.py
+  s_dd05d582942db9::t_3642e5dafff64f 30,236-245
+apps/backend/src/agentclaw/community/core/bot_management/engines/default.py
+  s_dd05d582942db9::t_3642e5dafff64f 11,45-46,57-65,98-99
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/schemas.py
+  s_dd05d582942db9::t_3642e5dafff64f 186-188
+apps/backend/src/agentclaw/community/core/devices/services/device_service_router.py
+  s_dd05d582942db9::t_3642e5dafff64f 46,238-239
+apps/backend/src/agentclaw/community/core/workspace/runtime_identity.py
+  s_dd05d582942db9::t_3642e5dafff64f 15-33,108,110
+apps/backend/src/agentclaw/community/core/service_bot/services/service_publication_facade.py
+  s_dd05d582942db9::t_3642e5dafff64f 30,516-518
+apps/backend/src/agentclaw/community/core/bot_management/engines/registry.py
+  s_dd05d582942db9::t_3642e5dafff64f 18,76-77,474,477-478,569
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "7b2d366156a9e0322bcf1390d60b1983b7c35d56",
+  "prompts": {},
+  "sessions": {
+    "s_dd05d582942db9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c019-2a19-7950-ade4-9e124e8dd5dd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "evilcoda <yipu.hj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3642e5dafff64f": 16,
+    "t_d836aff9f16caa": 16
+  }
+}

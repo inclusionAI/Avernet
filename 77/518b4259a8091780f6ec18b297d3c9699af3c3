@@ -1,0 +1,47 @@
+apps/bcs-internal/dist-configs/dist-config-local.toml
+  h_17d626b26a0ddc 14-16
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/sofa_triple/mod.rs
+  h_17d626b26a0ddc 7-12,18-19,22,26-27,40-48,217-218,221-289,296-300,304,322-329,342-350,360,382,394,435,442,488-489,500,561-575
+  h_17d626b26a0ddc 1-6,13-17,20-21,23-25,28-39,49-216,219-220,290-295,301-303,305-321,330-341,351-359,361-381,383-393,395-434,436-441,443-487,490-499,501-560,576-580
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/resolve.rs
+  h_17d626b26a0ddc 147-153,160,1260-1305,1318,1466-1468
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/cell.rs
+  h_17d626b26a0ddc 79-85,90,103,106-110
+apps/bcs-internal/Cargo.toml
+  h_17d626b26a0ddc 174-175
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/loopback/mod.rs
+  h_17d626b26a0ddc 111-113
+apps/bcs-internal/Cargo.lock
+  h_17d626b26a0ddc 275,286-314,2133,2162,2168,4014,5530,6115,6135,6156,6169,6851,6873,6931,7318,7693,8051,8055,8692
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/sofa_triple/tests.rs
+  h_17d626b26a0ddc 1-1139
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/sofa_triple/stream.rs
+  h_17d626b26a0ddc 1-254
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/sofa_triple/convert.rs
+  h_17d626b26a0ddc 1-569
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/auth.rs
+  h_17d626b26a0ddc 168
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/schema.rs
+  h_17d626b26a0ddc 164-173
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/Cargo.toml
+  h_17d626b26a0ddc 12,42-43,53
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  h_17d626b26a0ddc 5,100,111-113,176-188,190,198-202
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/tests/dev_process.rs
+  h_17d626b26a0ddc 378-388,413,418-425
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/lib.rs
+  h_17d626b26a0ddc 14-17,170-181,206,676-772
+apps/bcs-internal/dist-configs/dist-config.toml
+  h_17d626b26a0ddc 73-78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "77518b4259a8091780f6ec18b297d3c9699af3c3",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

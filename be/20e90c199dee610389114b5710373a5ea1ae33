@@ -1,0 +1,24 @@
+apps/backend/scripts/ci_test.sh
+  s_5ffd768557556e::t_f7f5b6982733cc 137,141
+docs/verify/e2e-standard.md
+  s_5ffd768557556e::t_f7f5b6982733cc 57-61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "be20e90c199dee610389114b5710373a5ea1ae33",
+  "prompts": {},
+  "sessions": {
+    "s_5ffd768557556e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2559c-93b3-72a3-b925-90082ada58f8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_f7f5b6982733cc": 1
+  }
+}

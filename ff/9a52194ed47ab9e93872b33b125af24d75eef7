@@ -1,0 +1,46 @@
+apps/bcs/crates/adapters/http/bcs-http/tests/cases/group_messages_contract.rs
+  s_f095cb43ebe6bc::t_2a7570671a4dc5 391,402-414
+apps/bcs/api-contracts/README.md
+  s_f095cb43ebe6bc::t_2a7570671a4dc5 55-58
+apps/bcs/crates/bootstrap/bcs/src/server/network_tracing_tests.rs
+  s_f095cb43ebe6bc::t_2a7570671a4dc5 93,98,110,114-115,120-122
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/common/envelope.rs
+  s_f095cb43ebe6bc::t_cf3b182939c0c9 11-12
+apps/bcs/crates/bootstrap/bcs/src/server/server_run.rs
+  s_f095cb43ebe6bc::t_cf3b182939c0c9 237,328
+apps/bcs/crates/adapters/http/bcs-http/CONTEXT.md
+  s_f095cb43ebe6bc::t_2a7570671a4dc5 46-48
+apps/bcs/crates/adapters/http/bcs-http/src/router.rs
+  s_f095cb43ebe6bc::t_cf3b182939c0c9 12-20,24-26,52-60
+  s_f095cb43ebe6bc::t_2671b86777fa7d 61
+apps/bcs/crates/adapters/http/bcs-http/Cargo.toml
+  s_f095cb43ebe6bc::t_cf3b182939c0c9 14
+apps/bcs/crates/adapters/http/bcs-http/src/routes/message_deliveries.rs
+  s_f095cb43ebe6bc::t_2b06a8178c5bf5 39-42,49-54,57-65
+  s_f095cb43ebe6bc::t_cf3b182939c0c9 9,13-15,19,36-38,43-48,55-56,66-67,73-74,76-83,103-104,107-114,120,123-131,139,143-147,153,156-161,166,169-174,188,191-197,200
+  s_f095cb43ebe6bc::t_2a7570671a4dc5 68-72,75,91-92,94,96,98,115,132,148,201
+apps/bcs/crates/adapters/http/bcs-http/tests/cases/group_messages_contract/access.rs
+  s_f095cb43ebe6bc::t_2a7570671a4dc5 14-15,18-22,25-53
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/common/mod.rs
+  s_f095cb43ebe6bc::t_cf3b182939c0c9 20
+apps/bcs/crates/adapters/http/bcs-http/tests/cases/group_messages_contract/history.rs
+  s_f095cb43ebe6bc::t_2a7570671a4dc5 33,41-42
+apps/bcs/Cargo.lock
+  s_f095cb43ebe6bc::t_e7710ceee52e41 2036
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ff9a52194ed47ab9e93872b33b125af24d75eef7",
+  "prompts": {},
+  "sessions": {
+    "s_f095cb43ebe6bc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22a8c-741a-72e0-b31d-efdd1f922e11",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Zimin Zhang <zhangzimin.zzm@antgroup.com>"
+    }
+  }
+}

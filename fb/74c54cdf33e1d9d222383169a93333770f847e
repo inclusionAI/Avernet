@@ -1,0 +1,33 @@
+apps/baas/src/secbaas/community/core/service/bot_run/_task_concurrency_pool.py
+  s_64cb776bd9c27c::t_1678d8002b2a9e 335,343,379-380,384-385
+tests/e2e/test_selector_domains.py
+  s_64cb776bd9c27c::t_5d524b18cae797 224-228,233-234,243-250
+  s_64cb776bd9c27c::t_f3641fc524f9e0 229-232,235,237-239,241-242
+  s_64cb776bd9c27c::t_5baec1d252f359 236,240
+apps/baas/tests/unit/core/service/bot_run/test_task_concurrency_pool.py
+  s_64cb776bd9c27c::t_f3641fc524f9e0 663-695
+  s_64cb776bd9c27c::t_310e970c50e703 658-662,696-720
+tests/e2e/avernet_e2e/domain_registry.py
+  s_64cb776bd9c27c::t_c733fba8abc548 149,170,233-237,333-336,351,375-378
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "fb74c54cdf33e1d9d222383169a93333770f847e",
+  "prompts": {},
+  "sessions": {
+    "s_64cb776bd9c27c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27593-6ff8-7b51-95c4-553f2311e24d",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1678d8002b2a9e": 1,
+    "t_5d524b18cae797": 1,
+    "t_f3641fc524f9e0": 1
+  }
+}

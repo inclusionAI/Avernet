@@ -1,0 +1,104 @@
+apps/frontend-nextgen/test/internal/market/pickerPortalUrl.test.ts
+  s_357868d1445d7c::t_ca60a6c652e067 1-17
+apps/frontend-nextgen/test/services/backendApi/bots/botEditorController.test.ts
+  s_357868d1445d7c::t_3018030e3d2e7a 160-173,240-248,289,291,299-306,340-421
+apps/frontend-nextgen/test/components/BotWorkshop/CapabilityPickerModal.test.tsx
+  s_357868d1445d7c::t_ef1463c752fcb8 272-315
+  s_357868d1445d7c::t_30a71f0b871046 316-376,410
+  s_357868d1445d7c::t_f25ea33bd332f5 167,170
+  s_357868d1445d7c::t_e027ea62eb9437 383
+  s_357868d1445d7c::t_25318bbcc0efe8 5,377-382,384-409
+apps/frontend-nextgen/src/extensions/internal.ts
+  s_357868d1445d7c::t_2ac378ea60adec 58
+  s_357868d1445d7c::t_a83e0f10826de5 592-601
+  s_357868d1445d7c::t_9c98db0908136a 27
+apps/frontend-nextgen/test/components/BotWorkshop/CapabilitySetManager.test.tsx
+  s_357868d1445d7c::t_e3140eda937930 259-281,283-286,289-292
+  s_357868d1445d7c::t_6c4b4bf75f9f94 282
+  s_357868d1445d7c::t_135aa86ffc4ea7 287-288
+  s_01c79c995b6152::t_5ce6536ff15bd9 8-13
+apps/frontend-nextgen/test/hooks/useBotEditorCandidates.test.tsx
+  s_357868d1445d7c::t_7649955e6ed04d 1-4,6-8,15-20,22-26,30-32,36-41,43-47,54-57,59-60,66-68
+  s_357868d1445d7c::t_e3140eda937930 69-90
+  s_357868d1445d7c::t_edad250366a784 9-14,21,42,58
+  s_357868d1445d7c::t_ca175ce8df1a6b 5,27-29,33-35,48-53,61-65
+apps/frontend-nextgen/src/internal/market/constants.ts
+  s_357868d1445d7c::t_6a7a4456027e95 19-34
+apps/frontend-nextgen/test/components/BotWorkshop/CapabilityPickerModal.search.test.tsx
+  s_357868d1445d7c::t_85dd3ed418aa47 141-169
+  s_357868d1445d7c::t_1e5ed1d116464d 170-195,198-199
+  s_357868d1445d7c::t_b61066d2df707f 196-197
+apps/frontend-nextgen/test/hooks/useBotEditor.test.tsx
+  s_357868d1445d7c::t_e8ad29c5abe299 8,15-17,19,41,47-71,99-174
+apps/frontend-nextgen/test/services/botWorkshop/botEditorService.test.ts
+  s_357868d1445d7c::t_e8ad29c5abe299 18-20,180,196,219-224,227-248,250-252,258-278,311-312,330,333,353,374-385,424-425,427,458,460-461,486,494-498,500-511,562-637
+apps/frontend-nextgen/scripts/public-tests.list
+  s_357868d1445d7c::t_3018030e3d2e7a 545-549
+  s_357868d1445d7c::t_a1fec5963d267b 541-544
+apps/frontend-nextgen/test/components/BotWorkshop/CliMarketPicker.test.tsx
+  s_357868d1445d7c::t_a02d19f802150a 18,20,22-27
+  s_357868d1445d7c::t_e8ad29c5abe299 5,17,42-55,78-127,130
+  s_357868d1445d7c::t_a39d95f04adf02 1-4,6-16,19,21,28-41,56-60,62-77,131
+  s_357868d1445d7c::t_ecccf0550259fc 132-166
+  s_357868d1445d7c::t_ba30ee8151940a 61,128-129
+submodules/avernet
+  s_b04fd03304eb1f::t_83c9e7e6de1a6e 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "6fac6df1b36549202009b27dc5a1453a2e771f48",
+  "prompts": {},
+  "sessions": {
+    "s_01c79c995b6152": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_01c79c995b6152",
+        "model": "unknown"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_357868d1445d7c": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "cb50d746-8483-4a72-a716-54be890e44ca",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_b04fd03304eb1f": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "2dc2b0e4-a460-4d6d-9c2e-ec828abc845e",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1e5ed1d116464d": 11,
+    "t_25318bbcc0efe8": 12,
+    "t_2ac378ea60adec": 2,
+    "t_3018030e3d2e7a": 10,
+    "t_30a71f0b871046": 9,
+    "t_6a7a4456027e95": 2,
+    "t_7649955e6ed04d": 9,
+    "t_7eb8618ec8e883": 52,
+    "t_85dd3ed418aa47": 9,
+    "t_87c8c7c7a0d26d": 52,
+    "t_9c98db0908136a": 2,
+    "t_a02d19f802150a": 9,
+    "t_a39d95f04adf02": 2,
+    "t_a83e0f10826de5": 2,
+    "t_b79c26df52e563": 52,
+    "t_ca175ce8df1a6b": 9,
+    "t_ca60a6c652e067": 2,
+    "t_e027ea62eb9437": 12,
+    "t_e3140eda937930": 11,
+    "t_e8ad29c5abe299": 9,
+    "t_ecccf0550259fc": 12,
+    "t_edad250366a784": 9,
+    "t_ef1463c752fcb8": 2,
+    "t_f25ea33bd332f5": 9
+  }
+}
