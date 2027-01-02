@@ -21,6 +21,7 @@ pub(super) fn build_card_management(
     catalog_changes: Option<Arc<dyn bcs_service_api::port::CatalogChangePort>>,
     bcs_interfaces: &crate::config::A2aCardBcsInterfacesConfig,
     template: Option<bcs_service_api::types::generated_agent_card::AgentCardTemplate>,
+    before_save: Option<Arc<dyn bcs_service_api::port::agent_before_save_hook::AgentBeforeSaveHook>>,
 ) -> crate::Result<(
     Arc<dyn A2aBotManagementService>,
     Arc<dyn bcs_service_api::core::a2a_bot::A2aBotCoreService>,
@@ -28,7 +29,8 @@ pub(super) fn build_card_management(
 )> {
     // One policy instance for every Card write path: registration and the Card Core.
     let bcs_interfaces = bcs_interfaces.policy().map_err(crate::BcsError::InvalidConfig)?;
-    let cards = Arc::new(DbA2aBotStore::new(db, crate::env::resolve_env(), flavor).with_registry(&registry_repo));
+    let env = crate::env::resolve_env();
+    let cards = Arc::new(DbA2aBotStore::new(db, env.clone(), flavor).with_registry(&registry_repo));
     let registration = Arc::new(bcs_bot::core::a2a_provider_registration::A2aProviderRegistrationCore::new(providers.clone(), bots.clone())
         .with_catalog_changes(catalog_changes.clone()).with_bcs_interfaces(bcs_interfaces.clone()));
     let core = Arc::new(A2aBotCore::new(cards.clone(), bots).with_catalog_changes(catalog_changes)
@@ -37,8 +39,13 @@ pub(super) fn build_card_management(
         bcs_a2a_binding_api::tools::EXTENSION_V2.into(),
         bcs_a2a_binding_api::delivery::DEDUP_EXTENSION.into(),bcs_a2a_binding_api::structured_exec::EXTENSION.into()])
         .with_bcs_interfaces(bcs_interfaces.clone());
+    let mut management = A2aBotManagement::new(providers, core.clone(), Arc::new(fetcher))
+        .with_catalog_label_policy(policy).with_registration(registration, registry).with_agent_card_template(template);
+    if let Some(hook) = before_save {
+        management = management.with_before_save_hook(env, hook);
+    }
     Ok((
-        Arc::new(A2aBotManagement::new(providers, core.clone(), Arc::new(fetcher)).with_catalog_label_policy(policy).with_registration(registration, registry).with_agent_card_template(template)),
+        Arc::new(management),
         core,
         cards,
     ))

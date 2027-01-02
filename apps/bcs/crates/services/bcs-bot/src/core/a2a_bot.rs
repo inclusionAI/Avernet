@@ -1,5 +1,6 @@
 use std::sync::Arc;
 use async_trait::async_trait;
+use bcs_service_api::core::prepared_agent_save::{CardWrite, PreparedAgentSave};
 use bcs_service_api::{ServiceError, ServiceResult};
 use bcs_service_api::bot_provider::{BotConnectionMode, BotProviderRecord};
 use bcs_service_api::core::a2a_bot::A2aBotCoreService;
@@ -113,26 +114,32 @@ impl A2aBotCoreService for A2aBotCore {
     }
 
     async fn commit_card_with_metadata(&self,record:A2aBotRecord,expected:u64,visibility:Option<bcs_service_api::types::a2a_bot::A2aRegistrationVisibility>)->ServiceResult<A2aBotRecord> {
-        let record=self.normalized(record)?;
-        let binding=self.provider_binding(&record.provider_id,&record.bot_uuid).await?;
-        if binding.provider_bot_ref!=record.provider_bot_ref {return Err(ServiceError::Conflict("A2A Bot binding changed".into()));}
-        if !self.cards.compare_and_set_with_visibility(&record,expected,visibility).await? {
-            return Err(ServiceError::Conflict("A2A Card configuration changed".into()));
-        }
-        self.notify_card_change(&record, "commit_card_with_metadata");
-        Ok(record)
+        self.prepare_card_write(record, expected, CardWrite::Metadata(visibility)).await?.commit().await
     }
     async fn commit_card(&self, record: A2aBotRecord, expected_revision: u64) -> ServiceResult<A2aBotRecord> {
+        self.prepare_card_write(record, expected_revision, CardWrite::Refresh).await?.commit().await
+    }
+    async fn prepare_card_write(&self, record: A2aBotRecord, expected: u64, write: CardWrite)
+        -> ServiceResult<PreparedAgentSave<'_, A2aBotRecord>> {
         let record = self.normalized(record)?;
         let binding = self.provider_binding(&record.provider_id, &record.bot_uuid).await?;
         if binding.provider_bot_ref != record.provider_bot_ref {
             return Err(ServiceError::Conflict("A2A Bot binding changed".into()));
         }
-        if !self.cards.compare_and_set(&record, expected_revision).await? {
-            return Err(ServiceError::Conflict("A2A Card configuration changed".into()));
-        }
-        self.notify_card_change(&record, "commit_card");
-        Ok(record)
+        Ok(PreparedAgentSave::new(record, move |record| async move {
+            let (saved, mutation) = match write {
+                CardWrite::Metadata(visibility) => (
+                    self.cards.compare_and_set_with_visibility(&record, expected, visibility).await?,
+                    "commit_card_with_metadata",
+                ),
+                CardWrite::Refresh => (self.cards.compare_and_set(&record, expected).await?, "commit_card"),
+            };
+            if !saved {
+                return Err(ServiceError::Conflict("A2A Card configuration changed".into()));
+            }
+            self.notify_card_change(&record, mutation);
+            Ok(record)
+        }))
     }
 
     fn normalize_card(&self, bot_uuid: &str, card: &serde_json::Value) -> ServiceResult<serde_json::Value> {

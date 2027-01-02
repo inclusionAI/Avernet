@@ -189,6 +189,8 @@ impl std::fmt::Debug for BcsServerState {
 /// of the public plugin contracts without adding private SDKs to this crate.
 #[derive(Clone, Default)]
 pub struct BcsServerExtensions {
+    /// Optional per-server admission extension, built once with the existing infrastructure.
+    pub agent_before_save_hook: Option<AgentBeforeSaveFactory>,
     /// The host supplies standard HTTP operations; BCS owns the monolith task lifecycle.
     pub a2a_http: Option<Arc<dyn bcs_a2a_binding_api::delivery::HttpDeliveryPeer>>,
     /// Shared with separately assembled adapters; public bootstrap owns its sole worker.

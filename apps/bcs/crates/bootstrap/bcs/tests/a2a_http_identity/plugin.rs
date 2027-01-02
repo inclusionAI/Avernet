@@ -48,12 +48,16 @@ inventory::submit! {
 
 /// Only the explicit HTTP story binary installs its listening-fixture peer.
 pub async fn run(config_dir: Option<&std::path::PathBuf>) -> bcs::Result<()> {
+    run_with_extensions(config_dir, Default::default()).await
+}
+
+pub async fn run_with_extensions(
+    config_dir: Option<&std::path::PathBuf>,
+    mut extensions: bcs::BcsServerExtensions,
+) -> bcs::Result<()> {
     let config = bcs::BcsConfig::load_with_env(config_dir);
-    let extensions = bcs::BcsServerExtensions {
-        a2a_http: Some(Arc::new(loopback_peer::LoopbackHttpPeer(
-            bcs::server::outbound_url_guard_from_config(&config),
-        ))),
-        ..Default::default()
-    };
+    extensions.a2a_http = Some(Arc::new(loopback_peer::LoopbackHttpPeer(
+        bcs::server::outbound_url_guard_from_config(&config),
+    )));
     bcs::run_with_config_and_extensions(config, extensions).await
 }

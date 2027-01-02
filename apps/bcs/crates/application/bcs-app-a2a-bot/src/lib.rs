@@ -6,7 +6,9 @@ use bcs_service_api::core::a2a_bot::A2aBotCoreService;
 use bcs_service_api::port::{a2a_card::A2aCardPort, repo::a2a_bot::A2aBotRecord};
 use bcs_service_api::types::a2a_bot::A2aCardSource;
 pub mod v1;
+mod before_save;
 mod registration;
+use bcs_service_api::core::prepared_agent_save::CardWrite;
 mod names;
 mod management;
 mod reconcile;
@@ -23,11 +25,12 @@ pub struct A2aBotManagement {
     policy:Arc<bcs_service_api::types::catalog_labels::CatalogLabelPolicy>,
     providers:Arc<dyn ProviderCoreService>,core:Arc<dyn A2aBotCoreService>,fetcher:Arc<dyn A2aCardPort>,
     registration:Option<ProviderRegistration>,
+    admission: Option<before_save::Admission>,
     refresh_round:tokio::sync::Mutex<RefreshRound>,
 }
 impl A2aBotManagement {
     pub fn new(providers:Arc<dyn ProviderCoreService>,core:Arc<dyn A2aBotCoreService>,fetcher:Arc<dyn A2aCardPort>)->Self {
-        Self {template:None,policy:Arc::default(),providers,core,fetcher,registration:None,refresh_round:Default::default()}
+        Self {template:None,policy:Arc::default(),providers,core,fetcher,registration:None,admission:None,refresh_round:Default::default()}
     }
     pub fn with_agent_card_template(mut self, template: Option<bcs_service_api::types::generated_agent_card::AgentCardTemplate>) -> Self {
         self.template = template;
@@ -83,8 +86,13 @@ impl A2aBotManagement {
         let revision=expected.checked_add(1).ok_or_else(||ServiceError::Conflict("A2A revision exhausted".into()))?;
         // Labels share the same revision fence as the Card: a newer label-only
         // write supersedes this refresh instead of accepting a stale snapshot.
-        self.core.commit_card(A2aBotRecord {catalog_labels:labels,bot_uuid,provider_id,provider_bot_ref:binding.provider_bot_ref,
-            agent_card_url,agent_card:card.raw,revision,visibility:preserved.visibility,status:preserved.status,user_visibility:preserved.user_visibility,agent_id:preserved.agent_id},expected).await
+        let next = A2aBotRecord {catalog_labels:labels,bot_uuid,provider_id,provider_bot_ref:binding.provider_bot_ref,
+            agent_card_url,agent_card:card.raw,revision,visibility:preserved.visibility,status:preserved.status,user_visibility:preserved.user_visibility,agent_id:preserved.agent_id};
+        if skip_unchanged {
+            self.save_update(self.submission().as_ref(), next, expected, CardWrite::Refresh).await
+        } else {
+            self.core.commit_card(next, expected).await
+        }
     }
 
     async fn configure_preserving_labels(
